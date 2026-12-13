@@ -140,7 +140,7 @@ def fixture_inputs(dtype: torch.dtype = torch.float64) -> dict[str, Tensor]:
     down_s, ffn_sub_norm_weight, gate_bias, up_bias, down_bias.
     """
     g = torch.Generator()
-    g.manual_seed(411)  # the GitHub issue number — make it grep-able
+    g.manual_seed(411)  # seed value, make it grep-able
 
     h, m = FIXTURE_HIDDEN, FIXTURE_INTERMEDIATE
 

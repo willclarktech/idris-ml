@@ -8,6 +8,8 @@ import Ml.Executor.Core
 import Ml.Hardware
 import Ml.Preset
 
+%default total
+
 ----------------------------------------------------------------------
 -- Per-symbol bindings to the tape backend's suffixed C exports
 ----------------------------------------------------------------------
@@ -165,7 +167,7 @@ Compatible TapeExecutor U8 where
 public export
 Compatible TapeExecutor Bool where
 
--- Sub-byte quantization dtypes (#411 BitNet b1.58). Storage + pack/
+-- Sub-byte quantization dtypes (BitNet b1.58). Storage + pack/
 -- unpack are backend-agnostic (`shared_utils.c::ternary_pack`); per-
 -- backend kernels land in B3. Tape is the pioneering arena for sub-
 -- byte storage — `DT_TERNARY` / `DT_BINARY` are reserved in tape's

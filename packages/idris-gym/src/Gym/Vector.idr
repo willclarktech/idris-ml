@@ -5,6 +5,8 @@ import Data.Vect
 import Gym.Env
 import Gym.Rng
 
+%default total
+
 ----------------------------------------------------------------------
 -- VecEnv: n independent copies of an env running in lockstep
 ----------------------------------------------------------------------

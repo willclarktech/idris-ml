@@ -7,9 +7,8 @@
  *      for tiny allocations under sustained load (NTM/DNC scalar-heavy
  *      backward; CI run 25457289084 on commit 1b8feff). Local Apple
  *      Silicon machines handle GPU fine, so users opt in via
- *      `MLX_DEVICE=gpu`. See TODO.md "MLX backend: support CPU+f64
- *      mode + dependent-types demo" for the proper device-aware Tensor
- *      parameterization.
+ *      `MLX_DEVICE=gpu`. Proper device-aware Tensor
+ *      parameterization (CPU+f64 mode, dependent-types demo) is not yet done.
  *
  *   2. std::terminate gate. Apple Virtualization VMs (Tart, GHA macOS)
  *      hit `std::runtime_error: [malloc] Unable to allocate N bytes`

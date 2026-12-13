@@ -60,14 +60,14 @@ way the current backward-only profiler can't detect. Forward
 per-op profiling needs to be added to `backend_tape.c` to attribute
 the gap.
 
-Filed in `TODO.md` as a high-priority follow-up. Does not block the
+A high-priority follow-up, not yet done. Does not block the
 merge — the smoke gate (5 epochs per example) is bit-identical and
 the convergence quality is at least as good — but at the default
 `--epochs 50000` the regression turns a ~3.3 h main run into ~6.8 h.
 
 The remaining Idris/PyTorch ratio is dominated by per-op orchestration cost
 (C FFI overhead × ops/epoch) rather than tensor algebra. Real wins now require
-fewer ops (e.g. the DNC follow-up tickets in `TODO.md`: zero-diagonal as a
+fewer ops (e.g. the open DNC follow-ups: zero-diagonal as a
 single C op, batched FC forwards in DNC controller, etc.).
 
 > Older content below predates the Path C migration. Names like
@@ -78,8 +78,7 @@ single C op, batched FC forwards in DNC controller, etc.).
 
 A2C / PPO / SAC update phases used to call `forwardVarTensor` once per
 transition in the mini-batch, producing O(B × layers) tape entries. The
-batched-forward refactor (TODO.md "Batched Variable forward path for RL",
-now closed) replaces those loops with one batched forward per layer per
+batched-forward refactor ("Batched Variable forward path for RL") replaces those loops with one batched forward per layer per
 mini-batch using a new `tensor_linear_2d` C op + `applyVarTensorBatch`
 LayerLike method override on Linear and Activation.
 
@@ -130,7 +129,7 @@ the scalar path inlines straight C arithmetic. At production scale (NTM-copy-1k,
 both paths ought to be comparable since per-call overhead amortizes — and they are.
 
 Beyond honesty, the migration was forced: at production NTM scale (CopyN=128) the scalar path
-nondeterministically crashes via the unresolved tape stale-reader bug (TODO.md High Priority).
+nondeterministically crashes via the unresolved tape stale-reader bug (high priority, unresolved).
 The tensor path sidesteps it.
 
 ### Pre-migration table (2026-03 era, scalar Variable path, archived)

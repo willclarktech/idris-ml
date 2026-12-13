@@ -53,5 +53,6 @@ embedding = do
   w <- liftIO $ tparam2dNormal {ex} {dt} {o=vocab} {i=embedDim} (name ++ ".weight") 0.0 0.02
   case sgrad {g} of
     SWithGrad => pure (MkEmbedding w)
-    SNoGrad   => do w' <- liftIO (weakenGrad w)
-                    pure (MkEmbedding w')
+    SNoGrad   => liftIO $ Prelude.do
+      w' <- weakenGrad w
+      pure (MkEmbedding w')

@@ -86,8 +86,7 @@ ref-typecheck:
 # Regenerate + validate the HfBert forward-pass oracle. Runs
 # packages/idris-transformers/scripts/save_oracle.py through pytest
 # under the pytorch package's uv-managed venv (which carries the
-# `transformers` dep). The pytest is colocated with the script per
-# feedback_paired_side_alignment. Wire into CI alongside test-transformers.
+# `transformers` dep). The pytest is colocated with the script. Wire into CI alongside test-transformers.
 #
 # This target only runs the generator + asserts the fixture is
 # well-formed (shape, dtype, finite, nontrivial). The cross-language

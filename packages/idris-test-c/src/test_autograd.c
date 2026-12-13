@@ -40,7 +40,7 @@ Test(autograd, autograd_basic) {
 	param_clear();
 }
 
-/* A1 (type-safe mixed precision plan, #410): tcast must be autograd-
+/* A1 (type-safe mixed precision plan): tcast must be autograd-
    aware on every backend. Forward: F64 source rg=1 → F32 cast → F32
    mul by scalar 3.0. Backward: source.grad must be 3.0 (chain rule:
    d(cast(x, F32) * 3) / dx = 3, since cast is locally linear).
@@ -81,7 +81,7 @@ Test(autograd, cast_grad_propagation) {
 	param_clear();
 }
 
-/* A3 (type-safe mixed-precision plan #410): native_train_step_scaled
+/* A3 (type-safe mixed-precision plan): native_train_step_scaled
    must (a) unscale grads after backward, (b) step the optimizer with
    the unscaled grads, (c) return the unscaled loss. This is the
    GradScaler-aware variant of native_train_step that lets the caller

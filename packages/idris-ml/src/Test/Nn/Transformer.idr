@@ -10,6 +10,7 @@ import Ml.Nn.Init
 import Ml.Nn.Module
 import Ml.Nn.Seq
 import Ml.Nn.Transformer
+import Ml.Rng
 import Ml.Tensor
 import Test.Harness
 
@@ -28,10 +29,11 @@ blockForwardShape : IO Bool
 blockForwardShape = do
   blk <- runInit (transformerBlock {ex=TestExecutor} {dt=TestDType} {g=WithGrad} {dModel=4} {numHeads=2} {headDim=2})
   x   <- tensor {ex=TestExecutor} {dt=TestDType} {dims=[3, 4]} (Const 0.5)
-  out <- Control.Linear.LIO.run (do
+  Right out <- Control.Linear.LIO.run (do
            (MkBang o # m') <- forward {b=3} blk (retypeGrad x)
            discard m'
            pure o)
+    | Left err => check ("blockForwardShape: forward failed: " ++ show err) False
   let vs = read12 out
   check ("TransformerBlock preserves [3,4] + finite (got " ++ show (length vs) ++ " vals)")
         (length vs == 12 && allFinite vs)
@@ -45,10 +47,11 @@ blocksStackInSeq = do
     pure (a, b)
   let net = the (Seq 4 4 TestExecutor TestDType WithGrad) (b1 :: b2 :: Nil)
   x   <- tensor {ex=TestExecutor} {dt=TestDType} {dims=[3, 4]} (Const 0.5)
-  out <- Control.Linear.LIO.run (do
+  Right out <- Control.Linear.LIO.run (do
            (MkBang o # m') <- forwardSeq {b=3} net (retypeGrad x)
            discard m'
            pure o)
+    | Left err => check ("blocksStackInSeq: forward failed: " ++ show err) False
   check ("two TransformerBlocks stack in a Seq + finite (got "
          ++ show (length (read12 out)) ++ " vals)")
         (allFinite (read12 out))

@@ -40,6 +40,8 @@ import public Data.Nat
 
 import Ml.Executor.Core
 
+%default total
+
 ----------------------------------------------------------------------
 -- `DType` kind alias
 --
@@ -318,7 +320,7 @@ interface UpcastableTo (0 from : Type) (0 to : Type) where
 
 -- Within-family integer ladders. `Float`/`BFloat` within-family
 -- ladders used to live here too, but are now derived via
--- `LosslessTo → UpcastableTo` (see #410 F1). The integer ladders
+-- `LosslessTo → UpcastableTo` (see type-safe mixed precision, step F1). The integer ladders
 -- stay per-family because `LosslessTo` doesn't currently witness
 -- integer→integer; if/when needed, fold them into the LosslessTo
 -- machinery (a future "Bridge LosslessTo within integer families"
@@ -426,7 +428,7 @@ FloatPrecision (BFloat 16) where
 -- representable everywhere), no condition for Ternary/Binary→float
 -- (value sets `{-1, 0, +1}` / `{-1, +1}` exactly representable in
 -- any IEEE float — these instances ship with the BitNet ternary
--- dtype row, #411).
+-- dtype row, BitNet b1.58).
 --
 -- Bridge `LosslessTo from to => UpcastableTo from to` (below)
 -- threads every LosslessTo edge into the existing `tcast` /

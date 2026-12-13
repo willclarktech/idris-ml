@@ -35,10 +35,11 @@ install-gym: install-random $(BUILD)/.library-cache-stamp
 # idris-ml.
 install-transformers: install-core
 	@cd packages/idris-transformers && IDRIS2_PREFIX=$(IDRIS2_LOCAL) $(IDRIS2) --build-dir $(CURDIR)/$(BUILD)/ttc-idris-transformers --install idris-transformers.ipkg > $(CURDIR)/$(BUILD)/ttc-idris-transformers-install.log 2>&1 || { tail -40 $(CURDIR)/$(BUILD)/ttc-idris-transformers-install.log; exit 1; }
-	@# Vendor elab-util into the local prefix. Transformers' state records
-	@# derive `gcast` via `%runElab derive` (Language.Reflection.Util), so the
-	@# transformers .ttc transitively import elab-util — an EXTERNAL pack-
-	@# collection package, NOT compiler-bundled like contrib/linear. Example
+	@# Vendor elab-util and the parser-json closure into the local prefix.
+	@# Transformers' state records derive `gcast` via `%runElab derive`
+	@# (Language.Reflection.Util), and idris-ml reads JSON through
+	@# parser-json, so the .ttc transitively import both — EXTERNAL pack-
+	@# collection packages, NOT compiler-bundled like contrib/linear. Example
 	@# builds override IDRIS2_PACKAGE_PATH (config.mk) and can't rely on pack's
 	@# store being on it — it's absent inside the `nix develop` CI shell, where
 	@# `pack package-path` returns nothing, collapsing the path to the local
@@ -46,11 +47,13 @@ install-transformers: install-core
 	@# load transitively (same reason idris-ml/idris-gym/idris-transformers are
 	@# installed here). Without this, `make example-bert-inference` and the
 	@# *-roundtrip e2e gates fail with "Module Language.Reflection.Util not
-	@# found". Idempotent; no-op if pack/elab-util can't be located.
-	@elabsrc=$$(pack package-path 2>/dev/null | tr ':' '\n' | grep '/elab-util/' | head -1); \
-	  if [ -n "$$elabsrc" ] && [ -d "$$elabsrc" ]; then \
-	    cp -R "$$elabsrc"/elab-util-* $(IDRIS2_LOCAL)/idris2-0.8.0/ 2>/dev/null || true; \
-	  fi
+	@# found". Idempotent; no-op for a package pack can't locate.
+	@for pkg in elab-util parser-json parser ilex-core bytestring array algebra ref1; do \
+	  pkgsrc=$$(pack package-path 2>/dev/null | tr ':' '\n' | grep "/$$pkg/" | head -1); \
+	  if [ -n "$$pkgsrc" ] && [ -d "$$pkgsrc" ]; then \
+	    cp -R "$$pkgsrc"/$$pkg-* $(IDRIS2_LOCAL)/idris2-0.8.0/ 2>/dev/null || true; \
+	  fi; \
+	done
 
 # Install notebook prelude to local prefix
 install-notebook: install-core install-transformers

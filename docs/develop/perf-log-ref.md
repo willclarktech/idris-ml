@@ -7,7 +7,7 @@ Companion to `docs/develop/perf-log.jsonl` which logs *our* runs.
 ## Why a separate file?
 
 `perf-log.jsonl` gets one entry per meaningful idris-ml run (per the
-"no expensive run without a perf log" rule in CLAUDE.md). That file
+"no expensive run without a perf log" rule in workflows.md). That file
 grows hundreds of entries over a working week, keyed by commit hash.
 
 `perf-log-ref.jsonl` is the opposite shape: a handful of entries per

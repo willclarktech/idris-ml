@@ -17,6 +17,9 @@
 #   perf_commit_with_dirty       short HEAD hash; +dirty if any tracked
 #                                file outside perf-log.jsonl / BENCHMARKS.md
 #                                is modified
+#   perf_tape_blas               BLAS path of the tape build (op_bench rows)
+#   perf_torch_blas              BLAS library PyTorch was built against
+#                                (empty when its build settings name none)
 #   perf_now_ms                  ms since epoch (int)
 #   perf_extract_marker FILE     PERF_MS_PER_EP value, or "missing"
 #   perf_extract_axis_d_tokens FILE
@@ -53,6 +56,19 @@ perf_commit_with_dirty() {
 		commit="${commit}+dirty"
 	fi
 	printf '%s' "$commit"
+}
+
+# BLAS path of the tape build the environment selects (TAPE_CBLAS etc.):
+# accelerate / openblas / cblas / blas / none.
+perf_tape_blas() {
+	make --no-print-directory --silent --directory "$PERF_REPO_ROOT" print-TAPE_BLAS_PATH
+}
+
+# BLAS library named by `torch.__config__.show()`, via the pytorch env.
+perf_torch_blas() {
+	( cd "$PERF_REPO_ROOT/packages/pytorch" \
+		&& uv run python -c 'import torch; print(torch.__config__.show())' ) \
+		| ( cd "$PERF_REPO_ROOT/scripts" && python3 -m mltools.perf_log torch-blas )
 }
 
 perf_now_ms() {

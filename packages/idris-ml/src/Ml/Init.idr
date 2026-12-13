@@ -5,6 +5,8 @@ import Data.Vect
 import Ml.Compat.Random
 import public Ml.Sampler
 
+%default total
+
 ----------------------------------------------------------------------
 -- InitSpec (typed construction facade)
 ----------------------------------------------------------------------

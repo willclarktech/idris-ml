@@ -7,6 +7,8 @@
 #include <stdlib.h>
 #ifdef __APPLE__
 #include <Accelerate/Accelerate.h> // IWYU pragma: keep — umbrella; provides cblas_* + Cblas*
+#elif defined(TAPE_HAVE_CBLAS)
+#include <cblas.h>
 #endif
 #include "../../tape.h"
 #include "../../arena.h"
@@ -28,7 +30,7 @@ TensorHandle tensor_bmm_3x3(TensorHandle ha, TensorHandle hb) {
 	if (a->dtype_tag == DT_F32) {
 		float* data = arena_alloc((size_t)B * m * k * sizeof(float));
 		for (int bi = 0; bi < B; bi++) {
-#ifdef __APPLE__
+#ifdef TAPE_HAVE_CBLAS
 			// NOLINTNEXTLINE(misc-include-cleaner): BLAS symbols via Accelerate umbrella
 			cblas_sgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, m, k, n, 1.0f,
 			            ((const float*)a->data) + (size_t)bi * m * n, n,
@@ -51,7 +53,7 @@ TensorHandle tensor_bmm_3x3(TensorHandle ha, TensorHandle hb) {
 	}
 	double* data = calloc((size_t)B * m * k, sizeof(double));
 	for (int bi = 0; bi < B; bi++) {
-#ifdef __APPLE__
+#ifdef TAPE_HAVE_CBLAS
 		// NOLINTNEXTLINE(misc-include-cleaner): BLAS symbols via Accelerate umbrella
 		cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, m, k, n, 1.0,
 		            ((double*)a->data) + (size_t)bi * m * n, n,

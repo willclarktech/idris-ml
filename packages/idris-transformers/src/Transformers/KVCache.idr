@@ -36,6 +36,8 @@ import Data.Vect
 import Ml.Executor
 import Ml.Tensor
 
+%default total
+
 ----------------------------------------------------------------------
 -- KVCache — Empty / Filled tag union
 ----------------------------------------------------------------------

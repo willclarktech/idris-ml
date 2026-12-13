@@ -208,7 +208,7 @@ double native_train_step(OptimizerHandle opt, int clip_mode, double clip_val, Te
 }
 
 /* GradScaler-aware train step (A3 of the type-safe mixed-precision
-   plan #410). The caller has already multiplied the loss by `scale`
+   plan). The caller has already multiplied the loss by `scale`
    before backward — this function:
      1. zero_grad
      2. backward(scaled_loss) — grads at the scaled magnitude

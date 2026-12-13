@@ -16,6 +16,8 @@ module Ml.Config
 
 import public Ml.Executor
 
+%default total
+
 public export
 DefaultExecutor : Type
 DefaultExecutor = @EXAMPLE_EXECUTOR_TYPE@

@@ -21,6 +21,8 @@ module Ml.Hardware
 
 import Ml.Executor.Core
 
+%default total
+
 public export 0 Hardware : Type
 Hardware = Type
 

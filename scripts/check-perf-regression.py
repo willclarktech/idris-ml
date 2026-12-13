@@ -16,8 +16,7 @@ For each cell, treats the latest entry as the current measurement
 and computes the median of the preceding N entries as the baseline
 (N=5 for op_bench, N=10 for run). Classifies the current value:
 
-    OK    — within ±15% of baseline (the documented VM noise floor;
-            see feedback_vm_perf_noise.md).
+    OK    — within ±15% of baseline (the documented VM noise floor).
     WARN  — > 15% slower, ≤ R% (R = FAIL_PCT, mode-specific).
     FAIL  — > R% slower than baseline.
 
@@ -28,8 +27,7 @@ performance improvements).
 Prints a Markdown verdict table to stdout. Exits 1 if any cell is
 FAIL AND the mode is gating (op_bench always gates; run gates only
 when PERF_GATE=1). Thresholds were calibrated against three
-perf-changes.md noise-floor entries from 2026-06-03 and the
-`feedback_vm_perf_noise.md` memory.
+perf-changes.md noise-floor entries from 2026-06-03.
 
 Usage:
     python3 scripts/check-perf-regression.py
@@ -68,8 +66,7 @@ from mltools.perf_log import iter_entries, resolve_log_path  # noqa: E402
 DEFAULT_LOG = resolve_log_path()
 
 # Thresholds: percent slower than baseline. Calibrated against VM noise
-# (±15-20%) per docs/develop/perf-changes.md 2026-06-03 entries and
-# `feedback_vm_perf_noise.md`.
+# (±15-20%) per docs/develop/perf-changes.md 2026-06-03 entries.
 WARN_PCT = 15.0
 OP_BENCH_FAIL_PCT = 40.0
 # Run-mode threshold is wider (100% = 2× slower) because example-run

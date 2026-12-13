@@ -109,6 +109,6 @@ to hours; CI runs them.
   observe it fail for the right reason (a wrong value, gradient, dtype tag, or
   a crash — a compile or link error does not count).
 
-[CLAUDE.md](CLAUDE.md) carries the architecture overview, the module dependency
-order, and the working conventions in full.
+[AGENTS.md](AGENTS.md) carries the working conventions;
+[docs/develop/architecture.md](docs/develop/architecture.md) the architecture overview.
 [docs/develop/](docs/develop/README.md) has the design rationale and deep dives.

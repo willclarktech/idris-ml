@@ -11,9 +11,13 @@ import System.Clock
 import System.Directory
 import System.File
 
+import JSON.Parser
+
 import Ml.DataStream
 import Ml.Executor
 import Ml.Tensor
+
+%default total
 
 -- SafeTensors I/O dispatches per-backend through `UserExecutorTraining ex`:
 -- each backend's param/optimizer registry is TU-local, so `{ex}`
@@ -23,46 +27,77 @@ import Ml.Tensor
 -- Typed save/load surface
 ----------------------------------------------------------------------
 
-||| Why a load failed. Mirrors `param_load`'s C return codes
-||| (see backend.h); `LoadFailed n` is the total escape hatch for
-||| codes this vocabulary doesn't know yet.
+||| Why a load or save failed. The first six constructors mirror
+||| `param_load`'s C return codes (see backend.h); `UnknownLoadCode`
+||| is the total escape hatch for codes this vocabulary doesn't know
+||| yet. `SaveFailed` carries a nonzero `param_save` return code. The
+||| `Json*` constructors are raised Idris-side while reading a JSON file
+||| (a HuggingFace `config.json`, peft's `adapter_config.json`, the
+||| `trainer_state.json` resume sidecar); `JsonUnparseable` carries the
+||| parser's error with its origin and line/column bounds.
+||| `HiddenNotDivisibleByHeads` is raised while building a model from a
+||| `config.json`.
 |||
 ||| A file key missing from the registry is a SKIP, not an error —
 ||| the warm-start path (backbone via `only`, fresh head) depends on
 ||| it, so there is deliberately no MissingParam constructor.
 public export
-data LoadError
-  = FileNotFound
-  | MalformedFile
-  | DtypeMismatch
-  | ShapeMismatch
-  | UnsupportedDtype
-  | ReadFailed
-  | LoadFailed Int
-  | ConfigError String  -- config.json missing/malformed/missing-field (Idris-side only)
+data LoadError : Type where
+  FileNotFound              : LoadError
+  MalformedFile             : LoadError
+  DtypeMismatch             : LoadError
+  ShapeMismatch             : LoadError
+  UnsupportedDtype          : LoadError
+  ReadFailed                : LoadError
+  UnknownLoadCode           : (code : Int) -> LoadError
+  SaveFailed                : (code : Int) -> LoadError
+  JsonUnparseable           : (err : ParseError Void) -> LoadError
+  JsonFieldMissing          : (key : String) -> LoadError
+  JsonFieldNotNumber        : (key : String) -> LoadError
+  JsonFieldNotNat           : (key : String) -> LoadError
+  JsonFieldNotString        : (key : String) -> LoadError
+  JsonFieldNotStringList    : (key : String) -> LoadError
+  JsonRootNotObject         : LoadError
+  HiddenNotDivisibleByHeads : (hidden : Nat) -> (numHeads : Nat) -> LoadError
 
 export
 Eq LoadError where
-  FileNotFound     == FileNotFound     = True
-  MalformedFile    == MalformedFile    = True
-  DtypeMismatch    == DtypeMismatch    = True
-  ShapeMismatch    == ShapeMismatch    = True
-  UnsupportedDtype == UnsupportedDtype = True
-  ReadFailed       == ReadFailed       = True
-  LoadFailed n     == LoadFailed m     = n == m
-  ConfigError a    == ConfigError b    = a == b
-  _                == _                = False
+  FileNotFound                    == FileNotFound                    = True
+  MalformedFile                   == MalformedFile                   = True
+  DtypeMismatch                   == DtypeMismatch                   = True
+  ShapeMismatch                   == ShapeMismatch                   = True
+  UnsupportedDtype                == UnsupportedDtype                = True
+  ReadFailed                      == ReadFailed                      = True
+  UnknownLoadCode a               == UnknownLoadCode b               = a == b
+  SaveFailed a                    == SaveFailed b                    = a == b
+  JsonUnparseable a               == JsonUnparseable b               = a == b
+  JsonFieldMissing a              == JsonFieldMissing b              = a == b
+  JsonFieldNotNumber a            == JsonFieldNotNumber b            = a == b
+  JsonFieldNotNat a               == JsonFieldNotNat b               = a == b
+  JsonFieldNotString a            == JsonFieldNotString b            = a == b
+  JsonFieldNotStringList a        == JsonFieldNotStringList b        = a == b
+  JsonRootNotObject               == JsonRootNotObject               = True
+  HiddenNotDivisibleByHeads h1 n1 == HiddenNotDivisibleByHeads h2 n2 = h1 == h2 && n1 == n2
+  _                               == _                               = False
 
 export
 Show LoadError where
-  show FileNotFound     = "FileNotFound"
-  show MalformedFile    = "MalformedFile"
-  show DtypeMismatch    = "DtypeMismatch"
-  show ShapeMismatch    = "ShapeMismatch"
-  show UnsupportedDtype = "UnsupportedDtype"
-  show ReadFailed       = "ReadFailed"
-  show (LoadFailed n)   = "LoadFailed " ++ show n
-  show (ConfigError m)  = "ConfigError: " ++ m
+  show FileNotFound                    = "FileNotFound"
+  show MalformedFile                   = "MalformedFile"
+  show DtypeMismatch                   = "DtypeMismatch"
+  show ShapeMismatch                   = "ShapeMismatch"
+  show UnsupportedDtype                = "UnsupportedDtype"
+  show ReadFailed                      = "ReadFailed"
+  show (UnknownLoadCode code)          = "UnknownLoadCode " ++ show code
+  show (SaveFailed code)               = "SaveFailed " ++ show code
+  show (JsonUnparseable err)           = "JsonUnparseable " ++ show err
+  show (JsonFieldMissing key)          = "JsonFieldMissing " ++ show key
+  show (JsonFieldNotNumber key)        = "JsonFieldNotNumber " ++ show key
+  show (JsonFieldNotNat key)           = "JsonFieldNotNat " ++ show key
+  show (JsonFieldNotString key)        = "JsonFieldNotString " ++ show key
+  show (JsonFieldNotStringList key)    = "JsonFieldNotStringList " ++ show key
+  show JsonRootNotObject               = "JsonRootNotObject"
+  show (HiddenNotDivisibleByHeads h n) = "HiddenNotDivisibleByHeads " ++ show h ++ " " ++ show n
 
 decodeLoadError : Int -> LoadError
 decodeLoadError (-1) = FileNotFound
@@ -71,7 +106,87 @@ decodeLoadError (-3) = DtypeMismatch
 decodeLoadError (-4) = ShapeMismatch
 decodeLoadError (-5) = UnsupportedDtype
 decodeLoadError (-6) = ReadFailed
-decodeLoadError n    = LoadFailed n
+decodeLoadError n    = UnknownLoadCode n
+
+----------------------------------------------------------------------
+-- JSON documents
+----------------------------------------------------------------------
+
+||| Parse a JSON document read from `path`. The parse error keeps the
+||| path as its origin and the line/column bounds of the failure.
+export
+parseJsonFile : (path : String) -> (contents : String) -> Either LoadError JSON
+parseJsonFile path contents = mapFst JsonUnparseable (parseJSON (FileSrc path) contents)
+
+||| Read and parse a JSON file. A missing file is `FileNotFound`, any
+||| other read failure `ReadFailed`, and text that is not JSON
+||| `JsonUnparseable`.
+export
+-- Not total: base's `readFile` reads until end of file under `forever` fuel.
+covering
+readJsonFile : (path : String) -> IO (Either LoadError JSON)
+readJsonFile path = do
+  Right contents <- readFile path
+    | Left FileNotFound => pure (Left FileNotFound)
+    | Left _            => pure (Left ReadFailed)
+  pure (parseJsonFile path contents)
+
+||| Look up a top-level key of a JSON object. Keys inside nested objects
+||| never match. `Right Nothing` when the key is absent.
+lookupField : JSON -> (key : String) -> Either LoadError (Maybe JSON)
+lookupField (JObject fields) key = Right (lookup key fields)
+lookupField _                _   = Left JsonRootNotObject
+
+requireField : JSON -> (key : String) -> Either LoadError JSON
+requireField j key = lookupField j key >>= maybe (Left (JsonFieldMissing key)) Right
+
+asNat : (key : String) -> JSON -> Either LoadError Nat
+asNat key (JInteger n) = if n >= 0 then Right (integerToNat n) else Left (JsonFieldNotNat key)
+asNat key (JDouble _)  = Left (JsonFieldNotNat key)
+asNat key _            = Left (JsonFieldNotNumber key)
+
+asDouble : (key : String) -> JSON -> Either LoadError Double
+asDouble _   (JInteger n) = Right (cast n)
+asDouble _   (JDouble d)  = Right d
+asDouble key _            = Left (JsonFieldNotNumber key)
+
+asString : (key : String) -> JSON -> Either LoadError String
+asString _   (JString s) = Right s
+asString key _           = Left (JsonFieldNotString key)
+
+asStringList : (key : String) -> JSON -> Either LoadError (List String)
+asStringList key (JArray xs) = traverse (\x => mapFst (const (JsonFieldNotStringList key)) (asString key x)) xs
+asStringList key _           = Left (JsonFieldNotStringList key)
+
+||| A required non-negative integer field of a JSON object, by key.
+||| Missing is `JsonFieldMissing key`; a non-number `JsonFieldNotNumber
+||| key`; a negative or fractional number `JsonFieldNotNat key`.
+export
+natField : JSON -> (key : String) -> Either LoadError Nat
+natField j key = requireField j key >>= asNat key
+
+||| Like `natField`, but `def` when the key is absent. A present value
+||| that is not a non-negative integer is still an error.
+export
+natFieldOr : JSON -> (key : String) -> (def : Nat) -> Either LoadError Nat
+natFieldOr j key def = lookupField j key >>= maybe (Right def) (asNat key)
+
+||| A required number field of a JSON object, by key. Integers widen to
+||| `Double`. Missing is `JsonFieldMissing key`; a non-number
+||| `JsonFieldNotNumber key`.
+export
+doubleField : JSON -> (key : String) -> Either LoadError Double
+doubleField j key = requireField j key >>= asDouble key
+
+||| A required string field of a JSON object, by key.
+export
+stringField : JSON -> (key : String) -> Either LoadError String
+stringField j key = requireField j key >>= asString key
+
+||| A required array-of-strings field of a JSON object, by key.
+export
+stringListField : JSON -> (key : String) -> Either LoadError (List String)
+stringListField j key = requireField j key >>= asStringList key
 
 ||| Load options. Build from `defaultLoadOpts` with record updates.
 |||
@@ -141,13 +256,12 @@ load path opts = do
 ||| Save all registered parameters to a .safetensors file — the
 ||| registry-wide escape hatch. Model-scoped saves arrive with the
 ||| models-as-records work. A nonzero C return code becomes
-||| `Left (LoadFailed rc)` (the save path shares `LoadError`'s escape
-||| hatch rather than carrying a parallel error vocabulary).
+||| `Left (SaveFailed rc)`.
 export
 saveAll : UserExecutorTraining ex => String -> IO (Either LoadError ())
 saveAll path = do
   rc <- primIO (primParamSave {ex} path)
-  pure (if rc == 0 then Right () else Left (LoadFailed rc))
+  pure (if rc == 0 then Right () else Left (SaveFailed rc))
 
 ----------------------------------------------------------------------
 -- Filtered save (adapter-only checkpoints)
@@ -168,18 +282,17 @@ collectMatchingNames : UserExecutorTraining ex =>
   (String -> Bool) -> IO (String, Int)
 collectMatchingNames pred = do
   n <- getParamCount {ex}
-  go n 0 []
+  go (cast n) 0 []
   where
     -- `acc` accumulates kept names; we build the joined string at
     -- the end so we don't repeatedly concat-with-newline mid-walk.
-    go : Int -> Int -> List String -> IO (String, Int)
-    go end i acc =
-      if i >= end
-        then pure (joinNewlines (reverse acc), cast (length acc))
-        else do
-          nm <- getParamName {ex} i
-          let acc' = if pred nm then nm :: acc else acc
-          go end (i + 1) acc'
+    -- `remaining` counts the registry entries left to visit from `i`.
+    go : (remaining : Nat) -> Int -> List String -> IO (String, Int)
+    go Z _ acc = pure (joinNewlines (reverse acc), cast (length acc))
+    go (S remaining) i acc = do
+      nm <- getParamName {ex} i
+      let acc' = if pred nm then nm :: acc else acc
+      go remaining (i + 1) acc'
 
 ||| Save only those registered params whose paramId satisfies
 ||| `predicate`. The C-side `param_save_by_name` builds a fresh
@@ -227,19 +340,19 @@ saveModelSuffixes path sfxs =
 -- the `load` definition so the remap path can reuse it.)
 collectRenamedNames transform = do
   n <- getParamCount {ex}
-  go n 0 [] []
+  go (cast n) 0 [] []
   where
-    go : Int -> Int -> List String -> List String -> IO (String, String, Int)
-    go end i lookups ondisks =
-      if i >= end
-        then pure ( joinNewlines (reverse lookups)
-                  , joinNewlines (reverse ondisks)
-                  , cast (length lookups))
-        else do
-          nm <- getParamName {ex} i
-          case transform nm of
-            Nothing      => go end (i + 1) lookups ondisks
-            Just renamed => go end (i + 1) (nm :: lookups) (renamed :: ondisks)
+    -- `remaining` counts the registry entries left to visit from `i`.
+    go : (remaining : Nat) -> Int -> List String -> List String -> IO (String, String, Int)
+    go Z _ lookups ondisks =
+      pure ( joinNewlines (reverse lookups)
+           , joinNewlines (reverse ondisks)
+           , cast (length lookups))
+    go (S remaining) i lookups ondisks = do
+      nm <- getParamName {ex} i
+      case transform nm of
+        Nothing      => go remaining (i + 1) lookups ondisks
+        Just renamed => go remaining (i + 1) (nm :: lookups) (renamed :: ondisks)
 
 ||| Like `saveModelMatching`, but the per-param transform produces
 ||| the on-disk name (or `Nothing` to skip). The C-side writer
@@ -291,51 +404,46 @@ loadOptimizer path opt = do
 -- files carry the heavy state (params + optimizer m/v buffers); the
 -- sidecar carries only the scalar resume state (epoch + best metric).
 
-||| Find the substring immediately after the first occurrence of
-||| `needle` in `hay`. Used to locate a JSON key.
-afterNeedle : List Char -> List Char -> Maybe (List Char)
-afterNeedle needle hay =
-  if isPrefixOf needle hay
-    then Just (drop (length needle) hay)
-    else case hay of
-           []        => Nothing
-           (_ :: cs) => afterNeedle needle cs
-
-||| Extract the bare value token following `"<key>":` in a flat JSON
-||| object — everything up to the next `,`, `}`, or newline, with
-||| whitespace and quotes stripped. We own both writer and reader, so
-||| this lenient scan is sufficient (no nested objects).
-extractField : String -> String -> Maybe String
-extractField key src = do
-  rest <- afterNeedle (unpack ("\"" ++ key ++ "\"")) (unpack src)
-  let afterColon = drop 1 (dropWhile (/= ':') rest)
-      tok     = takeWhile (\c => c /= ',' && c /= '}' && c /= '\n') afterColon
-      cleaned = filter (\c => not (isSpace c) && c /= '"') tok
-  pure (pack cleaned)
+||| `best` is written as `null` while no epoch has improved on the
+||| initial +infinity: JSON has no literal for a non-finite number.
+renderBest : Double -> String
+renderBest best = if best == best && best /= 1.0 / 0.0 && best /= -1.0 / 0.0
+                    then show best
+                    else "null"
 
 ||| Write the resume sidecar. Returns True on success.
 writeTrainerState : String -> Nat -> Double -> IO Bool
 writeTrainerState path ep best = do
   now <- clockTime UTC
   let json = "{\n  \"epoch\": " ++ show ep
-          ++ ",\n  \"best\": " ++ show best
+          ++ ",\n  \"best\": " ++ renderBest best
           ++ ",\n  \"timestamp\": " ++ show (seconds now)
           ++ "\n}\n"
   res <- writeFile path json
   pure (isRight res)
 
-||| Read the resume sidecar. Returns `Nothing` when the file is absent
-||| or unparseable (treated as a fresh start).
-readTrainerState : String -> IO (Maybe (Nat, Double))
+||| The resume scalars of a parsed sidecar: `(epoch, best)`, with a
+||| `null` best read back as +infinity.
+trainerStateFields : JSON -> Either LoadError (Nat, Double)
+trainerStateFields j = do
+  ep   <- natField j "epoch"
+  best <- case lookupField j "best" of
+            Right (Just JNull) => Right (1.0 / 0.0)
+            _                  => doubleField j "best"
+  pure (ep, best)
+
+||| Read the resume sidecar. `Right Nothing` when the file is absent (a
+||| fresh start); an unreadable or malformed file is an error.
+-- Not total: calls `readJsonFile`, which reads through base's `readFile`
+-- until end of file under `forever` fuel.
+export
+covering
+readTrainerState : String -> IO (Either LoadError (Maybe (Nat, Double)))
 readTrainerState path = do
-  res <- readFile path
-  case res of
-    Left _         => pure Nothing
-    Right contents =>
-      case (extractField "epoch" contents, extractField "best" contents) of
-        (Just eStr, Just bStr) =>
-          pure (Just (cast (the Integer (cast eStr)), cast bStr))
-        _ => pure Nothing
+  Right j <- readJsonFile path
+    | Left FileNotFound => pure (Right Nothing)
+    | Left err          => pure (Left err)
+  pure (Just <$> trainerStateFields j)
 
 ||| Policy describing how the training loop persists and restores state.
 ||| Built by `fileCheckpoint`. The training loop (`fit`) consults the
@@ -349,8 +457,8 @@ readTrainerState path = do
 ||| the same idiom the `metrics` callback uses.
 ||| `saveState prefix epoch best` writes the model + optimizer + sidecar
 ||| under `<prefix>.*`; `loadState prefix` restores them and returns the
-||| `(resumeEpoch, bestMetric)` from the sidecar, or `Nothing` for a
-||| fresh start.
+||| `(resumeEpoch, bestMetric)` from the sidecar, `Right Nothing` for a
+||| fresh start, or the error that makes the sidecar unreadable.
 public export
 record CheckpointPolicy where
   constructor MkCheckpointPolicy
@@ -359,7 +467,7 @@ record CheckpointPolicy where
   keepBest  : Bool
   monitor   : Maybe (IO Double)
   saveState : String -> Nat -> Double -> IO Bool
-  loadState : String -> IO (Maybe (Nat, Double))
+  loadState : String -> IO (Either LoadError (Maybe (Nat, Double)))
 
 saveCheckpointFiles : UserExecutorTraining ex => NativeOptimizer ex -> String -> String -> Nat -> Double -> IO Bool
 saveCheckpointFiles opt dir pfx ep best = do
@@ -369,16 +477,16 @@ saveCheckpointFiles opt dir pfx ep best = do
   ok3 <- writeTrainerState (pfx ++ ".trainer_state.json") ep best
   pure (ok1 && ok2 && ok3)
 
+-- Not total: calls `readTrainerState`.
+covering
 loadCheckpointFiles : UserExecutorTraining ex =>
-  NativeOptimizer ex -> String -> IO (Maybe (Nat, Double))
+  NativeOptimizer ex -> String -> IO (Either LoadError (Maybe (Nat, Double)))
 loadCheckpointFiles opt pfx = do
-  st <- readTrainerState (pfx ++ ".trainer_state.json")
-  case st of
-    Nothing     => pure Nothing
-    Just epBest => do
-      _ <- load {ex} (pfx ++ ".model.safetensors") defaultLoadOpts
-      _ <- loadOptimizer {ex} (pfx ++ ".opt.safetensors") opt
-      pure (Just epBest)
+  Right (Just epBest) <- readTrainerState (pfx ++ ".trainer_state.json")
+    | other => pure other
+  _ <- load {ex} (pfx ++ ".model.safetensors") defaultLoadOpts
+  _ <- loadOptimizer {ex} (pfx ++ ".opt.safetensors") opt
+  pure (Right (Just epBest))
 
 ||| Build a file-backed checkpoint policy. The param registry is global,
 ||| so saving needs only the optimizer handle (not the model value).
@@ -386,6 +494,8 @@ loadCheckpointFiles opt pfx = do
 ||| `<dir>/best` — so a periodic save never clobbers the best one.
 ||| Override `monitor` via record update to keep-best on a val metric.
 export
+-- Not total: calls `loadCheckpointFiles`.
+covering
 fileCheckpoint : UserExecutorTraining ex =>
   (dir : String) -> (everyN : Nat) -> (keepBest : Bool) ->
   NativeOptimizer ex -> CheckpointPolicy

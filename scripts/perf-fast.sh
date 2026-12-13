@@ -20,6 +20,7 @@
 #   { "kind": "op_bench", "axis": "A" | "B", "section": "...",
 #     "label": "...", "runtime": "tape" | "pytorch",
 #     "wall_ms": ..., "iters": ..., "ms_per_iter": ...,
+#     "os": "...", "cpu": "...", "blas": "...",
 #     "commit": "...", "ts": "...", "date": "..." }
 #
 # Usage:
@@ -55,6 +56,13 @@ for arg in "$@"; do
 done
 
 COMMIT=$( perf_commit_with_dirty )
+TAPE_BLAS=$( perf_tape_blas )
+TORCH_BLAS=$( perf_torch_blas )
+
+# `--blas` for a pytorch row, nothing when its build names no BLAS.
+torch_blas_args() {
+	if [ -n "$TORCH_BLAS" ]; then printf -- '--blas\n%s\n' "$TORCH_BLAS"; fi
+}
 
 A_TAPE_OUT=$( mktemp )
 A_PYTORCH_OUT=$( mktemp )
@@ -84,13 +92,13 @@ perf_quiet_run make bench-layers-py 2>&1 | tee "$B_PYTORCH_OUT" >&2
 
 echo "==> perf-fast: parsing and logging measurements"
 python3 -m mltools.perf_log parse-op-bench --axis A --runtime tape \
-	--commit "$COMMIT" --input "$A_TAPE_OUT"
+	--commit "$COMMIT" --blas "$TAPE_BLAS" --input "$A_TAPE_OUT"
 python3 -m mltools.perf_log parse-op-bench --axis A --runtime pytorch \
-	--commit "$COMMIT" --input "$A_PYTORCH_OUT"
+	--commit "$COMMIT" $( torch_blas_args ) --input "$A_PYTORCH_OUT"
 python3 -m mltools.perf_log parse-op-bench --axis B --runtime tape \
-	--commit "$COMMIT" --input "$B_TAPE_OUT"
+	--commit "$COMMIT" --blas "$TAPE_BLAS" --input "$B_TAPE_OUT"
 python3 -m mltools.perf_log parse-op-bench --axis B --runtime pytorch \
-	--commit "$COMMIT" --input "$B_PYTORCH_OUT"
+	--commit "$COMMIT" $( torch_blas_args ) --input "$B_PYTORCH_OUT"
 
 if [ "$DO_RENDER" = "1" ]; then
 	echo "==> perf-fast: rendering BENCHMARKS.md"

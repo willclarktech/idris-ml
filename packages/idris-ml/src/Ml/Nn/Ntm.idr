@@ -200,7 +200,7 @@ public export
 ||| reference inits (LSTM default; read/write heads xavier-1.4 + bias
 ||| N(0,0.01); output head LeCun-ish; memory-init xavier-normal; fixed
 ||| Kaiming read-out). Nests sub-modules under `<scope>.ntm_<n>.…`.
-export partial
+export
 ntm : KnownGrad g => {0 ex : Executor} -> Backend ex dt => {n, m, h, i, o : Nat} -> Init (Ntm n m h i o ex dt g)
 ntm = scopedChild "ntm" $ do
   let xavStd : (a, b : Nat) -> Double
@@ -236,6 +236,7 @@ ntm = scopedChild "ntm" $ do
     param {ex} {dt} {dims = [m]} iname (Uniform (negate iroBound) iroBound)
   case sgrad {g} of
     SWithGrad => pure (MkNtm ctrl rfc wfc ofc memInit iro Nothing Nothing Nothing Nothing)
-    SNoGrad   => do memInit' <- liftIO (weakenGrad memInit)
-                    iro'     <- liftIO (weakenGrad iro)
-                    pure (MkNtm ctrl rfc wfc ofc memInit' iro' Nothing Nothing Nothing Nothing)
+    SNoGrad   => liftIO $ Prelude.do
+      memInit' <- weakenGrad memInit
+      iro'     <- weakenGrad iro
+      pure (MkNtm ctrl rfc wfc ofc memInit' iro' Nothing Nothing Nothing Nothing)

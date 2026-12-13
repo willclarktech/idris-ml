@@ -1,17 +1,18 @@
 package idris-transformers
+version = 0.2.0
 
 sourcedir = "src"
 
 depends = contrib
         , elab-util
         , idris-ml
+        , parser-json
 
 modules = Transformers.Bert
         , Transformers.BertForClassification
         , Transformers.BertLora
         , Transformers.BitNet
         , Transformers.Common
-        , Transformers.Config
         , Transformers.Dataset
         , Transformers.Gpt2
         , Transformers.Llama

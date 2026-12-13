@@ -10,6 +10,8 @@ import public Ml.Executor.Torch.Nn
 import public Ml.Executor.Torch.Training
 import public Ml.Executor.Torch.Transfer
 
+%default total
+
 public export
 {d : TorchHwDev} -> UserExecutorTraining (TorchExecutor d) where
   -- >>> GENERATED FROM ffi_manifest.py — gen-executor-instances.py >>>

@@ -8,6 +8,7 @@
 module Example.DncAssociativeRecall
 
 import Control.Linear.LIO
+import Control.Monad.Either
 import Data.Linear.Notation
 import Data.List
 import Data.Maybe
@@ -61,7 +62,7 @@ Model = Dnc R N M H InputW OutputW Ex F WithGrad
 Seq : Type
 Seq = (List (Vect InputW Double), List (Vect OutputW Double))
 
-randomBitVec : Rng -> (w : Nat) -> IO (Vect w Double)
+randomBitVec : Rng -> (w : Nat) -> Draw (Vect w Double)
 randomBitVec rng w = traverse (\_ => do b <- rng.natRange 0 1
                                         pure (if b == 1 then 1.0 else 0.0))
                               (Vect.replicate w ())
@@ -71,7 +72,7 @@ nth _ []            = Nothing
 nth Z (x :: _)      = Just x
 nth (S k) (_ :: xs) = nth k xs
 
-genRecallSeq : Rng -> (numItems : Nat) -> IO Seq
+genRecallSeq : Rng -> (numItems : Nat) -> Draw Seq
 genRecallSeq rng numItems = do
   items <- sequence (List.replicate numItems
              (sequence (List.replicate SeqLen (randomBitVec rng W))))
@@ -86,7 +87,7 @@ genRecallSeq rng numItems = do
       encQuery   = queryDelim :: (map padRow queryItem ++ [queryDelim])
   pure (encItems ++ encQuery, targetItem)
 
-genBatch : Rng -> (n, minItems, maxItems : Nat) -> IO (List Seq)
+genBatch : Rng -> (n, minItems, maxItems : Nat) -> Draw (List Seq)
 genBatch _ Z _ _                     = pure []
 genBatch rng (S k) minItems maxItems = do
   ni <- rng.natRange (max 2 minItems) (max 2 maxItems)
@@ -125,7 +126,7 @@ decodeLossesL cell []            acc  = pure1 (MkBang (reverse acc) # cell)
 decodeLossesL cell (trow :: rest) acc = do
   z <- liftIO1 zeroIn
   (MkBang out # cell') <- recurStep cell z
-  l <- liftIO1 $ do
+  l <- liftIO1 $ Prelude.do
          y <- retypeGrad <$> tensor {dims = [OutputW]} (FromVect trow)
          tbceLoss out y
   decodeLossesL cell' rest (l :: acc)
@@ -134,18 +135,19 @@ twoPhaseLossL : (1 _ : Model) -> Seq -> L IO {use = 1} (LPair (!* (Tensor [] Ex 
 twoPhaseLossL cell (encIns, targs) = do
   enc <- encodeAllL (recurReset cell) encIns
   (MkBang ls # enc') <- decodeLossesL enc targs []
-  mean <- liftIO1 $ do s <- sumLosses ls; (1.0 / cast (length targs)) *: s
+  mean <- liftIO1 $ Prelude.do s <- sumLosses ls; (1.0 / cast (length targs)) *: s
   pure1 (MkBang mean # enc')
 
-recurEpochL : Optimizer Ex -> (1 _ : Model) -> List Seq ->
-              L IO {use = 1} (LPair (!* Double) Model)
-recurEpochL opt cell0 batch = do
+-- A batch the replay could not draw ends training there.
+recurEpochL : Optimizer Ex -> EpochStep ReplayError Model (Either ReplayError (List Seq))
+recurEpochL _   cell0 (Left err)    = pure1 (MkBang (Left err) # cell0)
+recurEpochL opt cell0 (Right batch) = do
   (MkBang ls # cellFinal) <- foldBatch cell0 batch []
-  d <- liftIO1 $ do
+  d <- liftIO1 $ Prelude.do
          s    <- sumLosses ls
          mean <- (1.0 / cast (length batch)) *: s
          trainStep opt mean
-  pure1 (MkBang d # cellFinal)
+  pure1 (MkBang (Right d) # cellFinal)
   where
     foldBatch : (1 _ : Model) -> List Seq -> List (Tensor [] Ex F WithGrad) ->
                 L IO {use = 1} (LPair (!* (List (Tensor [] Ex F WithGrad))) Model)
@@ -258,30 +260,37 @@ main = do
                  ({ clip := ValueClip cfg.clipVal } defaultOpts)
   rng <- case cfg.replay of
            ""  => liveRng
-           pth => (.rng) <$> loadReplay pth
-  let dataStream = generate (genBatch rng cfg.batch cfg.minItems cfg.maxItems)
+           pth => do Right replay <- loadReplay pth
+                       | Left err => die (show err)
+                     pure replay.rng
+  let dataStream = generate (runEitherT (genBatch rng cfg.batch cfg.minItems cfg.maxItems))
 
   -- Linear surface end to end (see Example.NtmCopy / Example.DncCopy).
   Control.Linear.LIO.run $ do
     model <- runInitL (dnc {r = R} {n = N} {m = M} {h = H} {i = InputW} {o = OutputW})
     liftIO1 (putStrLn "")
-    (MkBang (epochsDone, _) # trained) <-
+    (MkBang (Right (epochsDone, _)) # trained) <-
       fit (recurEpochL opt) opt dataStream
            (windowedPercentileConfig cfg.epochs 0.10 cfg.esThreshold cfg.esWindow cfg.esPatience)
            model
+      | (MkBang (Left err) # trained) => do discard trained; liftIO1 (die (show err))
     liftIO1 (putStrLn "" >> putStrLn "Eval:")
     -- Mixed 2-6 (the gated metric) plus the per-K split the reference
     -- reports, which shows where along the difficulty curve a run breaks.
-    mixedBatch <- liftIO1 (genBatch rng 100 2 6)
+    Right mixedBatch <- liftIO1 (runEitherT (genBatch rng 100 2 6))
+      | Left err => do discard trained; liftIO1 (die (show err))
     (MkBang (acc, seqAcc) # trained1) <- bitAccuracyL trained mixedBatch
-    k2Batch <- liftIO1 (genBatch rng 100 2 2)
+    Right k2Batch <- liftIO1 (runEitherT (genBatch rng 100 2 2))
+      | Left err => do discard trained1; liftIO1 (die (show err))
     (MkBang (accK2, seqK2) # trained2) <- bitAccuracyL trained1 k2Batch
-    k4Batch <- liftIO1 (genBatch rng 100 4 4)
+    Right k4Batch <- liftIO1 (runEitherT (genBatch rng 100 4 4))
+      | Left err => do discard trained2; liftIO1 (die (show err))
     (MkBang (accK4, seqK4) # trained3) <- bitAccuracyL trained2 k4Batch
-    k6Batch <- liftIO1 (genBatch rng 100 6 6)
+    Right k6Batch <- liftIO1 (runEitherT (genBatch rng 100 6 6))
+      | Left err => do discard trained3; liftIO1 (die (show err))
     (MkBang (accK6, seqK6) # trained4) <- bitAccuracyL trained3 k6Batch
     discard trained4
-    liftIO1 $ do
+    liftIO1 $ Prelude.do
       putStrLn $ "  mixed 2-6: " ++ show (acc * 100.0) ++ "% bit, "
                ++ show (seqAcc * 100.0) ++ "% seq"
       putStrLn $ "  K=2 items: " ++ show (accK2 * 100.0) ++ "% bit, "

@@ -78,6 +78,7 @@ modules = Test.Main
         , Test.Schedule
         , Test.TensorExpr
         , Test.TrainEngine
+        , Test.TrainerState
 
 main = Test.Main
 

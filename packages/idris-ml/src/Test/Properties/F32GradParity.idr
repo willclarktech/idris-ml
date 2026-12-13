@@ -17,7 +17,7 @@
 -- `test-unit-idris-ml` matrix doesn't cover those today.
 --
 -- Param-registry note: `tparamScalar` registers each param under a
--- distinct name (see feedback_param_registry_dedup — the C-side
+-- distinct name (the C-side
 -- registry dedupes by name). Each iteration of `checkPropertyIOn`
 -- generates a fresh paramId derived from the registry count, so
 -- repeated runs don't collide.

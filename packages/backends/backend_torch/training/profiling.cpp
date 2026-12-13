@@ -33,7 +33,7 @@ extern "C" void backend_profile_reset(void) {
 	prof_epochs_torch = 0;
 }
 
-/* TODO #393 op-submission counter. Bumped at every from_tensor() call
+/* Op-submission counter. Bumped at every from_tensor() call
  * (see intermediates.cpp), which is the choke point every per-op kernel
  * passes through to wrap its at::Tensor result. Reset between forward
  * passes to isolate per-forward op counts; reads as int64. */

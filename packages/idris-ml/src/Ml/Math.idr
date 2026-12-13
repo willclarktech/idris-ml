@@ -5,6 +5,8 @@ import Data.Vect
 import Ml.Array
 import Ml.Floating
 
+%default total
+
 ----------------------------------------------------------------------
 -- Activation Functions
 ----------------------------------------------------------------------

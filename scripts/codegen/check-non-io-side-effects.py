@@ -27,8 +27,7 @@ pure-typed FFI calls. Two failure modes:
 The wrap-on-return scheme template (`check-ffi-wrap-template.py`)
 covers Tensor-handle-returning prims separately; this linter covers
 the scalar / unit side. Together they enforce the IO-shape discipline
-that surfaces from the IO refactor (commits leading up to e337512) and
-the saved feedback `feedback_typeclass_zero_arg_method_eval.md`.
+that surfaces from the IO refactor (commits leading up to e337512).
 
 Usage:
     python3 scripts/codegen/check-non-io-side-effects.py
@@ -216,7 +215,7 @@ def lint_decl(
             f"at IO-value construction and dropped from `let _ =` "
             f"bindings; the side effect won't fire at the sequencing "
             f"point you expect. See "
-            f"`feedback_typeclass_zero_arg_method_eval.md` for the "
+            f"docs/develop/gotchas.md (zero-arg FFI CSE trap) for the "
             f"underlying mechanism."
         )
         return

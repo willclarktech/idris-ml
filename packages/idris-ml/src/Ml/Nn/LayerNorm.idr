@@ -36,7 +36,7 @@ Module LayerNorm where
   forward (MkLayerNorm gamma beta) x = do
     y <- ioRerunL (\_ =>
       MkTensor (primLayerNorm2d {ex} x.tensorPtr gamma.tensorPtr beta.tensorPtr 1.0e-5) Nothing)
-    pure1 (MkBang y # MkLayerNorm gamma beta)
+    pure1 (MkBang (Right y) # MkLayerNorm gamma beta)
 
 ||| Construct a `LayerNorm n n` inside an `Init` derivation. Registers
 ||| `<scope>.layer_norm_<n>.weight` (gamma, init 1) / `.bias` (beta, init 0).
@@ -48,6 +48,7 @@ layerNorm = do
   beta  <- liftIO $ tparam1dConst {ex} {dt} {n} (name ++ ".bias")   0.0
   case sgrad {g} of
     SWithGrad => pure (MkLayerNorm gamma beta)
-    SNoGrad   => do gamma' <- liftIO (weakenGrad gamma)
-                    beta'  <- liftIO (weakenGrad beta)
-                    pure (MkLayerNorm gamma' beta')
+    SNoGrad   => liftIO $ Prelude.do
+      gamma' <- weakenGrad gamma
+      beta'  <- weakenGrad beta
+      pure (MkLayerNorm gamma' beta')

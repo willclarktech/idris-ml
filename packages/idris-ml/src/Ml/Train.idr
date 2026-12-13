@@ -16,6 +16,8 @@ import public Ml.Train.Engine
 import Ml.Util
 import Ml.Util.Log
 
+%default total
+
 ----------------------------------------------------------------------
 -- CLI Argument Parsing
 ----------------------------------------------------------------------

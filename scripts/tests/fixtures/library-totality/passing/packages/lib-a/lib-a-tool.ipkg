@@ -1,0 +1,5 @@
+package lib-a-tool
+
+sourcedir = "src"
+main = Tool
+executable = tool

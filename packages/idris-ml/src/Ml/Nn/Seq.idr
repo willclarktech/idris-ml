@@ -20,6 +20,7 @@ import Data.Vect
 
 import Ml.Executor
 import Ml.Nn.Module
+import Ml.Rng
 import Ml.Tensor
 
 %default total
@@ -78,13 +79,16 @@ public export infixr 5 ~~>
 
 ||| Run a batched activation through the whole chain, left to right, threading
 ||| each layer linearly. The output tensor rides the linear pair under `(!*)`.
+||| A layer whose forward fails ends the chain there: its `ReplayError` is the
+||| result, and no later layer runs.
 export
 forwardSeq : {0 ex : Executor} -> Backend ex dt => {i, o, b : Nat} -> {0 g : GradMode} ->
              (1 _ : Seq i o ex dt g) -> Tensor [b, i] ex dt g ->
-             L IO {use=1} (LPair (!* (Tensor [b, o] ex dt g)) (Seq i o ex dt g))
-forwardSeq Nil x                    = pure1 (MkBang x # Nil)
+             L IO {use=1} (LPair (!* (Either ReplayError (Tensor [b, o] ex dt g))) (Seq i o ex dt g))
+forwardSeq Nil x                    = pure1 (MkBang (Right x) # Nil)
 forwardSeq ((::) {h} {h'} l rest) x = do
-  (MkBang y # l')    <- forward l x
+  (MkBang (Right y) # l') <- forward l x
+    | (MkBang (Left err) # l') => pure1 (MkBang (Left err) # (l' :: rest))
   -- Carry the activation across the ChainFits-tied width split (h = h').
   let y' = replace {p = \n => Tensor [b, n] ex dt g} (chainFitsPrf {layerOut=h} {nextIn=h'}) y
   (MkBang z # rest') <- forwardSeq rest y'

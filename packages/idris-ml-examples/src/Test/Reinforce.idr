@@ -12,6 +12,8 @@ import Gym.Vector
 import Ml.Compat.Random
 import Ml.Rng
 import Ml.Simple
+import Ml.Train
+import Random.Source
 import Test.Harness
 
 -- Short step budget so test runs are tape-friendly. 200 steps × N=2
@@ -70,17 +72,18 @@ initState = MkCP 0 0 0 0
 testParityN1 : IO Bool
 testParityN1 = do
   model <- mkModel
-  rngSeq <- replayRng [] [] (fakeDecisions testMaxSteps 0)
-  rngBat <- replayRng [] [] (fakeDecisions testMaxSteps 0)
+  rngSeq <- replayRng "fake decisions" [] [] (fakeDecisions testMaxSteps 0)
+  rngBat <- replayRng "fake decisions" [] [] (fakeDecisions testMaxSteps 0)
   let states : VecEnv 1 CPState = MkVecEnv [initState]
 
   -- Thread the (linear) policy through both rollout paths; rollouts are
   -- read-only on params, so the two paths see identical weights → parity.
-  (seqSteps, batchSteps) <- Control.Linear.LIO.run (do
+  (Right seqSteps, Right batchSteps) <- Control.Linear.LIO.run (do
      (MkBang ss # p1) <- rolloutEpL rngSeq model initState testMaxSteps []
      (MkBang bs # p2) <- rolloutEpBatchedL rngBat p1 states testMaxSteps
      discard p2
      pure (ss, bs))
+    | _ => check "N=1 parity: a rollout ran out of decisions" False
   let seqReward = sumRewards seqSteps
       batchReward = sumRewards (head batchSteps)
 
@@ -95,19 +98,22 @@ testParityN2 = do
   let ds1 = fakeDecisions testMaxSteps 0
       ds2                       = fakeDecisions testMaxSteps 3
       states : VecEnv 2 CPState = MkVecEnv [initState, initState]
-  rng1 <- replayRng [] [] ds1
-  rng2 <- replayRng [] [] ds2
+  rng1 <- replayRng "fake decisions" [] [] ds1
+  rng2 <- replayRng "fake decisions" [] [] ds2
 
-  (seq1, seq2, batch) <- Control.Linear.LIO.run (do
-     (MkBang s1 # p1) <- rolloutEpL rng1 model initState testMaxSteps []
-     (MkBang s2 # p2) <- rolloutEpL rng2 p1 initState testMaxSteps []
+  Right (seq1, seq2, batch) <- Control.Linear.LIO.run (do
+     (MkBang (Right s1) # p1) <- rolloutEpL rng1 model initState testMaxSteps []
+       | (MkBang (Left err) # p1) => do discard p1; pure (Left err)
+     (MkBang (Right s2) # p2) <- rolloutEpL rng2 p1 initState testMaxSteps []
+       | (MkBang (Left err) # p2) => do discard p2; pure (Left err)
      -- The sequential runs pin each env's episode length, which is what
      -- the batched path's interleaved stream depends on.
-     rngBat <- liftIO1 (replayRng [] []
+     rngBat <- liftIO1 (replayRng "fake decisions" [] []
                  (weave (take (length s1) ds1) (take (length s2) ds2)))
      (MkBang b # p3) <- rolloutEpBatchedL rngBat p2 states testMaxSteps
      discard p3
-     pure (s1, s2, b))
+     pure (map (\bs => (s1, s2, bs)) b))
+    | Left err => check ("N=2 parity: " ++ show err) False
   let batch1 = index 0 batch
       batch2 = index 1 batch
 
@@ -115,9 +121,42 @@ testParityN2 = do
   ok2 <- checkClose "N=2 env1 reward parity" (sumRewards seq2) (sumRewards batch2) 1.0e-9
   pure (ok1 && ok2)
 
+||| A recording one decision short of an episode: the rollout stops at the
+||| draw past its end with the fixture's `RanOut ChoiceDraws`, rather than
+||| stepping the env on a stand-in action.
+testShortRolloutStops : IO Bool
+testShortRolloutStops = do
+  model <- mkModel
+  rng   <- replayRng "three decisions" [] [] [0, 1, 0]
+  outcome <- Control.Linear.LIO.run (do
+     (MkBang result # p1) <- rolloutEpL rng model initState testMaxSteps []
+     discard p1
+     pure result)
+  case outcome of
+    Left (MkReplayError "three decisions" (RanOut ChoiceDraws)) =>
+      check "a rollout one decision short stops at that draw" True
+    Left err    => check ("a rollout one decision short stops at that draw: " ++ show err) False
+    Right steps => check ("a rollout one decision short ran " ++ show (length steps) ++ " steps") False
+
+||| The same short recording through training: `runTrainSeq` returns the
+||| `ReplayError` instead of results, so `main` has no results line to print.
+testShortTrainingStops : IO Bool
+testShortTrainingStops = do
+  rng     <- replayRng "three decisions" [] [] [0, 1, 0]
+  opt     <- adam 0.001 defaultOpts
+  metrics <- newRLMetricsState 100
+  outcome <- runTrainSeq rng (pure (Seeded 7)) (\_ => pure ()) defaultConfig opt metrics
+  case outcome of
+    Left (MkReplayError "three decisions" (RanOut ChoiceDraws)) =>
+      check "training on a short recording returns its ReplayError, no results" True
+    Left err      => check ("training on a short recording: " ++ show err) False
+    Right results => check ("training on a short recording returned results " ++ show results) False
+
 export
 tests : List (IO Bool)
 tests =
   [ testParityN1
   , testParityN2
+  , testShortRolloutStops
+  , testShortTrainingStops
   ]

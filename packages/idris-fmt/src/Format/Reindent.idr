@@ -30,7 +30,7 @@ import Idris.Syntax
 
 import Format.Roundtrip
 
-%default covering
+%default total
 
 -- A declaration/clause/constructor/field head: (source line 0-indexed, the
 -- construct's start column, canonical column it should sit at). The start

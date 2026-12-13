@@ -23,6 +23,7 @@ import Data.Vect
 import Language.Reflection
 import Language.Reflection.Util
 
+import JSON.Parser
 import Ml.Backend
 import Ml.Checkpoint
 import Ml.Compat.Random
@@ -38,7 +39,8 @@ import Ml.Sampler
 import Ml.Tensor
 
 import Transformers.Common
-import Transformers.Config
+
+%default total
 
 %language ElabReflection
 
@@ -197,11 +199,15 @@ packDs : AnyPtr -> Int -> Vect k Double -> AnyPtr
 packDs buf _ []          = buf
 packDs buf off (x :: xs) = packDs (prim__setDouble buf off x) (off + 1) xs
 
+-- Not total: loops forever on a negative count.
+covering
 zeroBuf : AnyPtr -> Int -> Int -> AnyPtr
 zeroBuf buf _ 0   = buf
 zeroBuf buf off n =
   zeroBuf (prim__setDouble buf off 0.0) (off + 1) (n - 1)
 
+-- Not total: loops forever on a negative count.
+covering
 fillConst : AnyPtr -> Int -> Int -> Double -> AnyPtr
 fillConst buf _ 0 _   = buf
 fillConst buf off n v =
@@ -919,11 +925,12 @@ BertForMaskedLm cfg ex dt g =
 ||| Read a HuggingFace BERT `config.json` into a `BertConfig`. Pulls the
 ||| seven architecture dims by their HF keys; `type_vocab_size` defaults
 ||| to 2 (the HF default) when omitted. Field/parse failures surface as
-||| `ConfigError` naming the offending key.
+||| the `Json*` constructors of `LoadError`, carrying the offending key
+||| or the parse error with its line and column.
 export
 readBertConfig : String -> IO (Either LoadError BertConfig)
 readBertConfig path = do
-  Right j <- readConfigFile path
+  Right j <- readJsonFile path
     | Left e => pure (Left e)
   pure $ do
     vocabSize     <- natField   j "vocab_size"

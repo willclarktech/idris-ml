@@ -17,7 +17,7 @@
 ||| scaler is a first-class value the user passes through their
 ||| training loop alongside the optimizer.
 |||
-||| A3 of the type-safe mixed-precision plan (#410). Built on top of
+||| A3 of the type-safe mixed-precision plan . Built on top of
 ||| `nativeTrainStepScaled` (Tensor.idr) which lands the NaN-sentinel
 ||| overflow signal across all three backends.
 module Ml.GradScaler
@@ -27,6 +27,8 @@ import Data.Vect
 
 import Ml.Executor
 import Ml.Tensor
+
+%default total
 
 public export
 record GradScaler (0 ex : Executor) (0 dt : DType) where

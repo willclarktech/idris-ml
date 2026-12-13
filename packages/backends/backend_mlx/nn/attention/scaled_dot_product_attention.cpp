@@ -66,7 +66,7 @@ extern "C" TensorHandle tensor_sdpa_2d_mlx_streamed(TensorHandle hq, TensorHandl
 
 	bool const rg = q->requires_grad || k->requires_grad || v->requires_grad;
 	auto* r = new Tensor(out2, rg);
-	/* No backward yet — inference only (per #399 plan "Out of scope:
+	/* No backward yet — inference only (per the Llama fused-op plan "Out of scope:
 	 * Training-side autograd integration of fused ops"). Caller is in
 	 * `withNoGrad` so requires_grad propagates to false anyway; the
 	 * tape_append guard below is a safety net for the unexpected. */

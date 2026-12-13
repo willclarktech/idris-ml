@@ -65,8 +65,7 @@ static inline TensorHandle mk2d(int rows, int cols, const double* src, int rg) {
 /* Disabled-test flags for backend-specific known bugs. Used as the
    `.disabled = SKIP_ON_<backend>` argument to a Criterion `Test()`
    declaration so the runtime emits SKIP rather than FAIL and the
-   suite stays green while the underlying bug has its own follow-up
-   row in TODO.md. */
+   suite stays green while the underlying bug is open. */
 #if defined(BACKEND_MLX)
 #define SKIP_ON_MLX 1
 #else

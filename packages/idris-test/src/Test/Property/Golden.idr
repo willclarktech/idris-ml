@@ -28,6 +28,8 @@ import System.File
 
 import Test.Harness
 
+%default total
+
 -- Not marked total: readFile transitively uses Data.Fuel.forever
 -- (file I/O is the canonical "unbounded" computation). The function
 -- terminates in practice for any real fixture; the totality marker
@@ -41,6 +43,8 @@ import Test.Harness
 ||| Returns True iff (a) we're in update mode and the file was
 ||| written, or (b) the file's contents match the action's output.
 export
+-- Not total: base's `readFile` reads until end of file under `forever` fuel.
+covering
 checkGolden : String -> String -> IO String -> IO Bool
 checkGolden name fixturePath action = do
   actual <- action

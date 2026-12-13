@@ -1,4 +1,4 @@
-/* test_bitlinear_fwd.c — BitNet b1.58 BitLinear inference forward (#411 B2).
+/* test_bitlinear_fwd.c — BitNet b1.58 BitLinear inference forward (step B2).
  *
  * Asserts the per-backend `tensor_bitlinear_fwd` matches the PyTorch
  * reference oracle in `packages/pytorch/torch_ref/models/bitlinear.py`

@@ -5,6 +5,8 @@ import Data.Vect
 import Gym.Env
 import Gym.Rng
 
+%default total
+
 ----------------------------------------------------------------------
 -- Blackjack-v1 (Gymnasium-compatible, natural=False by default)
 --
@@ -85,6 +87,9 @@ initBJ seed =
   in (MkBJ [p1, p2] [d1, d2] False s4, s4)
 
 -- Dealer plays out: hits while sum < 17.
+-- Not total: terminates because every card raises the hand sum towards 17,
+-- which size-change checking cannot see.
+covering
 dealerPlay : List Nat -> Source -> (List Nat, Source)
 dealerPlay dealer seed =
   if handSum dealer >= 17 then (dealer, seed)
@@ -93,6 +98,8 @@ dealerPlay dealer seed =
 
 ||| One step. Action 0 = stick, 1 = hit.
 export
+-- Not total: sticking calls `dealerPlay`.
+covering
 bjStep : BJState -> Nat -> (Double, BJState, Outcome, Info)
 bjStep s action =
   if s.bjDone then (0.0, s, Terminated, [])
@@ -133,7 +140,8 @@ bjObserve s =
       u = if usableAce s.bjPlayer then 1.0 else 0.0
   in [p, d, u]
 
-public export
+-- Not total: `step` is `bjStep`.
+public export covering
 Env BJState Nat (Vect 3 Double) where
   reset            = initBJ
   step             = bjStep

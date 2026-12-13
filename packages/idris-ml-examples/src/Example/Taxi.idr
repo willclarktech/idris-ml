@@ -189,15 +189,16 @@ main = do
 
   metrics <- newRLMetricsState 1000
   Control.Linear.LIO.run $ do
-    (MkBang (epochsDone, _) # (VArray trows)) <- fitCustom {ex=ExampleExecutor}
+    result <- fitCustom {ex=ExampleExecutor} {e=Void}
       (\(VArray rows), d => do
          let (m', loss) = epochQLearning cfg (VArray rows) d
          liftIO1 (recordReturn metrics (negate loss))
-         pure1 (MkBang loss # m'))
+         pure1 (MkBang (Right loss) # m'))
       (generate (genNoise (MaxSteps * 2)))
       ({ metricsL := readRLMetrics "recent_1000" metrics }
          (simpleConfig {model = QTable} cfg.epochs))
       zeroQ
+    let (MkBang (epochsDone, _) # (VArray trows)) = infallible result
 
     let nEval = the Nat 100
         totalReturn = evalN (VArray trows) nEval 0.0

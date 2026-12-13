@@ -16,7 +16,7 @@
  * tape_tag_from_dtag's default arm.
  *
  * Lint exemption: these wrappers are hand-maintained (not manifest-
- * generated) — see reference_dtype_ffi_wrappers in user memory.
+ * generated).
  */
 
 #include <stdlib.h>

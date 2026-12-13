@@ -43,7 +43,7 @@
    the assertions pass, but mlx's Metal-allocator/device static teardown
    crashes the forked child on exit ("crashed during teardown"). Clearing
    our cache AND mx::detail::compile_clear_cache() both failed — the throw is
-   inside libmlx's shutdown (see backend_mlx/init.cpp + TODO.md). Compile-path
+   inside libmlx's shutdown (see backend_mlx/init.cpp). Compile-path
    coverage is a principled exclusion until mlx fixes the teardown race. */
 Test(mlx_optimizer_compile, adam_compiled_step_matches_eager, .disabled = true) {
 	setenv("MLX_OPT_COMPILE", "1", 1);
@@ -75,7 +75,7 @@ Test(mlx_optimizer_compile, adam_compiled_step_matches_eager, .disabled = true) 
    the assertions pass, but mlx's Metal-allocator/device static teardown
    crashes the forked child on exit ("crashed during teardown"). Clearing
    our cache AND mx::detail::compile_clear_cache() both failed — the throw is
-   inside libmlx's shutdown (see backend_mlx/init.cpp + TODO.md). Compile-path
+   inside libmlx's shutdown (see backend_mlx/init.cpp). Compile-path
    coverage is a principled exclusion until mlx fixes the teardown race. */
 Test(mlx_optimizer_compile, adam_compiled_two_params, .disabled = true) {
 	setenv("MLX_OPT_COMPILE", "1", 1);

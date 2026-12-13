@@ -19,6 +19,14 @@ import Test.Config
 mkDnc : IO (Dnc 2 4 3 8 2 2 TestExecutor TestDType WithGrad)
 mkDnc = runInit (dnc {r=2} {n=4} {m=3} {h=8} {i=2} {o=2})
 
+-- A DNC reads its memory through at least one read head, so `dnc` refuses
+-- r = 0 when it type-checks, before any parameter exists. `mkDnc` above
+-- differs only in r and compiles. The message is matched without the proof's
+-- type name, which toolchains spell `NonZero 0` or `IsSucc 0`.
+failing "Can't find an implementation for"
+  noReadHeads : IO (Dnc 0 4 3 8 2 2 TestExecutor TestDType WithGrad)
+  noReadHeads = runInit (dnc {r=0} {n=4} {m=3} {h=8} {i=2} {o=2})
+
 inp2 : IO (Tensor [2] TestExecutor TestDType WithGrad)
 inp2 = retypeGrad <$> tensor {ex=TestExecutor} {dt=TestDType} {dims=[2]} (Const 0.5)
 

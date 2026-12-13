@@ -22,6 +22,8 @@ import Data.String
 import Data.Vect
 import System.File
 
+%default total
+
 ----------------------------------------------------------------------
 -- Record + parsing
 ----------------------------------------------------------------------
@@ -36,51 +38,76 @@ record TokenizedExample where
   tokenIds : List Nat
   label    : Nat
 
+||| Why a dataset could not be loaded. Line numbers are 1-based and
+||| count every line of the file, empty ones included.
+public export
+data DatasetError
+  = ReadFailed String FileError
+  | MissingTab Nat String
+  | BadLabel Nat String
+  | BadTokenList Nat String
+
+export
+Show DatasetError where
+  show (ReadFailed path err) =
+    "cannot read " ++ path ++ ": " ++ show err
+  show (MissingTab n line) =
+    "line " ++ show n ++ ": no tab between label and token ids: " ++ show line
+  show (BadLabel n label) =
+    "line " ++ show n ++ ": label is not a non-negative integer: " ++ show label
+  show (BadTokenList n ids) =
+    "line " ++ show n ++ ": token ids are not a comma-separated list of naturals: " ++ show ids
+
+parseNat : String -> Maybe Nat
+parseNat str =
+  case parseInteger {a=Integer} (trim str) of
+    Nothing => Nothing
+    Just n  => if n < 0 then Nothing else Just (cast n)
+
 -- Parse a comma-separated token-id string. Empty input → []. Any
 -- non-Nat chunk fails the whole parse (returns Nothing).
 parseIdList : String -> Maybe (List Nat)
 parseIdList s =
   case trim s of
     ""   => Just []
-    body =>
-      let parts = forget (split (== ',') body)
-          parsed : List (Maybe Nat) = map parseNat parts
-      in sequence parsed
-  where
-    parseNat : String -> Maybe Nat
-    parseNat str =
-      case parseInteger {a=Integer} (trim str) of
-        Nothing => Nothing
-        Just n  =>
-          if n < 0
-            then Nothing
-            else Just (cast n)
+    body => traverse parseNat (forget (split (== ',') body))
 
--- Parse a single TSV line. Returns Nothing on malformed input
--- (missing tab, non-Nat label, bad token list).
-parseLine : String -> Maybe TokenizedExample
-parseLine line =
-  case forget (split (== '\t') line) of
-    [labelStr, idsStr] =>
-      case (parseInteger {a=Integer} (trim labelStr), parseIdList idsStr) of
-        (Just lbl, Just ids) =>
-          if lbl < 0 then Nothing else Just (MkTokenizedExample ids (cast lbl))
-        _ => Nothing
-    _ => Nothing
+-- Parse a single TSV line, tagging each failure with its line number.
+parseLine : (lineNumber : Nat) -> String -> Either DatasetError TokenizedExample
+parseLine lineNumber line =
+  case break (== '\t') (unpack line) of
+    (_, [])                => Left (MissingTab lineNumber line)
+    (labelChars, _ :: idChars) =>
+      let labelStr = pack labelChars
+          idsStr   = pack idChars
+      in case parseNat labelStr of
+           Nothing  => Left (BadLabel lineNumber labelStr)
+           Just lbl => case parseIdList idsStr of
+             Nothing  => Left (BadTokenList lineNumber idsStr)
+             Just ids => Right (MkTokenizedExample ids lbl)
+
+parseLines : Nat -> List String -> Either DatasetError (List TokenizedExample)
+parseLines _ [] = Right []
+parseLines n (l :: ls) =
+  if null (trim l)
+    then parseLines (S n) ls
+    else do
+      ex <- parseLine n l
+      rest <- parseLines (S n) ls
+      pure (ex :: rest)
 
 ||| Load a tokenized TSV file emitted by `hf-download-dataset.sh`.
-||| Returns the parsed examples (best-effort: malformed lines are
-||| dropped silently — callers asserting against a fixed count gate
-||| catch downloader regressions). Empty lines are skipped.
+||| Fails with the first malformed line, or with the read error;
+||| empty lines are skipped.
 export
-loadHfDataset : (tsvPath : String) -> IO (List TokenizedExample)
+-- Not total: base's `readFile` reads until end of file under `forever` fuel.
+covering
+loadHfDataset : (tsvPath : String) -> IO (Either DatasetError (List TokenizedExample))
 loadHfDataset path = do
   res <- readFile path
-  let contents : String
-      contents = either (const "") id res
-  let nonEmpty = filter (not . null . trim) (lines contents)
-      parsed   = mapMaybe parseLine nonEmpty
-  pure parsed
+  pure $ case res of
+    Left err       => Left (ReadFailed path err)
+    Right contents => parseLines 1 (lines contents)
 
 ----------------------------------------------------------------------
 -- Padding / truncation

@@ -9,8 +9,7 @@
  *
  * IMPORTANT: the tape implementation of these two helpers crashes on a
  * valid 2D F64 input (see the .disabled tests in
- * backend_tape/nn/quantization/test_quantize.c + TODO.md "tape BitNet
- * quant helpers crash"). The mlx implementation is a different code path
+ * backend_tape/nn/quantization/test_quantize.c). The mlx implementation is a different code path
  * built on mx::mean / mx::divide / mx::round / mx::clip, which does NOT
  * crash — these tests confirm the mlx success paths work and are why this
  * file is mlx-gated (not just for the abort-flavour difference but because

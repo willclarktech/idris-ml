@@ -279,6 +279,15 @@ heldOutAccuracyL model items = withNoGradL {ex=ExampleExecutor} $ do
       go model' rest (S n) (if p == label then S hits else hits)
 
 -- Apply a Nat cap to a List (0 = no cap).
+loadOrExit : String -> IO (List TokenizedExample)
+loadOrExit path = do
+  res <- loadHfDataset path
+  case res of
+    Right examples => pure examples
+    Left err => do
+      putStrLn $ "ERROR: " ++ show err ++ " — run `make data-sst2` to regenerate."
+      exitFailure
+
 capAt : Nat -> List a -> List a
 capAt 0 xs = xs
 capAt n xs = take n xs
@@ -305,8 +314,8 @@ main = do
            ++ " max-dev=" ++ show cfg.maxDev
            ++ " batch=" ++ show cfg.batchSize
 
-  rawTrain <- loadHfDataset trainTsvPath
-  rawDev   <- loadHfDataset devTsvPath
+  rawTrain <- loadOrExit trainTsvPath
+  rawDev   <- loadOrExit devTsvPath
   let trainItems = capAt cfg.maxTrain rawTrain
   let devItems   = capAt cfg.maxDev rawDev
   let nTrain     = length trainItems

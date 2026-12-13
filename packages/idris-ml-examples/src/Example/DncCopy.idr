@@ -8,6 +8,7 @@
 module Example.DncCopy
 
 import Control.Linear.LIO
+import Control.Monad.Either
 import Data.Linear.Notation
 import Data.List
 import Data.Vect
@@ -57,18 +58,18 @@ Model = Dnc R N M H InputW OutputW Ex F WithGrad
 Seq : Type
 Seq = (List (Vect InputW Double), List (Vect OutputW Double))
 
-randomBitVec : Rng -> (w : Nat) -> IO (Vect w Double)
+randomBitVec : Rng -> (w : Nat) -> Draw (Vect w Double)
 randomBitVec rng w = traverse (\_ => do b <- rng.natRange 0 1
                                         pure (if b == 1 then 1.0 else 0.0))
                               (Vect.replicate w ())
 
-genCopySeq : Rng -> (seqLen : Nat) -> IO Seq
+genCopySeq : Rng -> (seqLen : Nat) -> Draw Seq
 genCopySeq rng seqLen = do
   dataRows <- sequence (List.replicate seqLen (randomBitVec rng W))
   let inputRows = map (\r => r ++ [0.0]) dataRows ++ [Vect.replicate W 0.0 ++ [1.0]]
   pure (inputRows, dataRows)
 
-genBatch : Rng -> (n, minLen, maxLen : Nat) -> IO (List Seq)
+genBatch : Rng -> (n, minLen, maxLen : Nat) -> Draw (List Seq)
 genBatch _ Z _ _                 = pure []
 genBatch rng (S k) minLen maxLen = do
   len <- rng.natRange minLen maxLen
@@ -107,7 +108,7 @@ decodeLossesL cell []            acc  = pure1 (MkBang (reverse acc) # cell)
 decodeLossesL cell (trow :: rest) acc = do
   z <- liftIO1 zeroIn
   (MkBang out # cell') <- recurStep cell z
-  l <- liftIO1 $ do
+  l <- liftIO1 $ Prelude.do
          y <- retypeGrad <$> tensor {dims = [OutputW]} (FromVect trow)
          tbceLoss out y
   decodeLossesL cell' rest (l :: acc)
@@ -116,18 +117,19 @@ twoPhaseLossL : (1 _ : Model) -> Seq -> L IO {use = 1} (LPair (!* (Tensor [] Ex 
 twoPhaseLossL cell (encIns, targs) = do
   enc <- encodeAllL (recurReset cell) encIns
   (MkBang ls # enc') <- decodeLossesL enc targs []
-  mean <- liftIO1 $ do s <- sumLosses ls; (1.0 / cast (length targs)) *: s
+  mean <- liftIO1 $ Prelude.do s <- sumLosses ls; (1.0 / cast (length targs)) *: s
   pure1 (MkBang mean # enc')
 
-recurEpochL : Optimizer Ex -> (1 _ : Model) -> List Seq ->
-              L IO {use = 1} (LPair (!* Double) Model)
-recurEpochL opt cell0 batch = do
+-- A batch the replay could not draw ends training there.
+recurEpochL : Optimizer Ex -> EpochStep ReplayError Model (Either ReplayError (List Seq))
+recurEpochL _   cell0 (Left err)    = pure1 (MkBang (Left err) # cell0)
+recurEpochL opt cell0 (Right batch) = do
   (MkBang ls # cellFinal) <- foldBatch cell0 batch []
-  d <- liftIO1 $ do
+  d <- liftIO1 $ Prelude.do
          s    <- sumLosses ls
          mean <- (1.0 / cast (length batch)) *: s
          trainStep opt mean
-  pure1 (MkBang d # cellFinal)
+  pure1 (MkBang (Right d) # cellFinal)
   where
     foldBatch : (1 _ : Model) -> List Seq -> List (Tensor [] Ex F WithGrad) ->
                 L IO {use = 1} (LPair (!* (List (Tensor [] Ex F WithGrad))) Model)
@@ -239,29 +241,35 @@ main = do
                  ({ clip := ValueClip cfg.clipVal } defaultOpts)
   rng <- case cfg.replay of
            ""  => liveRng
-           pth => (.rng) <$> loadReplay pth
-  let dataStream = generate (genBatch rng cfg.batch cfg.minLen cfg.maxLen)
+           pth => do Right replay <- loadReplay pth
+                       | Left err => die (show err)
+                     pure replay.rng
+  let dataStream = generate (runEitherT (genBatch rng cfg.batch cfg.minLen cfg.maxLen))
 
   -- Linear surface end to end (see Example.NtmCopy).
   Control.Linear.LIO.run $ do
     model <- runInitL (dnc {r = R} {n = N} {m = M} {h = H} {i = InputW} {o = OutputW})
     liftIO1 (putStrLn "")
-    (MkBang (epochsDone, _) # trained) <-
+    (MkBang (Right (epochsDone, _)) # trained) <-
       fit (recurEpochL opt) opt dataStream
            (windowedPercentileConfig cfg.epochs 0.10 cfg.esThreshold cfg.esWindow cfg.esPatience)
            model
+      | (MkBang (Left err) # trained) => do discard trained; liftIO1 (die (show err))
     liftIO1 (putStrLn "" >> putStrLn "Eval:")
     -- Three splits, matching the reference: `short` (1-5) is the easy end,
     -- `acc` is the trained range and the gated metric, `full` (1-20) is the
     -- length-generalization test that runs past what training saw.
-    shortBatch <- liftIO1 (genBatch rng 100 1 5)
+    Right shortBatch <- liftIO1 (runEitherT (genBatch rng 100 1 5))
+      | Left err => do discard trained; liftIO1 (die (show err))
     (MkBang (accShort, seqShort) # trained1) <- bitAccuracyL trained shortBatch
-    trainBatch <- liftIO1 (genBatch rng 100 1 10)
+    Right trainBatch <- liftIO1 (runEitherT (genBatch rng 100 1 10))
+      | Left err => do discard trained1; liftIO1 (die (show err))
     (MkBang (acc, seqAcc) # trained2) <- bitAccuracyL trained1 trainBatch
-    fullBatch <- liftIO1 (genBatch rng 100 1 20)
+    Right fullBatch <- liftIO1 (runEitherT (genBatch rng 100 1 20))
+      | Left err => do discard trained2; liftIO1 (die (show err))
     (MkBang (accFull, seqFull) # trained3) <- bitAccuracyL trained2 fullBatch
     discard trained3
-    liftIO1 $ do
+    liftIO1 $ Prelude.do
       putStrLn $ "  Short (len 1-5):  " ++ show (accShort * 100.0) ++ "% bit, "
                ++ show (seqShort * 100.0) ++ "% seq"
       putStrLn $ "  Trained (1-10):   " ++ show (acc * 100.0) ++ "% bit, "

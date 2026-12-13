@@ -24,6 +24,8 @@ import Data.String
 import Ml.Executor
 import Ml.Tensor
 
+%default total
+
 ||| Set the per-param LR override to `lr` for each named param. The names are
 ||| matched exactly (registry `setParamLR`), so a name not in the registry is a
 ||| silent no-op. `lr = 0` freezes; `lr = -1` restores the base LR.

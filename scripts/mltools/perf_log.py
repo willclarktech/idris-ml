@@ -30,7 +30,9 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
+import platform
 import re
+import subprocess
 import sys
 
 # timezone.utc, not datetime.UTC: the latter is 3.11+ and the only
@@ -418,6 +420,46 @@ def append_compile(
     return entry
 
 
+TORCH_BLAS_NAMES = {"open": "openblas"}
+_TORCH_BLAS_INFO = re.compile(r"\bBLAS_INFO=([A-Za-z0-9_]+)")
+_TORCH_BLAS_ABSENT = {"", "na", "nonexistent", "none"}
+
+
+def torch_blas(config_text: str) -> str | None:
+    """BLAS library named by `torch.__config__.show()` (its `BLAS_INFO=` build
+    setting), mapped to a `blas` value; `None` when the output names none."""
+    match = _TORCH_BLAS_INFO.search(config_text)
+    if match is None:
+        return None
+    name = match.group(1).lower()
+    if name in _TORCH_BLAS_ABSENT:
+        return None
+    return TORCH_BLAS_NAMES.get(name, name)
+
+
+def host_info() -> dict[str, str]:
+    """Operating system and CPU model of the machine running the bench."""
+    system = platform.system()
+    cpu = ""
+    if system == "Darwin":
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            cpu = subprocess.run(
+                ["sysctl", "-n", "machdep.cpu.brand_string"],
+                capture_output=True, text=True, check=True,
+            ).stdout.strip()
+    else:
+        with contextlib.suppress(OSError):
+            for line in Path("/proc/cpuinfo").read_text().splitlines():
+                key, _, value = line.partition(":")
+                if key.strip() in ("model name", "Model", "Hardware") and value.strip():
+                    cpu = value.strip()
+                    break
+    return {
+        "os": f"{system} {platform.release()}",
+        "cpu": cpu or platform.processor() or platform.machine() or "unknown",
+    }
+
+
 def append_op_bench(
     *,
     axis: str,
@@ -427,8 +469,12 @@ def append_op_bench(
     wall_ms: float,
     iters: int,
     commit: str,
+    blas: str | None = None,
     log_path: str | Path | None = None,
 ) -> dict[str, Any]:
+    """`blas` names the BLAS path of the build under test: the tape build
+    (`accelerate`, `openblas`, `cblas`, `blas` or `none`) or the library PyTorch was built against (`torch_blas`);
+    omitted when none is known."""
     ts, date = now_ts()
     entry: dict[str, Any] = {
         "ts": ts,
@@ -442,7 +488,10 @@ def append_op_bench(
         "wall_ms": wall_ms,
         "iters": iters,
         "ms_per_iter": wall_ms / iters if iters else None,
+        **host_info(),
     }
+    if blas is not None:
+        entry["blas"] = blas
     _append(entry, log_path)
     return entry
 
@@ -524,6 +573,13 @@ def _cmd_append_compile(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_torch_blas(_args: argparse.Namespace) -> int:
+    name = torch_blas(sys.stdin.read())
+    if name is not None:
+        print(name)
+    return 0
+
+
 def _cmd_parse_op_bench(args: argparse.Namespace) -> int:
     blob = Path(args.input).read_text()
     rows = parse_op_bench_output(blob)
@@ -536,6 +592,7 @@ def _cmd_parse_op_bench(args: argparse.Namespace) -> int:
             wall_ms=row["wall_ms"],
             iters=row["iters"],
             commit=args.commit,
+            blas=args.blas,
             log_path=args.log_path,
         )
     print(f"appended {len(rows)} {args.runtime} axis-{args.axis} entries")
@@ -551,6 +608,7 @@ def _cmd_append_axis_row(args: argparse.Namespace) -> int:
         wall_ms=args.wall_ms,
         iters=args.iters,
         commit=args.commit,
+        blas=args.blas,
         log_path=args.log_path,
     )
     return 0
@@ -628,6 +686,7 @@ def main(argv: list[str] | None = None) -> int:
     po.add_argument("--runtime", required=True, choices=["tape", "pytorch"])
     po.add_argument("--commit", required=True)
     po.add_argument("--input", required=True)
+    po.add_argument("--blas", help="BLAS library of the build under test.")
     po.set_defaults(func=_cmd_parse_op_bench)
 
     par = sub.add_parser(
@@ -640,7 +699,14 @@ def main(argv: list[str] | None = None) -> int:
     par.add_argument("--wall-ms", type=float, required=True)
     par.add_argument("--iters", type=int, required=True)
     par.add_argument("--commit", required=True)
+    par.add_argument("--blas", help="BLAS library of the build under test.")
     par.set_defaults(func=_cmd_append_axis_row)
+
+    pb = sub.add_parser(
+        "torch-blas",
+        help="Read `torch.__config__.show()` on stdin; print the BLAS name, or nothing.",
+    )
+    pb.set_defaults(func=_cmd_torch_blas)
 
     args = p.parse_args(argv)
     return args.func(args)

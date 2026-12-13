@@ -7,6 +7,7 @@ import Data.Vect
 import Ml.Executor
 import Ml.Nn.Activation
 import Ml.Nn.Module
+import Ml.Rng
 import Ml.Tensor
 import Test.Harness
 
@@ -21,10 +22,11 @@ reluForward : IO Bool
 reluForward = do
   x   <- tensor {ex=TestExecutor} {dt=TestDType} {dims=[2, 2]}
                 (FromVect [-1.0, 2.0, -3.0, 4.0])
-  out <- Control.Linear.LIO.run (do
+  Right out <- Control.Linear.LIO.run (do
            (MkBang o # m') <- forward {b=2} (the (Activation 2 2 TestExecutor TestDType NoGrad) reluA) x
            discard m'
            pure o)
+    | Left err => check ("reluForward: forward failed: " ++ show err) False
   check ("Activation relu forward (got " ++ show (read4 out) ++ ")")
         (read4 out == [0.0, 2.0, 0.0, 4.0])
 

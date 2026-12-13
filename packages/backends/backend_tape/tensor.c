@@ -32,7 +32,7 @@ size_t tape_elem_size(int tag) {
 	case DT_BINARY:
 	case DT_TERNARY:
 		return 0; /* sub-byte;
-consult tape_packed_bytes() (#411 B3) for buffer sizing. */
+consult tape_packed_bytes() (BitNet b1.58, step B3) for buffer sizing. */
 	default:
 		return sizeof(double);
 	}

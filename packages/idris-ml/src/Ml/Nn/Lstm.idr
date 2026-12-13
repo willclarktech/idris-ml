@@ -97,10 +97,11 @@ lstmWithBias biasBound = do
   c0 <- liftIO $ tparam1dConst {ex} {dt} {n = o} (name ++ ".c0") 0.0
   case sgrad {g} of
     SWithGrad => pure (MkLstm iw rw ib hb h0 c0 Nothing Nothing)
-    SNoGrad   => do iw' <- liftIO (weakenGrad iw); rw' <- liftIO (weakenGrad rw)
-                    ib' <- liftIO (weakenGrad ib); hb' <- liftIO (weakenGrad hb)
-                    h0' <- liftIO (weakenGrad h0); c0' <- liftIO (weakenGrad c0)
-                    pure (MkLstm iw' rw' ib' hb' h0' c0' Nothing Nothing)
+    SNoGrad   => liftIO $ Prelude.do
+      iw' <- weakenGrad iw; rw' <- weakenGrad rw
+      ib' <- weakenGrad ib; hb' <- weakenGrad hb
+      h0' <- weakenGrad h0; c0' <- weakenGrad c0
+      pure (MkLstm iw' rw' ib' hb' h0' c0' Nothing Nothing)
 
 ||| Construct an `Lstm i o` inside an `Init` derivation. Xavier-uniform
 ||| weights `U(±√(6/(fan_in+fan_out)))` (4 stacked gates → fan_out 4·o),
@@ -124,7 +125,8 @@ lstm = do
   c0 <- liftIO $ tparam1dConst  {ex} {dt} {n = o}     (name ++ ".c0") 0.0
   case sgrad {g} of
     SWithGrad => pure (MkLstm iw rw ib hb h0 c0 Nothing Nothing)
-    SNoGrad   => do iw' <- liftIO (weakenGrad iw); rw' <- liftIO (weakenGrad rw)
-                    ib' <- liftIO (weakenGrad ib); hb' <- liftIO (weakenGrad hb)
-                    h0' <- liftIO (weakenGrad h0); c0' <- liftIO (weakenGrad c0)
-                    pure (MkLstm iw' rw' ib' hb' h0' c0' Nothing Nothing)
+    SNoGrad   => liftIO $ Prelude.do
+      iw' <- weakenGrad iw; rw' <- weakenGrad rw
+      ib' <- weakenGrad ib; hb' <- weakenGrad hb
+      h0' <- weakenGrad h0; c0' <- weakenGrad c0
+      pure (MkLstm iw' rw' ib' hb' h0' c0' Nothing Nothing)

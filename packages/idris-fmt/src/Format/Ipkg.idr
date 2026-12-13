@@ -21,6 +21,8 @@ import Data.String
 import System.Directory
 import System.File
 
+%default total
+
 ||| The fields of an ipkg the grouping needs.
 public export
 record IpkgInfo where

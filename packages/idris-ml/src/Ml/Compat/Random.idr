@@ -10,6 +10,8 @@ import Data.Fin
 import Data.List
 import Data.Vect
 
+%default total
+
 -- Backed by the repo's own SplitMix64 (`shared_utils.c`), not libc
 -- `srand`/`rand`: the C standard leaves `rand`'s algorithm to the
 -- implementation, so glibc and the libc macOS ships produce different streams

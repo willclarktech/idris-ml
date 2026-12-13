@@ -13,7 +13,7 @@
  * Cast is guarded so the common (indices already int64 + on weight's
  * device) case skips an `.to()` no-op submission; on MPS that no-op
  * still queues an MTLCommandBuffer per embedding lookup, contributing
- * to the per-op submission overhead tracked under TODO #393. */
+ * to the per-op submission overhead the op-submission diagnostic measures. */
 #include "../../tensor.h"
 
 extern "C" TensorHandle tensor_embedding(TensorHandle hweight, TensorHandle hindices, int n,

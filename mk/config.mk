@@ -101,6 +101,12 @@ TORCH_DTYPE ?=
 MLX_DTYPE   ?=
 TAPE_DTYPE  ?=
 
+# TAPE_CBLAS: `auto` (default) links tape's matrix kernels against a
+# CBLAS on Linux when one is found at build time; `0` forces the plain C
+# loops. Ignored on macOS, which always uses Accelerate. `0` builds into
+# its own `-noblas` tree (see backends.mk).
+TAPE_CBLAS  ?= auto
+
 # --- Backend selection + per-backend-set build key ---
 # Defined early so downstream variables (IDRIS2_LOCAL, LIB, BACKEND_OBJS,
 # stamps, …) can reference $(BUILD) / $(PRIMARY) / $(BACKEND_LIST) at
@@ -213,7 +219,7 @@ ifneq ($(filter $(HF_GOALS),$(MAKECMDGOALS)),)
   endif
 endif
 
-BUILD_KEY := $(subst $(comma),-,$(strip $(BACKEND)))-mlx$(MLX_DEVICE)-torch$(TORCH_DEVICE)-mach$(MACHINE_RESOLVED)-hw$(HARDWARE_RESOLVED)$(if $(TORCH_DTYPE),-tdt$(TORCH_DTYPE),)$(if $(MLX_DTYPE),-mdt$(MLX_DTYPE),)$(if $(TAPE_DTYPE),-tpdt$(TAPE_DTYPE),)$(if $(ASAN),-asan,)
+BUILD_KEY := $(subst $(comma),-,$(strip $(BACKEND)))-mlx$(MLX_DEVICE)-torch$(TORCH_DEVICE)-mach$(MACHINE_RESOLVED)-hw$(HARDWARE_RESOLVED)$(if $(TORCH_DTYPE),-tdt$(TORCH_DTYPE),)$(if $(MLX_DTYPE),-mdt$(MLX_DTYPE),)$(if $(TAPE_DTYPE),-tpdt$(TAPE_DTYPE),)$(if $(ASAN),-asan,)$(if $(filter 0,$(TAPE_CBLAS)),-noblas,)
 BUILD := build/$(BUILD_KEY)
 
 # Per-backend default seed for examples. Some examples (notably NTM-copy and
@@ -327,7 +333,10 @@ export IDRIS2_PACKAGE_PATH := $(IDRIS2_LOCAL)/idris2-0.8.0$(if $(PACK_PKG_PATH),
 # Idris flags for example/test builds (use installed packages). `--build-dir`
 # routes ttc + exec output under `$(BUILD)` so each backend set has its own
 # warm cache for example/test compilation, mirroring the per-set install tree.
-IDRIS_FLAGS := --build-dir $(BUILD) --source-dir $(EXAMPLE_SRC) -p contrib -p linear -p elab-util -p idris-random -p idris-ml -p idris-gym -p idris-transformers
+# `-p` does not follow a package's `depends`, so every collection package
+# idris-ml reaches through parser-json is named here too.
+IDRIS_JSON_PKGS := -p parser-json -p parser -p ilex-core -p bytestring -p array -p algebra -p ref1
+IDRIS_FLAGS := --build-dir $(BUILD) --source-dir $(EXAMPLE_SRC) -p contrib -p linear -p elab-util $(IDRIS_JSON_PKGS) -p idris-random -p idris-ml -p idris-gym -p idris-transformers
 
 # Variable introspection: `make -s print-BUILD` / `print-EXAMPLE_SRC` etc.
 # echoes the resolved value of any make variable. Used by perf-compile.sh to

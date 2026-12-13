@@ -1,0 +1,4 @@
+package lib-a
+
+sourcedir = "src"
+modules = Lib.Good

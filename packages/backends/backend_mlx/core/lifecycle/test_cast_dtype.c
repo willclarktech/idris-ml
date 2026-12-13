@@ -23,7 +23,7 @@
 #ifdef BACKEND_MLX
 
 Test(mlx_core_lifecycle_cast_dtype, f64_to_f32_round_trip) {
-	/* Default mlx tensor is F32 (per project_mlx_gpu_environment.md);
+	/* Default mlx tensor is F32;
 	 * cast to F64 then back to F32 should preserve values within F32
 	 * precision (since the original was already F32-representable). */
 	param_clear();

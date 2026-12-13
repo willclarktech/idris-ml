@@ -9,8 +9,10 @@ import Ml.Executor
 import Ml.GradMode
 import Ml.Tensor.Core
 
+%default total
+
 ----------------------------------------------------------------------
--- BitNet b1.58 quantized linear (#411 B2)
+-- BitNet b1.58 quantized linear
 --
 -- `tCreateTernaryPacked2d` constructs a `Tensor [o, i] ex Ternary NoGrad`
 -- from a host buffer of packed 2-bit ternary codes (4 values/byte, see
@@ -95,8 +97,8 @@ tBitlinearFwdHfQuant w wScale x bias useRmsNorm rmsW rmsEps = ioRerun (\_ =>
 ||| W and scale are NoGrad (BitNet b1.58 freezes both the ternary
 ||| weight and the per-row dequant scale); x and bias share an
 ||| arbitrary grad mode so gradients flow through the rest of the
-||| chain. Inference-only in this commit (#411 B2); the training
-||| path with STE backward is filed under #411 B5.
+||| chain. Inference-only; the training
+||| path with STE backward is a BitNet b1.58 follow-up.
 export
 tBitlinearFwd : {0 ex : Executor} -> UserExecutorQuant ex =>
                 Tensor [o, i] ex Ternary NoGrad ->

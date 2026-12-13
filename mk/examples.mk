@@ -276,7 +276,7 @@ example-llama-inference: install $(HF_MODELS_DIR)/unsloth/Llama-3.2-1B/config.js
 # gate) already elaborated in this build set, and the --check ttc
 # warms the later `-o` build in turn.
 test-integration-lint-llama-inference: install
-	IDRIS2_PREFIX=$(IDRIS2_LOCAL) $(IDRIS2) -p contrib -p elab-util -p linear -p idris-random -p idris-ml -p idris-gym -p idris-transformers \
+	IDRIS2_PREFIX=$(IDRIS2_LOCAL) $(IDRIS2) -p contrib -p elab-util $(IDRIS_JSON_PKGS) -p linear -p idris-random -p idris-ml -p idris-gym -p idris-transformers \
 		--build-dir $(BUILD) --source-dir $(EXAMPLE_SRC) \
 		--check $(EXAMPLE_SRC)/Example/LlamaInference.idr
 
@@ -285,7 +285,7 @@ test-integration-lint-llama-inference: install
 # this gates the typed surface (incl. the NoGrad inference path) without
 # fetching the checkpoint — the cheapest CI proof for this example.
 test-integration-lint-bitnet-inference: install
-	IDRIS2_PREFIX=$(IDRIS2_LOCAL) $(IDRIS2) -p contrib -p elab-util -p linear -p idris-random -p idris-ml -p idris-gym -p idris-transformers \
+	IDRIS2_PREFIX=$(IDRIS2_LOCAL) $(IDRIS2) -p contrib -p elab-util $(IDRIS_JSON_PKGS) -p linear -p idris-random -p idris-ml -p idris-gym -p idris-transformers \
 		--build-dir $(BUILD) --source-dir $(EXAMPLE_SRC) \
 		--check $(EXAMPLE_SRC)/Example/BitNetInference.idr
 
@@ -300,7 +300,7 @@ HF_FINETUNE_EXAMPLES := BertClassifyFinetune BertClassifySst2Finetune \
 
 test-integration-lint-hf-finetune: install
 	for ex in $(HF_FINETUNE_EXAMPLES); do \
-		IDRIS2_PREFIX=$(IDRIS2_LOCAL) $(IDRIS2) -p contrib -p elab-util -p linear -p idris-random -p idris-ml -p idris-gym -p idris-transformers \
+		IDRIS2_PREFIX=$(IDRIS2_LOCAL) $(IDRIS2) -p contrib -p elab-util $(IDRIS_JSON_PKGS) -p linear -p idris-random -p idris-ml -p idris-gym -p idris-transformers \
 			--build-dir $(BUILD) --source-dir $(EXAMPLE_SRC) \
 			--check $(EXAMPLE_SRC)/Example/$$ex.idr || exit 1; \
 	done
@@ -715,7 +715,7 @@ example-matmul-bench: install
 	cp $(LIB) $(BUILD)/exec/matmul-bench_app/
 	$(STDBUF) ./$(BUILD)/exec/matmul-bench $(MATMUL_BENCH_ARGS)
 
-# #402 Idris-level rank-3 broadcast microbench. Counterpart to the
+# Idris-level rank-3 broadcast microbench. Counterpart to the
 # `bench-rank3-broadcast{,-wrapped}` C harnesses; calls `primMul` in a
 # tight loop on `[6, 32, 32] x [6, 1, 32]` — same shape and iteration
 # counts. The delta vs the wrapped C bench is the Scheme wrap layer
@@ -732,7 +732,7 @@ example-bench: install
 	cp $(LIB) $(BUILD)/exec/bench_app/
 	@# Each benchmark runs in its own process. Sharing one process across
 	@# all six accumulates allocator state that nondeterministically trips
-	@# the unresolved tape stale-reader bug (see TODO.md High Priority).
+	@# the unresolved tape stale-reader bug (high priority, unresolved).
 	@for b in supervised rnn ntm ntm-copy ntm-copy-1k ntm-recall; do \
 	    ./$(BUILD)/exec/bench $$b || exit $$?; \
 	done

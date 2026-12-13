@@ -11,6 +11,8 @@ import Ml.GradMode
 import Ml.Schedule
 import Ml.Tensor.Core
 
+%default total
+
 ----------------------------------------------------------------------
 -- Backpropagation: prims for native optimizer
 ----------------------------------------------------------------------
@@ -133,7 +135,7 @@ trainStep opt loss = ioRerun (\_ =>
       lossVal = primItem {ex} loss.tensorPtr
   in primNativeTrainStep {ex} opt.handle clipMode clipVal loss.tensorPtr lossVal)
 
-||| GradScaler-aware fused step (A3 of #410). The caller has already
+||| GradScaler-aware fused step (type-safe mixed precision, step A3). The caller has already
 ||| multiplied the loss by `scale` so backward computes grads at the
 ||| scaled magnitude (avoiding F16 underflow). The C port unscales
 ||| grads by `1/scale`, checks for non-finite values, and either

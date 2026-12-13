@@ -61,7 +61,7 @@ void backend_profile_reset(void) {
 	prof_binop_general_ms = 0;
 }
 
-/* TODO #393 op-submission counter stubs — diagnostic surface
+/* Op-submission counter stubs — diagnostic surface
  * implemented on torch (counts at::Tensor wraps in from_tensor); tape
  * doesn't have the same per-op submission model, so the counter
  * always reads 0 and reset is a no-op. */

@@ -15,6 +15,7 @@ module Ml.Train.Engine
 import Data.IORef
 import Data.List
 import Data.Nat
+import System
 import System.Clock
 
 import Ml.Checkpoint
@@ -22,6 +23,8 @@ import Ml.Executor
 import Ml.Tensor
 import Ml.Util
 import Ml.Util.Log
+
+%default total
 
 ----------------------------------------------------------------------
 -- Shared types (were in Train.idr; re-exported there for source compat)
@@ -193,15 +196,19 @@ diverged t0 ep m loss = do
 
 ||| Resume from `<dir>/last` if a checkpoint policy is attached: seed
 ||| `bestRef` with the saved best metric and return the resume epoch
-||| offset (0 for a fresh start).
+||| offset (0 for a fresh start). A checkpoint that exists but cannot be
+||| read ends the run: training from scratch over it would hide the fault.
 export
 resumeFromCheckpoint : Maybe CheckpointPolicy -> IORef Double -> IO Nat
 resumeFromCheckpoint Nothing    _       = pure 0
 resumeFromCheckpoint (Just pol) bestRef = do
   mst <- pol.loadState (pol.dir ++ "/last")
   case mst of
-    Nothing           => pure 0
-    Just (ep0, best0) => do
+    Left err                 => do
+      logError $ "  Cannot resume from " ++ pol.dir ++ "/last: " ++ show err
+      exitFailure
+    Right Nothing            => pure 0
+    Right (Just (ep0, best0)) => do
       writeIORef bestRef best0
       logInfo $ "  Resuming from epoch " ++ show ep0
                ++ " (best=" ++ showFix 6 best0 ++ ")"
@@ -360,33 +367,35 @@ earlyStopMachine (WindowedPercentile pct thresh win pat) =
 
 -- The recursive driver. Top-level (not a where-clause) so its single
 -- interface-constraint binding is unambiguous. Loop-invariant params
--- are threaded each call; (st, lastLoss, ep, m) vary.
+-- are threaded each call; (remaining, st, lastLoss, ep, m) vary.
+-- `remaining` is the number of epochs left before `totalEpochs`.
 epochLoopGo :
   {0 ex : Executor} -> UserExecutorTraining ex => UserExecutorTransfer ex =>
   {0 m : Type} -> {0 s : Type} ->
-  (totalEpochs : Nat) -> (logEvery : Nat) -> MetricsFn m ->
+  (remaining : Nat) -> (logEvery : Nat) -> MetricsFn m ->
   Maybe CheckpointPolicy -> IORef Double -> (nanIsDivergence : Bool) ->
   EarlyStopStep s -> (esTerminal : s -> Double -> Double) ->
   (perEpoch : m -> Nat -> IO (m, Double)) -> Clock Monotonic ->
   s -> (lastLoss : Double) -> Nat -> m -> IO (m, Nat, Double)
-epochLoopGo totalEpochs logEvery metrics checkpoint bestRef nanIsDivergence
+epochLoopGo Z logEvery metrics checkpoint bestRef nanIsDivergence
             esStep esTerminal perEpoch t0 st lastLoss ep m =
-  if ep >= totalEpochs then pure (m, ep, esTerminal st lastLoss)
-  else do
-    (m', loss) <- withEpoch {ex} $ do
-      (m', loss) <- perEpoch m ep
-      when (shouldLog logEvery ep) $ logEpoch {ex} metrics t0 ep loss m'
-      pure (m', loss)
-    if nanIsDivergence && isDiverged loss
-      then diverged t0 ep m' loss
-      else do
-        postEpoch {ex} checkpoint bestRef ep loss
-        dec <- esStep t0 ep loss st
-        case dec of
-          EsHalt     => pure (m', S ep, loss)
-          EsKeep st' => epochLoopGo {ex} totalEpochs logEvery metrics checkpoint bestRef
-                                    nanIsDivergence esStep esTerminal perEpoch t0
-                                    st' loss (S ep) m'
+  pure (m, ep, esTerminal st lastLoss)
+epochLoopGo (S remaining) logEvery metrics checkpoint bestRef nanIsDivergence
+            esStep esTerminal perEpoch t0 st lastLoss ep m = do
+  (m', loss) <- withEpoch {ex} $ do
+    (m', loss) <- perEpoch m ep
+    when (shouldLog logEvery ep) $ logEpoch {ex} metrics t0 ep loss m'
+    pure (m', loss)
+  if nanIsDivergence && isDiverged loss
+    then diverged t0 ep m' loss
+    else do
+      postEpoch {ex} checkpoint bestRef ep loss
+      dec <- esStep t0 ep loss st
+      case dec of
+        EsHalt     => pure (m', S ep, loss)
+        EsKeep st' => epochLoopGo {ex} remaining logEvery metrics checkpoint bestRef
+                                  nanIsDivergence esStep esTerminal perEpoch t0
+                                  st' loss (S ep) m'
 
 ||| The unified epoch loop driving both `runTrainingIO` and `fit`.
 ||| Owns: the `totalEpochs` terminator, the `withEpoch` generation
@@ -408,5 +417,5 @@ runEpochLoop :
   IO (m, Nat, Double)
 runEpochLoop totalEpochs logEvery metrics checkpoint bestRef nanIsDivergence
              esStep esInit esTerminal perEpoch t0 startEp m0 =
-  epochLoopGo {ex} totalEpochs logEvery metrics checkpoint bestRef nanIsDivergence
-              esStep esTerminal perEpoch t0 esInit 0.0 startEp m0
+  epochLoopGo {ex} (minus totalEpochs startEp) logEvery metrics checkpoint bestRef
+              nanIsDivergence esStep esTerminal perEpoch t0 esInit 0.0 startEp m0

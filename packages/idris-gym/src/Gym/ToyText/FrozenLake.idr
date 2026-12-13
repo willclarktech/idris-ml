@@ -7,6 +7,8 @@ import Random.Source
 import Gym.Env
 import Gym.Rng
 
+%default total
+
 ----------------------------------------------------------------------
 -- FrozenLake-v1 (Gymnasium-compatible, 4x4 default map)
 --

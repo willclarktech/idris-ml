@@ -95,21 +95,20 @@ buildStream = do
 -- runs `forward`, returns the scalar loss (banged) beside the rebuilt model.
 nllLossL : (1 _ : Linear 2 3 Ex F WithGrad) ->
            (Tensor [5, 2] Ex F NoGrad, Tensor [5, 3] Ex F NoGrad) ->
-           L IO {use = 1} (LPair (!* (Tensor [] Ex F WithGrad)) (Linear 2 3 Ex F WithGrad))
+           L IO {use = 1} (LPair (!* (Either ReplayError (Tensor [] Ex F WithGrad)))
+                                 (Linear 2 3 Ex F WithGrad))
 nllLossL model (x, tgt) = do
-  (MkBang out # model') <- forward {b=5} model (retypeGrad x)
+  (MkBang (Right out) # model') <- forward {b=5} model (retypeGrad x)
+    | (MkBang (Left err) # model') => pure1 (MkBang (Left err) # model')
   loss <- tnllLossMeanL {b=5} {n=3} out (retypeGrad tgt)
-  pure1 (MkBang loss # model')
+  pure1 (MkBang (Right loss) # model')
 
 -- One fused linear training step (loss + optimizer step), for lrFind, which
 -- owns its own iteration. Threads the model single-owner through the sweep.
-trainStepL : Optimizer Ex -> (1 _ : Linear 2 3 Ex F WithGrad) ->
-             (Tensor [5, 2] Ex F NoGrad, Tensor [5, 3] Ex F NoGrad) ->
-             L IO {use = 1} (LPair (!* Double) (Linear 2 3 Ex F WithGrad))
-trainStepL opt model batch = do
-  (MkBang loss # model') <- nllLossL model batch
-  d <- liftIO1 (trainStep opt loss)
-  pure1 (MkBang d # model')
+trainStepL : Optimizer Ex ->
+             EpochStep ReplayError (Linear 2 3 Ex F WithGrad)
+                       (Tensor [5, 2] Ex F NoGrad, Tensor [5, 3] Ex F NoGrad)
+trainStepL opt = supervisedStep opt nllLossL
 
 ----------------------------------------------------------------------
 -- Eval (mean NLL loss + per-point predictions over the [5,3] logits)
@@ -147,11 +146,13 @@ printPredictionsFrom predB =
 -- Eval + report a (linear) model: convert to inference (eval), forward once
 -- on the fixed eval input, discard the leftover handle, then print loss +
 -- predictions + the result line. Shared by all three modes.
-evalReportL : List (String, String) -> (1 _ : Linear 2 3 Ex F WithGrad) -> L IO ()
+evalReportL : List (String, String) -> (1 _ : Linear 2 3 Ex F WithGrad) ->
+              L IO (Either ReplayError ())
 evalReportL extraFields trained = do
   infer <- eval trained
   ein <- liftIO1 evalInput
-  (MkBang predB # infer') <- forward {b=5} infer ein
+  (MkBang (Right predB) # infer') <- forward {b=5} infer ein
+    | (MkBang (Left err) # infer') => do discard infer'; pure (Left err)
   discard infer'
   liftIO1 $ do
     el <- evalLossFrom predB
@@ -159,6 +160,7 @@ evalReportL extraFields trained = do
     printPredictionsFrom predB
     putStrLn $ formatResult (extraFields ++ [("loss", show el),
                                              ("backend", backendName {ex=Ex})])
+  pure (Right ())
 
 ----------------------------------------------------------------------
 -- Modes
@@ -167,13 +169,14 @@ evalReportL extraFields trained = do
 -- All three modes run on the linear surface: model born linear (runInitL),
 -- threaded through fitSupervised, eval-reported via evalReportL. `main : IO`
 -- re-enters via `run`.
-doTrain : Config -> Optimizer Ex -> IO ()
+doTrain : Config -> Optimizer Ex -> IO (Either ReplayError ())
 doTrain cfg opt = Control.Linear.LIO.run $ do
   model <- runInitL (linear {i=2} {o=3})
   bs <- liftIO1 buildStream
   liftIO1 $ putStrLn $ "Training " ++ show cfg.epochs ++ " epochs..."
-  (MkBang (epochsDone, _) # trained) <-
+  (MkBang (Right (epochsDone, _)) # trained) <-
     fitSupervised opt nllLossL bs (simpleConfig cfg.epochs) model
+    | (MkBang (Left err) # trained) => do discard trained; pure (Left err)
   liftIO1 $ if cfg.savePath == ""
     then putStrLn "No --save path given; skipping save"
     else do
@@ -183,7 +186,7 @@ doTrain cfg opt = Control.Linear.LIO.run $ do
       putStrLn $ (if ok2 then "Saved optimizer to " else "FAILED to save optimizer to ") ++ optPath cfg.savePath
   evalReportL [("mode", "train"), ("epochs", show epochsDone)] trained
 
-doContinue : Config -> Optimizer Ex -> IO ()
+doContinue : Config -> Optimizer Ex -> IO (Either ReplayError ())
 doContinue cfg opt = Control.Linear.LIO.run $ do
   model <- runInitL (linear {i=2} {o=3})
   liftIO1 $ do
@@ -194,8 +197,9 @@ doContinue cfg opt = Control.Linear.LIO.run $ do
              ++ optPath cfg.loadPath
   bs <- liftIO1 buildStream
   liftIO1 $ putStrLn $ "Training " ++ show cfg.epochs ++ " more epochs..."
-  (MkBang (epochsDone, _) # trained) <-
+  (MkBang (Right (epochsDone, _)) # trained) <-
     fitSupervised opt nllLossL bs (simpleConfig cfg.epochs) model
+    | (MkBang (Left err) # trained) => do discard trained; pure (Left err)
   liftIO1 $ if cfg.savePath == ""
     then putStrLn "No --save path given; skipping save"
     else do
@@ -205,7 +209,7 @@ doContinue cfg opt = Control.Linear.LIO.run $ do
       putStrLn $ (if ok4 then "Saved optimizer to " else "FAILED to save optimizer to ") ++ optPath cfg.savePath
   evalReportL [("mode", "continue"), ("epochs", show epochsDone)] trained
 
-doInfer : Config -> IO ()
+doInfer : Config -> IO (Either ReplayError ())
 doInfer cfg = Control.Linear.LIO.run $ do
   model <- runInitL (linear {i=2} {o=3})
   liftIO1 $ do
@@ -217,14 +221,19 @@ doInfer cfg = Control.Linear.LIO.run $ do
 -- through the sweep by trainStepL, then discarded by the terminal consumer.
 -- A named terminal function with an explicit `(1 _ : LPair ...)` signature so
 -- the bind continuation is recognised as linear for `lrFind`.
-finishLrFind : (1 _ : LPair (!* LrFindResult) (Linear 2 3 Ex F WithGrad)) -> L IO ()
-finishLrFind (MkBang _ # m') = do
+finishLrFind : (1 _ : LPair (!* (Either ReplayError LrFindResult)) (Linear 2 3 Ex F WithGrad)) ->
+               L IO (Either ReplayError ())
+finishLrFind (MkBang (Left err) # m') = do
+  discard m'
+  pure (Left err)
+finishLrFind (MkBang (Right _) # m') = do
   discard m'
   liftIO1 $ do
     putStrLn ""
     putStrLn "Done — re-run without --lr-find at the recommended LR."
+  pure (Right ())
 
-runLrFind : Config -> Optimizer Ex -> IO ()
+runLrFind : Config -> Optimizer Ex -> IO (Either ReplayError ())
 runLrFind cfg opt = Control.Linear.LIO.run $ do
   model <- runInitL (linear {i=2} {o=3})
   bs <- liftIO1 buildStream
@@ -254,10 +263,12 @@ main = do
   putStrLn $ "=== Cross-Backend Transfer [" ++ backendName {ex=Ex} ++ "] -- "
            ++ cfg.mode ++ " ==="
 
-  if cfg.lrFind
+  outcome <- if cfg.lrFind
     then runLrFind cfg opt
     else case cfg.mode of
       "train"    => doTrain cfg opt
       "continue" => doContinue cfg opt
       "infer"    => doInfer cfg
-      _          => putStrLn "Unknown mode. Use --mode train|continue|infer"
+      _          => do putStrLn "Unknown mode. Use --mode train|continue|infer"
+                       pure (Right ())
+  either (die . show) pure outcome

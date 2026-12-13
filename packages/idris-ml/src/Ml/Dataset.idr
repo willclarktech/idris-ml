@@ -11,6 +11,8 @@ import Data.Vect
 import Ml.Executor
 import Ml.Tensor
 
+%default total
+
 ||| Indexed data source. `item` takes a `Fin size`, so out-of-bounds
 ||| access is unrepresentable — no runtime bounds check, no partiality.
 public export

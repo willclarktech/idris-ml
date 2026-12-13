@@ -14,6 +14,8 @@ import Ml.Sampler
 import Ml.Tensor.Core
 import Ml.Tensor.Internal
 
+%default total
+
 ----------------------------------------------------------------------
 -- Cross-dtype conversion: lossless via `UpcastableTo`, lossy via
 -- explicit `tcastUnsafe`.

@@ -29,9 +29,47 @@ expected =
   , (1, [101, 1996, 3185, 2003, 5875, 102])
   ]
 
+loaded : String -> IO (List TokenizedExample)
+loaded path = do
+  res <- loadHfDataset path
+  pure (either (const []) id res)
+
+fixtureDir : String
+fixtureDir = "packages/idris-transformers/test-fixtures/sst2-mini/"
+
+-- Loads `file` and checks the refusal names `expected`.
+testRefused : String -> String -> DatasetError -> IO Bool
+testRefused name file expected = do
+  res <- loadHfDataset (fixtureDir ++ file)
+  case res of
+    Left err =>
+      if show err == show expected
+        then check name True
+        else do
+          putStrLn ("  FAIL: got error: " ++ show err)
+          pure False
+    Right _ => do
+      putStrLn "  FAIL: malformed file was accepted"
+      pure False
+
+testUnreadable : IO Bool
+testUnreadable = do
+  let path = fixtureDir ++ "does-not-exist.tsv"
+  res <- loadHfDataset path
+  case res of
+    Left (ReadFailed p _) =>
+      if p == path
+        then check "loadHfDataset returns the read error for an unreadable path" True
+        else do
+          putStrLn ("  FAIL: error names path " ++ p)
+          pure False
+    _ => do
+      putStrLn "  FAIL: expected ReadFailed"
+      pure False
+
 testLoadCount : IO Bool
 testLoadCount = do
-  xs <- loadHfDataset fixturePath
+  xs <- loaded fixturePath
   let n = length xs
   if n == 3
     then check ("loadHfDataset returned 3 examples (got " ++ show n ++ ")") True
@@ -41,7 +79,7 @@ testLoadCount = do
 
 testLoadValues : IO Bool
 testLoadValues = do
-  xs <- loadHfDataset fixturePath
+  xs <- loaded fixturePath
   let got : List (Nat, List Nat)
       got = map (\ex => (ex.label, ex.tokenIds)) xs
   if got == expected
@@ -109,6 +147,13 @@ suite =
   [ ("Transformers.Dataset TSV loader",
      [ testLoadCount
      , testLoadValues
+     , testRefused "bad label on line 3 is refused naming line 3"
+         "bad-label-line-3.tsv" (BadLabel 3 "notanumber")
+     , testRefused "missing tab on line 3 is refused naming line 3"
+         "no-tab-line-3.tsv" (MissingTab 3 "0 101,102")
+     , testRefused "bad token list on line 3 is refused naming line 3"
+         "bad-tokens-line-3.tsv" (BadTokenList 3 "101,x,102")
+     , testUnreadable
      ])
   , ("Transformers.Dataset padding + mask",
      [ testPadPadsShortExample

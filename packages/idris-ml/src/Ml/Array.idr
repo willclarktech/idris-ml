@@ -6,6 +6,8 @@ import Data.Vect
 import Ml.Compat.Random
 import Ml.Floating
 
+%default total
+
 ----------------------------------------------------------------------
 -- Core Type and Aliases
 ----------------------------------------------------------------------

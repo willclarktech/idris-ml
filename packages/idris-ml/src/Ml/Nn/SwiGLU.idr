@@ -61,7 +61,8 @@ swiglu = do
   dw <- liftIO $ tparam2dNormal {ex} {dt} {o=hidden}       {i=intermediate} (name ++ ".down_proj.weight") 0.0 stdI
   case sgrad {g} of
     SWithGrad => pure (MkSwiGLU gw uw dw)
-    SNoGrad   => do gw' <- liftIO (weakenGrad gw)
-                    uw' <- liftIO (weakenGrad uw)
-                    dw' <- liftIO (weakenGrad dw)
-                    pure (MkSwiGLU gw' uw' dw')
+    SNoGrad   => liftIO $ Prelude.do
+      gw' <- weakenGrad gw
+      uw' <- weakenGrad uw
+      dw' <- weakenGrad dw
+      pure (MkSwiGLU gw' uw' dw')

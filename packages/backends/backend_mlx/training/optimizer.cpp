@@ -167,7 +167,7 @@ static std::unordered_map<int, std::function<std::vector<mx::array>(const std::v
 // GCOVR_EXCL_START — MLX_OPT_COMPILE Adam-compile path: won't-fix on CI (libmlx
 // Metal teardown crashes the forked test child after mx::compile); behaviour is
 // pinned by the .disabled mlx_optimizer_compile tests in test_optimizer.c.
-// NB: mlx PR #1142 (leak-on-exit) does NOT fix this — it skips the allocator's
+// NB: ml-explore/mlx#1142 (leak-on-exit) does NOT fix this — it skips the allocator's
 // destructor (free path), but our crash is a throwing MetalAllocator::malloc
 // (alloc) during teardown. See the TODO "mlx compile-path teardown crash".
 static std::function<std::vector<mx::array>(const std::vector<mx::array>&)>&
@@ -618,7 +618,7 @@ extern "C" double native_train_step(OptimizerHandle opt, int clip_mode, double c
 	return loss_val;
 }
 
-/* GradScaler-aware variant (A3 of #410). Mirror of torch's
+/* GradScaler-aware variant (type-safe mixed precision, step A3). Mirror of torch's
    `native_train_step_scaled` but using mlx's lazy-eval array ops:
    unscale grads via `mx::multiply(g, scalar_like(inv_scale, g))`,
    check for non-finite values via `mx::all(mx::isfinite(g))` —

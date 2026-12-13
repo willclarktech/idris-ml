@@ -44,6 +44,8 @@ import Ml.Tensor
 import Transformers.Bert
 import Transformers.BertForClassification
 
+%default total
+
 ----------------------------------------------------------------------
 -- Adapter records
 ----------------------------------------------------------------------
@@ -127,7 +129,6 @@ loraInjectBert pfx numLayers rank alpha = do
 -- Forward
 ----------------------------------------------------------------------
 
-%default partial
 
 -- Compute the LoRA delta for a single 2D linear: x[seq, hidden] +
 -- (α/r) · B · A · x → returns delta only (not added to base yet).

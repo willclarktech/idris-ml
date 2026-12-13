@@ -400,6 +400,7 @@ int main(void) {
 	/* --- Matmul --- */
 	printf("--- Matrix multiply ---\n");
 	bench_matmul(64, 64, 64, 500);
+	bench_matmul(64, 784, 256, 100); /* MNIST MLP first layer, batch 64 */
 	bench_matmul(256, 256, 256, 100);
 	bench_matmul(1024, 1024, 1024, 10);
 	fflush(stdout);

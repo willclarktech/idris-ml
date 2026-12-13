@@ -2,6 +2,8 @@ module Gym.Wrapper.Record
 
 import Gym.Env
 
+%default total
+
 ----------------------------------------------------------------------
 -- Recorded wrapper (episode statistics)
 ----------------------------------------------------------------------

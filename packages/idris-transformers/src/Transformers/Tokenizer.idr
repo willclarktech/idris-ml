@@ -19,7 +19,7 @@
 ||| crate. Python is already a dev dep (oracle scripts use it); ~1s
 ||| startup per call is fine for the example pattern of "tokenize the
 ||| prompt once, generate N tokens in-process, detokenize once". A
-||| future row in TODO.md tracks the Rust-FFI upgrade if perf or a
+||| Rust-FFI upgrade is not yet done; it is warranted if perf or a
 ||| non-HF use case forces the issue.
 |||
 ||| Three subprocess interactions:
@@ -40,6 +40,8 @@ import Data.String
 import Data.Vect
 import System
 import System.File
+
+%default total
 
 ----------------------------------------------------------------------
 -- Errors
@@ -121,6 +123,8 @@ buildCmd repo mode extraArgs =
 -- into the TokSubprocessFail message — previously discarded via
 -- 2>/dev/null, which ate Python's actual exception text and made tokenizer
 -- failures opaque ("rc=1" with no clue why).
+-- Not total: base's `readFile` reads until end of file under `forever` fuel.
+covering
 runCapture : (cmd : String) -> IO (Either TokError String)
 runCapture cmd = do
   rc <- system cmd
@@ -143,6 +147,8 @@ runCapture cmd = do
 
 -- Probe the tokenizer's on-disk vocab size by running the `vocab`
 -- subcommand and parsing the integer that comes back.
+-- Not total: calls `runCapture`.
+covering
 probeVocab : (repo : String) -> IO (Either TokError Nat)
 probeVocab repo = do
   let cmd = buildCmd repo "vocab" ""
@@ -161,6 +167,8 @@ probeVocab repo = do
 |||   Right bertTok <- mkTokenizer "google/bert_uncased_L-2_H-128_A-2" 30522
 |||     | Left err => panic ("bert tokenizer setup: " ++ show err)
 public export
+-- Not total: calls `probeVocab`.
+covering
 mkTokenizer : (repo : String) -> (vocab : Nat) -> IO (Either TokError (Tokenizer vocab))
 mkTokenizer repo vocab = do
   r <- probeVocab repo
@@ -204,6 +212,8 @@ toExistentialVect xs = (length xs ** fromList xs)
 ||| vocab on construction, this should be impossible — but the typed
 ||| boundary catches it if it happens.
 public export
+-- Not total: calls `runCapture`.
+covering
 tokenize : {vocab : Nat}
         -> Tokenizer vocab
         -> (text : String)
@@ -223,6 +233,8 @@ tokenize (MkTokenizer repo) text = do
 ||| HF tokenizer's `decode` (which un-merges BPE / WordPiece pieces and
 ||| handles the `Ġ` / `▁` whitespace conventions correctly).
 public export
+-- Not total: calls `runCapture`.
+covering
 detokenize : Tokenizer vocab -> Vect n (Fin vocab) -> IO (Either TokError String)
 detokenize (MkTokenizer repo) ids = do
   let idStrs = map (show . finToNat) (toList ids)

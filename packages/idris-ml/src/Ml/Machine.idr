@@ -21,6 +21,8 @@ module Ml.Machine
 
 import Ml.Hardware
 
+%default total
+
 public export 0 Machine : Type
 Machine = Type
 

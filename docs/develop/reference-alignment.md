@@ -6,22 +6,43 @@ Idris examples and their PyTorch references must use **identical defaults** for 
 
 When adding or changing an example, always update both Idris and PyTorch to match.
 
-Since 2026-08-03 alignment is machine-checked one level below convergence: every
+Alignment is machine-checked one level below convergence: every
 paired example runs one recorded optimizer step through
 `scripts/check-step-oracle.py` (the reference dumps a pre-step fixture + its
 recorded draws; the Idris side replays them via `--replay`), with a per-example
-measured tolerance in `scripts/paired_examples.py`. The dated entries below
-record what alignment work found — since that date, mostly what the step oracle
-caught.
+measured tolerance in `scripts/paired_examples.py`. The sections below record
+what alignment work found; those that name the step oracle are what it caught.
 
-> **Note (2026-07-28): per-backend numbers in this file are not comparable to each other.**
+Step-oracle tolerances are measured, not guessed: record the `--tolerance 0`
+floor, pin the entry's tolerance ~1000× above it, and verify two planted
+probes (a corrupted draw, reference lr×1.01) diverge. This gate sits below
+convergence and has caught defects accuracy metrics absorbed (a 10×/3×
+loss-scale error, a float32 reference, unclipped gradients); on any alignment
+question, run `make test-integration-lint-step-oracle` before arguing from
+convergence numbers.
+
+**Multi-seed convergence required**: a single-seed pass is not a convergence
+claim. Validate on ≥ 5 seeds and report the pass rate (e.g. "5/5 REINFORCE on
+CartPole"). Single-seed at seed=42 has hidden real bugs here (A2C "converged"
+on one seed while the Idris optimizer was not updating the actor at all). RL
+is noisy; use PyTorch's pass rate as the target.
+
+**Don't pivot architecture silently**: divergent architectures destroy the
+implementation-vs-config signal. If the Idris chain can't express the PyTorch
+architecture, change PyTorch to match Idris (not the other way round), in the
+same commit, and PyTorch must still converge. A divergence is a refactor:
+commit it explicitly, name it, and record it in this file. The first action on
+any one-sided convergence issue is to align the configs so both sides run the
+same experiment.
+
+> **Note: per-backend numbers in this file are not comparable to each other.**
 > Random parameter init runs C-side in each backend's own generator (tape's Box-Muller,
 > `torch::nn::init::normal_`, `mx::random::normal`), so the same seed yields different
 > initial weights per backend — a tape-vs-torch loss gap in the tables below is a
 > different-experiment artifact, not an implementation difference. Compare backends only
 > by loading identical checkpoints (the HF roundtrip pattern) or statistically over ≥5
 > seeds. See gotchas.md "Parameter init RNG differs per backend". Dense layers built
-> with `Nn.linear` are exempt as of 2026-07-29: their `Uniform`/`Zeros` init fills a
+> with `Nn.linear` are exempt: their `Uniform`/`Zeros` init fills a
 > host buffer from libc `rand`, which is the same everywhere.
 
 ## Multi-seed pass rates after the replay-foundation campaign (2026-08-04)
@@ -52,7 +73,7 @@ these rates; the single-seed splits on dqn/sac/mountain-car-cont point in
 both directions and read as RL seed noise, not a systematic gap. No Idris
 rate sits below its reference rate except mountain-car-cont's one seed.
 
-## Alignment Changes (2026-08-04) — mnist + seq-classify on the step oracle: two reference-side fixes
+## Alignment Changes — mnist + seq-classify on the step oracle: two reference-side fixes
 
 Wiring the last two paired examples into `check-step-oracle.py` (dropout
 masks replayed through the new `mask` channel, the batch shipped inside the
@@ -70,7 +91,7 @@ reference-side, both invisible to the accuracy-gated convergence campaign:
    floor sat (6.0e-05) before the fix. Both references now use the shared
    `nll_loss`; the floor dropped eleven orders of magnitude.
 2. **Precision.** The mnist reference ran float32 end to end (torchvision
-   default; the 2026-08-01 reference-precision alignment missed this
+   default; the RNN-family reference-precision alignment missed this
    example). The fixture load refused the F32 parameters outright
    (`DtypeMismatch`). Model and batches now cast to `get_dtype()` like
    every other reference.
@@ -85,7 +106,7 @@ seq-classify probe had to complement the whole line), and reference
 lr x1.01 lands at 1.0e-05 uniformly. Both entries' tolerances sit ~1000x
 above their floors (1e-12 / 1e-13).
 
-## Alignment Changes (2026-08-04) — seq-classify reference gains the gradient clip
+## Alignment Changes — seq-classify reference gains the gradient clip
 
 Found by inspection while wiring the dropout-mask step oracle: the Idris side
 has always trained seq-classify with `NormClip 1.0`
@@ -99,20 +120,20 @@ campaign TSV rows are refreshed together with the explicit-mask dropout
 change (same date, below the step-oracle entry when it lands). The
 seq-classify step oracle pins this term from now on.
 
-## Alignment Changes (2026-08-03) — mountain-car-cont mirrored the SAC alignments, plus a pinned-reset remnant
+## Alignment Changes — mountain-car-cont mirrored the SAC alignments, plus a pinned-reset remnant
 
 mountain-car-cont is SAC-shaped and carried every divergence the sac oracle
 surfaced (single-scalar reference noise; double target fold; constant squash
 correction; missing log_std clamp; NormClip 1.0 vs no clip) — all fixed the
-same way, same day. One extra, reference-side: its collect loop still
+same way. One extra, reference-side: its collect loop still
 overwrote the vec env's randomized auto-reset obs with the pinned
-`(-0.5, 0)` center reset — the remnant this file missed in the 2026-08-01
-reset alignment (the SAME_STEP autoreset already returns the fresh
+`(-0.5, 0)` center reset — the remnant this file missed in the environment-reset
+alignment (the SAME_STEP autoreset already returns the fresh
 randomized obs, so the manual pin both double-reset the sub-env and pinned
 its restart state). Post-alignment oracle floor: 6.3e-11 (actor_log_std);
 all network weights at or below 4.2e-14.
 
-## Alignment Changes (2026-08-03) — SAC update aligned in four places
+## Alignment Changes — SAC update aligned in four places
 
 The sac step oracle surfaced four disagreements; the reference moved once,
 Idris three times.
@@ -142,7 +163,7 @@ Idris three times.
 Post-alignment oracle floor: 2.8e-10 (actor_log_std); all network weights
 at or below 5.6e-17.
 
-## Alignment Changes (2026-08-03) — DQN-family episode boundaries got per-env TimeLimit clocks (Idris adopted the reference's shape)
+## Alignment Changes — DQN-family episode boundaries got per-env TimeLimit clocks (Idris adopted the reference's shape)
 
 The reference's envs run under Gymnasium's `TimeLimit`, which counts steps
 per env from that env's own reset and flags the capped transition done
@@ -161,7 +182,7 @@ which TD targets are masked — training numbers move; covered by the pending
 multi-seed convergence campaign. The mountain-car step oracle pins the
 semantics in every run (its episode always ends by truncation).
 
-## Alignment Changes (2026-08-03) — replay-buffer sampling unified to with-replacement
+## Alignment Changes — replay-buffer sampling unified to with-replacement
 
 The four reference `ReplayBuffer.sample` copies (dqn, mountain_car,
 mountain_car_cont, sac) drew minibatches with `rng.sample` — without
@@ -174,7 +195,7 @@ indices either way), which is why it is recorded here rather than caught by a
 gate; the distribution-level effect is small (duplicate probability within a
 64-of-N batch) and covered by the pending multi-seed convergence campaign.
 
-## Alignment Changes (2026-08-03) — PPO update composition unified (reference adopted Idris' shape)
+## Alignment Changes — PPO update composition unified (reference adopted Idris' shape)
 
 The two sides composed the PPO update differently. Idris (`Example.Ppo.runBatchL`)
 runs one Adam over both nets and steps it once per minibatch off the combined
@@ -193,7 +214,7 @@ gained `--value-coef` (default 0.5, now flag-paired). Post-alignment oracle
 floor: 6.0e-10 across one full update (160 minibatch Adam steps on a replayed
 256-step rollout).
 
-## Alignment Changes (2026-08-01) — environment reset and evaluation protocol
+## Alignment Changes — environment reset and evaluation protocol
 
 Every Idris deep-RL example constructed its environment's reset state by hand
 instead of calling `Env.reset`, in two places: the rollout's auto-reset when an
@@ -211,7 +232,7 @@ the same trajectory reported as an N-episode mean. Every Idris CartPole result
 in `convergence-campaign.tsv` before this change is a whole number (141.0,
 122.0, 13.0) where the reference reports 194.1. It also flattered Idris on
 Pendulum, where the downward equilibrium is a strictly easier start than a
-uniformly random angle, so the pre-2026-08-01 "Idris 5/5, reference 2/5" on sac
+uniformly random angle, so the earlier "Idris 5/5, reference 2/5" on sac
 compared two different tasks.
 
 `Gym.Vector.stepAutoReset` already implemented the wanted semantics (step every
@@ -220,8 +241,8 @@ A2c, Dqn, DoubleDqn and MountainCar now use it. Ppo, Sac and MountainCarCont
 keep a local loop, because they also truncate on a per-env step count the
 environment does not know about, but reset through `Env.reset`.
 
-On the reference side, `reset_to_zero` stopped mutating on 2026-06-08 (when
-idris-gym's `Env.reset` started randomizing and this side followed) but kept
+On the reference side, `reset_to_zero` stopped mutating when idris-gym's
+`Env.reset` started randomizing and this side followed, but kept
 its name. Three call sites still read as though a reset happened there, and
 a2c's and dqn's `collect_rollout` then forced `next_obs_np[i] = 0.0` while the
 sub-env sat at a random state — so the policy acted on `obs = 0` for one step
@@ -237,7 +258,7 @@ the reference side, with the epsilon outside the root.
 env-state literal in an example, reading the forbidden constructors out of
 idris-gym so a new environment is covered when it lands.
 
-## Alignment Changes (2026-08-01) — RNN-family reference precision
+## Alignment Changes — RNN-family reference precision
 
 `torch_ref/models/rnn.py` built its cells, learned initial states and dataset
 tensors without `dtype=get_dtype()`, so `LinearRNNCell`, `LinearLSTMCell` and
@@ -356,7 +377,7 @@ sits in the gap. Lowering them would let a non-converged run register as a
 pass. The multi-seed expectation is the pass rate above, per the policy's "use
 PyTorch's pass rate as the target".
 
-## Alignment Changes (2026-07-31) — conv, recurrent and attention init
+## Alignment Changes — conv, recurrent and attention init
 
 The three axes the dense alignment two days earlier deferred. Each was left
 open on the reasoning that both sides still trained; the reason to close them
@@ -382,7 +403,7 @@ Only the distribution changed; the target variance did not, and no reference
 edit was needed. Both sides stay on Xavier there rather than moving to the
 dense contract, which suits a weight applied once per timestep.
 
-Attention carried the same off-by-√3 the dense layers had before 2026-07-29 —
+Attention carried the same off-by-√3 the dense layers had before the dense-init alignment —
 a normal whose std equalled the uniform's *bound*. On the reference side
 `MultiHeadTransformer._init_weights` had been applying `xavier_uniform_` to
 every `nn.Linear` it owns, which put it out of step with the other eleven
@@ -405,7 +426,7 @@ Seed 42, after (before → after where it moved):
 Every weight matrix in the library now draws from a uniform, which also puts
 conv, recurrent and attention init on the host-buffer fill rather than a fused
 per-backend RNG — so they are identical across tape / torch / mlx by
-construction, the property `Nn.linear` gained on 2026-07-29.
+construction, the property `Nn.linear` already has.
 `IDRISML_PORTABLE_INIT` is left covering only the normal-init sites that
 remain: NTM/DNC heads (`linearWith`) and embeddings.
 
@@ -414,7 +435,7 @@ Gates: `Test.Nn.{Conv,Recurrent,Lstm,Gru,Transformer}` pin the Idris bounds,
 recurrent tests read 1024-2048 elements because at equal variance the bound is
 the only discriminator between a normal and a uniform.
 
-## Alignment Changes (2026-07-29) — one dense init on both sides
+## Alignment Changes — one dense init on both sides
 
 Idris has one dense-layer constructor, `Ml.Nn.Linear.linear`, so every reference
 model that maps onto it has to init the same way or the comparison measures init
@@ -446,7 +467,7 @@ which reuses its `QNetwork`), `mountain_car`, `mountain_car_cont`, `sac`, `ppo`,
 `a2c`, plus the output projections in `rnn.py`'s three cells.
 
 Three axes were left out of scope at the time, because their Idris counterparts
-init from a normal distribution. All three closed on 2026-07-31; see below.
+init from a normal distribution. All three are closed by "conv, recurrent and attention init" above.
 
 Gates: `torch_ref/correctness/test_init.py` pins the reference contract and the
 out-of-scope exclusions; `Test.Nn.Linear`'s `defaultWeightInRange` /
@@ -460,7 +481,7 @@ out-of-scope exclusions; `Test.Nn.Linear`'s `defaultWeightInRange` /
 > referenced in the A2C/PPO entries is structurally impossible in V2 (each layer is named at
 > construction). See [path-c-migration.md](path-c-migration.md).
 
-## Alignment Changes (2026-06-08) — `Env.reset` randomized per Gymnasium
+## Alignment Changes — `Env.reset` randomized per Gymnasium
 
 Closes the deterministic-reset divergence that was documented in multiple
 older sections below. `Gym.Env.reset` changes from a pure value to
@@ -504,7 +525,7 @@ language describe pre-change behaviour; the divergence those rows
 flagged is closed by this commit and the underlying TODO row was
 removed when this section landed.
 
-## BERT SST-2 LoRA fine-tune (2026-06-07)
+## BERT SST-2 LoRA fine-tune
 
 New paired example `bert-classify-sst2-lora` — LoRA fine-tune on top of the bert-tiny backbone for SST-2 binary sentiment classification. Same architecture / dataset / seqLen / classifier head as the prior full-fine-tune row; the only difference is what trains.
 
@@ -540,7 +561,7 @@ The 256-subset numbers are bounded by the limited training signal (256 examples 
 **Cross-tool gate**: `make example-bert-classify-sst2-lora -- --save-adapter /tmp/lora-out` produces a directory that loads cleanly via `make validate-lora-adapter ADAPTER_DIR=/tmp/lora-out` (which runs `PeftModel.from_pretrained` in Python and forward-passes a sentence). This is the strongest evidence the on-disk format matches peft.
 
 
-## BERT MLM continued pretraining (2026-06-07)
+## BERT MLM continued pretraining
 
 New paired example `bert-mlm-finetune` — bert-tiny MLM continued pretraining on Tiny Shakespeare-via-WordPiece.
 
@@ -566,7 +587,7 @@ into the 4.9-5.2 range after 50 single-example steps. Per-step variance is high
 because each window's number of masked positions varies stochastically; EMA
 smooths the trajectory.
 
-## GPT-2 LM continued pretraining (2026-06-07)
+## GPT-2 LM continued pretraining
 
 New paired example `gpt2-lm-finetune` — distilgpt2 fine-tune on Tiny Shakespeare.
 
@@ -594,7 +615,7 @@ Tiny Shakespeare sits at ~5.5 (text data with vocab=50257; uniform-random is
 `ln(50257) ≈ 10.8`); both sides drop into the 4.0-5.0 range after 50 steps,
 confirming the continued-pretraining path works end-to-end.
 
-## BERT SST-2 classification fine-tune (2026-06-07)
+## BERT SST-2 classification fine-tune
 
 New paired example `bert-classify-sst2-finetune` — real-text variant of the synthetic FT3 example.
 
@@ -622,7 +643,7 @@ reflects different effective optimizer dynamics + Idris head init (wider distrib
 the small subset; both sides reach the same ~50-60% accuracy range. Full SST-2 fine-tuning
 matches HF's tutorial number but is not a CI gate.
 
-## BERT classification fine-tune (2026-06-07)
+## BERT classification fine-tune
 
 New paired example `bert-classify-finetune` ships with both sides aligned.
 
@@ -648,7 +669,7 @@ The Idris-side classifier head omits the dropout HF interposes between pooler an
 PyTorch ref sets `hidden_dropout_prob=0.0` to match. Adding fine-tune dropout back is a future
 tuning knob — see TODO for "Real-text fine-tuning of HF-loaded models".
 
-## Alignment Changes (2026-04)
+## Alignment Changes — defaults matched to PyTorch
 
 ### Idris defaults changed to match PyTorch
 
@@ -656,18 +677,18 @@ tuning knob — see TODO for "Real-text fine-tuning of HF-loaded models".
 |---------|-----------|--------|-------|
 | NTM Copy | Batch size | 1 | 16 |
 | NTM Recall | Batch size | 1 | 16 |
-| DNC Copy | Batch size | 1 | 16 (reverted — see 2026-04-29 below) |
-| DNC Copy | Memory size N | 32 | 128 (reverted — see 2026-04-29 below) |
-| DNC Copy | Max seq length | 10 | 20 (reverted — see 2026-04-29 below) |
-| DNC Recall | Batch size | 1 | 16 (reverted — see 2026-04-29 below) |
-| DNC Recall | Memory size N | 32 | 128 (reverted — see 2026-04-29 below) |
-| LSTM | Learning rate | 0.1 | 0.5 (lr_find / B3 dogfood, 2026-04-29) |
+| DNC Copy | Batch size | 1 | 16 (reverted — see "DNC defaults reverted on both sides" below) |
+| DNC Copy | Memory size N | 32 | 128 (reverted — see "DNC defaults reverted on both sides" below) |
+| DNC Copy | Max seq length | 10 | 20 (reverted — see "DNC defaults reverted on both sides" below) |
+| DNC Recall | Batch size | 1 | 16 (reverted — see "DNC defaults reverted on both sides" below) |
+| DNC Recall | Memory size N | 32 | 128 (reverted — see "DNC defaults reverted on both sides" below) |
+| LSTM | Learning rate | 0.1 | 0.5 (lr_find) |
 | LSTM | Seed | 123456 | 42 |
 | Supervised | Seed | 123456 | 42 |
 | RNN | Seed | 123456 | 42 |
 | MNIST | Epochs | 2000 | 100 (reverted — see below) |
 | NTM Copy/Recall | Eval test size | 20 | 100 |
-| DNC Copy/Recall | Eval test size | 20 | 100 (reverted — see 2026-04-29 below) |
+| DNC Copy/Recall | Eval test size | 20 | 100 (reverted — see "DNC defaults reverted on both sides" below) |
 
 ### Idris layer implementations changed
 
@@ -697,7 +718,7 @@ tuning knob — see TODO for "Real-text fine-tuning of HF-loaded models".
 
 Idris LSTM ties hidden=output in `LstmState`. Was using `{i=1, o=1}` (hidden=1) while PyTorch used `LinearLSTMCell(1, 4, 1)` (hidden=4 + output projection). Fixed by using `lstmLayer {i=1, o=4}` + `linearLayer {i=4, o=1}` to match.
 
-## Alignment Changes (2026-04-22) — RL suite
+## Alignment Changes — RL suite
 
 ### A2C divergence (resolved below)
 
@@ -734,7 +755,7 @@ PPO has the same twin-network shape (actor + critic) and originally exhibited th
 
 Both descend then oscillate/plateau in the -1200 to -1600 band — PPO at rollout=400 is genuinely starved of data, and both implementations express that. The original PyTorch reference config (`rollout=2048`) converged to -353 in the same 300 rollouts but each Idris epoch is ~20× slower than PyTorch due to per-step `forwardVarTensor` calls (Idris autograd doesn't have a batched forward path), so we've shipped the shorter rollout for tractable iteration and noted the convergence gap as a compute-speed issue rather than an implementation gap. A follow-up to batch the Variable forward path would close this.
 
-### PPO env swap: Pendulum → Acrobot (B3-fixes, 2026-04-30)
+### PPO env swap: Pendulum → Acrobot
 
 The Pendulum result above (Idris -1571 vs PyTorch -1197 at the CI-sized config) was a documented partial-convergence band, not a real demonstration of PPO. Pendulum + Gaussian policy + the rollout sizes we can afford on tape never reaches a "PPO clearly works" regime. As part of B3-fixes (see `docs/develop/hyperparameter-tuning-2026.md`), both sides were rewritten on **Acrobot** — discrete-action, sparse reward, longer horizon, the canonical "PPO clipped-surrogate demonstrates" benchmark.
 
@@ -769,7 +790,7 @@ After B3-fixes shrunk the GPT default to `--corpus embedded --epochs 30` (with p
 
 5/5 on both backends, all values 0.4–0.8 below the 5.0 threshold. PyTorch slightly tighter (4.20 avg) than Idris (4.46 avg), explained by PyTorch's dynamic vocab=36 on the embedded corpus vs Idris' hardcoded vocab=65 (the embedded corpus is a strict subset of the 65-char tinyshakespeare alphabet, so Idris carries 29 unused output dims). Both runs are deterministic at the same seed; the gap is fully attributable to the vocab choice, not implementation drift.
 
-### Transformer dModel 32 → 16 (B4, 2026-04-30)
+### Transformer dModel 32 → 16
 
 First B4 default change to land — Transformer's attention is matmul-bound (cost scales O(seqLen² × dModel)), so halving dModel is the natural compute win. NumHeads stays 4; HeadDim drops 8 → 4 to keep `NumHeads × HeadDim == dModel`.
 
@@ -785,7 +806,7 @@ First B4 default change to land — Transformer's attention is matmul-bound (cos
 
 10/10 perfect convergence at the new defaults. Threshold `sort_acc >= 0.8` cleared with full margin. Detail entry in `hyperparameter-tuning-2026.md` "Transformer: dModel 32 → 16" section.
 
-### GRU example added (B6 calibration spike, 2026-04-30)
+### GRU example added
 
 First B6 ticket — fills the GRU layer coverage gap from B1. Pattern-prediction task and architecture mirror LSTM (1 → 4 → 1, BCE loss, SGD, patience=500, lr=0.5).
 
@@ -824,7 +845,7 @@ n = tanh(W_in x + b_in + r * (W_hn h + b_hn))
 
 For cross-backend alignment we ship the simplified variant in **both** Idris (`tensor_gru_cell`) and PyTorch (`LinearGRUCell` in `models/rnn.py`). r is computed but unused in both. Filed under the layer-perf TODO bucket as a possible future correctness improvement; the simplified variant converges fine on the pattern task and matches across backends.
 
-### FrozenLake example added (B6, 2026-04-30)
+### FrozenLake example added
 
 Second B6 ticket — fills the FrozenLake env coverage gap. Tabular Q-learning on the slippery 4×4 FrozenLake-v1, mirroring `Example.QLearning` (CliffWalking) with the stochastic-env handling pattern from `Example.MonteCarlo` (per-episode `(envSeed, noise)` input).
 
@@ -844,7 +865,7 @@ Second B6 ticket — fills the FrozenLake env coverage gap. Tabular Q-learning o
 
 Initial defaults (alpha=0.5 gamma=1.0 epsilon=0.1 epochs=500, mirroring CliffWalking) failed multi-seed (2/5 stuck at 0.0). Tuned epsilon up and epochs up so the agent finds the goal often enough to bootstrap learning despite slipperiness — both sides updated together per the alignment policy.
 
-### Taxi example added (B6, 2026-04-30)
+### Taxi example added
 
 Third B6 ticket — fills the Taxi env coverage gap. Tabular Q-learning on the deterministic 5×5 Taxi-v3 grid. Mirrors `Example.QLearning` (CliffWalking) line-for-line; only the env layer changed.
 
@@ -862,7 +883,7 @@ Third B6 ticket — fills the Taxi env coverage gap. Tabular Q-learning on the d
 
 **10/10 hit optimal**. Deterministic env + fixed start = a single optimal trajectory of 13 actions (12·-1 + 20 = +8); the seed only affects ε-greedy exploration during training, and 20K episodes is sufficient on this state space (500 states × 6 actions = 3000-cell table) for every seed to converge to the optimal Q-function.
 
-### MountainCar example added (B6, 2026-04-30)
+### MountainCar example added
 
 Fourth B6 ticket — fills the MountainCar env coverage gap. DQN with velocity-magnitude reward shaping; mirrors the CartPole DQN architecture (MLP `2 → 64 → 64 → 3`, 3 actions). Required prerequisite was the batched-forward DQN refactor (commit `3c24cd3`); without that the per-epoch cost was ~4 s on tape (200-step episodes × 64-batch per-sample forward), making multi-seed validation infeasible.
 
@@ -883,7 +904,7 @@ Fourth B6 ticket — fills the MountainCar env coverage gap. DQN with velocity-m
 
 **10/10 pass**. Cross-backend mean delta is ~9 — within DQN seed noise. The two backends pick different "worst" seeds (Idris's seed=42 and PyTorch's seed=13) but both stay above the -160 threshold across all 5 seeds. Wall-clock: Idris tape ~17:48 / 500 episodes / seed=42 (≈2.1s/epoch); PyTorch ~85s / 500 episodes (≈12.6× faster, the standard FFI-per-step overhead seen across all RL examples on tape).
 
-### MountainCarCont example added (B6, 2026-04-30)
+### MountainCarCont example added
 
 Fifth and final B6 ticket — fills the MountainCarContinuous env coverage gap. SAC with velocity-magnitude reward shaping (mirrors discrete MountainCar). Closes the env-coverage gap list from B1.
 
@@ -904,7 +925,7 @@ Fifth and final B6 ticket — fills the MountainCarContinuous env coverage gap. 
 
 **10/10 pass**. Both backends reach near-optimal (max ~98-100 from the +100 terminal reward minus action penalty). Cross-backend mean delta is ~2.3.
 
-**Idris-vs-PyTorch convergence-speed gap**: Idris breaks through to goal-reaching by step ~5-6K and ES-terminates at ~6-8K; PyTorch needs ~14-16K to break through and runs the full 30K. The asymmetry shows up across all seeds, so it's not seed-luck. Most likely cause: default Linear-layer initialization differs (Idris used Xavier uniform, PyTorch's `nn.Linear` uses Kaiming uniform with `a=sqrt(5)`). For the actor's first layer (2→64), Kaiming gives ~2.3× larger initial weight magnitudes than Xavier; the downstream effect on a sparse-reward task with fragile initial exploration is non-trivial. **Stale as of 2026-06-14 — do not carry this forward (noted 2026-07-29).** Idris's `linear` stopped being Xavier uniform when it moved to the `Nn` surface (`3fbcfc1d`): it is now `N(0, 1/√fan_in)`, whose std is **1.73× larger** than `nn.Linear`'s `U(±1/√fan_in)` (std `1/(√3·√fan_in)`). So the magnitude ordering has *flipped* since this was measured — Idris was 2.35× smaller then, is 1.73× larger now — and this paragraph cannot be used as evidence about the current init. Re-measure before drawing any conclusion from it. Note also that it implicated weight *magnitude*, never the bias. **Superseded 2026-07-29**: both sides now use `U(±1/√fan_in)` with a zero bias (see "one dense init on both sides" above), so whatever init asymmetry existed here is gone and the convergence-speed gap needs re-measuring from scratch. The aligned-defaults policy uses 30K (the slower side); Idris's WindowedAvg early-stop terminates as soon as the policy is consistently solving, so Idris wall-clock stays ~13 min/seed while PyTorch runs full 30K at ~5 min/seed.
+**Idris-vs-PyTorch convergence-speed gap**: Idris breaks through to goal-reaching by step ~5-6K and ES-terminates at ~6-8K; PyTorch needs ~14-16K to break through and runs the full 30K. The asymmetry shows up across all seeds, so it's not seed-luck. Most likely cause: default Linear-layer initialization differs (Idris used Xavier uniform, PyTorch's `nn.Linear` uses Kaiming uniform with `a=sqrt(5)`). For the actor's first layer (2→64), Kaiming gives ~2.3× larger initial weight magnitudes than Xavier; the downstream effect on a sparse-reward task with fragile initial exploration is non-trivial. **Stale: do not carry this forward.** Idris's `linear` stopped being Xavier uniform when it moved to the `Nn` surface (`3fbcfc1d`): it is now `N(0, 1/√fan_in)`, whose std is **1.73× larger** than `nn.Linear`'s `U(±1/√fan_in)` (std `1/(√3·√fan_in)`). So the magnitude ordering has *flipped* since this was measured — Idris was 2.35× smaller then, is 1.73× larger now — and this paragraph cannot be used as evidence about the current init. Re-measure before drawing any conclusion from it. Note also that it implicated weight *magnitude*, never the bias. **Superseded**: both sides now use `U(±1/√fan_in)` with a zero bias (see "one dense init on both sides" above), so whatever init asymmetry existed here is gone and the convergence-speed gap needs re-measuring from scratch. The aligned-defaults policy uses 30K (the slower side); Idris's WindowedAvg early-stop terminates as soon as the policy is consistently solving, so Idris wall-clock stays ~13 min/seed while PyTorch runs full 30K at ~5 min/seed.
 
 ### LSTM multi-seed validation at lr=0.5 (B5, 2026-04-30)
 
@@ -959,7 +980,7 @@ At matched config (separate actor+critic, lr=7e-4, entropy=0.01, rollout=20 sing
 
 Single-env rollout=20 is a noisy A2C config — the PyTorch reference's original 200/200 convergence used 8 parallel envs × rollout=20 (= 160 effective steps per update) which smooths the gradient significantly. Both implementations agree at the aligned config; the "full convergence" requires multi-env rollouts (not yet implemented in Idris — Gym.Wrapper.Vector exists but is unwired here).
 
-## Alignment Changes (2026-04-26) — MNIST/SeqClassify double-softmax + epoch semantics
+## Alignment Changes — MNIST/SeqClassify double-softmax + epoch semantics
 
 ### Double-softmax bug (resolved)
 
@@ -983,7 +1004,7 @@ Aligned defaults:
 
 The convergence threshold (≥0.85) is unchanged in `test-examples-convergence.expect`. Wall time at 5 full-pass epochs: ≤15 minutes on tape — well inside the 4h `CONVERGENCE_TIMEOUT`. SeqClassify uses synthetic data and 1000 single-batch "epochs" already roughly match the PyTorch reference's 1000 single-batch loop (synthetic-data sampling rather than full-dataset iteration), so it stays as-is per the original TODO note.
 
-## Alignment Changes (2026-04-28) — GPT convergence on tinyshakespeare
+## Alignment Changes — GPT convergence on tinyshakespeare
 
 ### Corpus + held-out validation
 
@@ -1005,9 +1026,9 @@ Wall-time impact: PyTorch ref reaches val_bpc = 3.32 at 1000 epochs in ~64s on A
 
 A single `--corpus {tinyshakespeare,embedded}` CLI flag selects between the new file-based corpus (default; convergence) and the legacy 1342-char embedded excerpt (smoke gate, no file dependency). The smoke gate (`make test-examples`) sets `--corpus embedded --epochs 3` to keep the wiring test fast and self-contained; the embedded corpus uses a strict subset of the 65-char vocab so a single tokenizer serves both paths.
 
-## Alignment Changes (2026-04-29) — DNC defaults reverted on both sides
+## Alignment Changes — DNC defaults reverted on both sides
 
-The Apr 21 unification (DNC Copy/Recall → batch=16, N=128, max-len=20) put the example at a config the Idris tape backend cannot validate end-to-end: ~5 min/epoch, ~10 days for the trajectory PyTorch reaches in 13 min. The previously-documented Idris convergence run (`docs/develop/dnc-convergence-results.md`) was entirely at the smaller pre-Apr-21 config (N=32, batch=1, max-len 10), and no run at the unified config has ever completed.
+The earlier unification (DNC Copy/Recall → batch=16, N=128, max-len=20) put the example at a config the Idris tape backend cannot validate end-to-end: ~5 min/epoch, ~10 days for the trajectory PyTorch reaches in 13 min. The previously-documented Idris convergence run (`docs/develop/dnc-convergence-results.md`) was entirely at the smaller pre-unification config (N=32, batch=1, max-len 10), and no run at the unified config has ever completed.
 
 Per the alignment policy ("update PyTorch to the lower config and re-verify"), reverted both sides to the smaller config:
 
@@ -1025,12 +1046,12 @@ NTM Copy/Recall were intentionally NOT reverted — NTM's per-epoch cost is ~10�
 
 Re-aligning DNC at PyTorch's previous config (N=128, batch=16) is blocked on tape-backend perf work — the dominant cost is `Layer/Dnc.idr`'s `zeroDiag` per-cell C-level fill loop and per-row `prim__select` extraction in `buildMatrixRows`. Filed as a Medium-priority TODO entry; revisit alignment once those land.
 
-## Alignment Changes (2026-05-08) — NTM batch reverted on both sides + early-stop redesign
+## Alignment Changes — NTM batch reverted on both sides + early-stop redesign
 
-The 2026-04 NTM batch=1 → 16 change was adopting PyTorch's arbitrary historical default rather than the better practice. All canonical NTM references (Graves et al. 2014, Collier & Beel 2018, vlgiitr/ntm-pytorch) use batch=1, and `docs/develop/gotchas.md:184` explicitly warns that "batch averaging dilutes the per-sequence addressing signal that the NTM needs to learn distinct write slots and query-triggered retrieval." Per the alignment policy ("adopt whichever is the better practice"), reverted both sides to batch=1:
+The earlier NTM batch=1 → 16 change was adopting PyTorch's arbitrary historical default rather than the better practice. All canonical NTM references (Graves et al. 2014, Collier & Beel 2018, vlgiitr/ntm-pytorch) use batch=1, and `docs/develop/gotchas.md:184` explicitly warns that "batch averaging dilutes the per-sequence addressing signal that the NTM needs to learn distinct write slots and query-triggered retrieval." Per the alignment policy ("adopt whichever is the better practice"), reverted both sides to batch=1:
 
-| Example | Parameter | Before (2026-04) | After (2026-05-08) |
-|---------|-----------|------------------|---------------------|
+| Example | Parameter | Before | After |
+|---------|-----------|--------|-------|
 | NTM Copy | Batch size | 16 | 1 |
 | NTM Recall | Batch size | 16 | 1 |
 
@@ -1040,7 +1061,7 @@ Concurrently, replaced the loss-mean windowed early-stop with a percentile-based
 
 Applied uniformly to all four NTM/DNC examples (NtmCopy, NtmAssociativeRecall, DncCopy, DncAssociativeRecall) for consistency.
 
-## Alignment Changes (2026-05-08) — NTM/DNC model alignment to PyTorch ref
+## Alignment Changes — NTM/DNC model alignment to PyTorch ref
 
 Fixed a real algorithmic regression in Idris's NTM (and parallel gaps in DNC). At fully aligned config (batch=1, seed=42, matched `WindowedPercentile` ES on both sides), pre-fix Idris reached only acc_full=82% at 27,700 epochs while PyTorch ref hit 100% at 4,600. Bit-for-bit bisection (Idris-on-tape vs Idris-on-torch matched to within 1 ULP at epoch 200) confirmed the gap was in Idris's shared model code, not a backend bug.
 
@@ -1111,7 +1132,7 @@ For now, **Idris-on-torch is the convergence-correctness backend** for
 NTM/DNC examples; tape and mlx have a documented quality gap until
 their backward rules are audited.
 
-## Alignment Changes (2026-05-19) — SAC torch_ref migrated to gymnasium Pendulum-v1
+## Alignment Changes — SAC torch_ref migrated to gymnasium Pendulum-v1
 
 PyTorch SAC reference now uses `gym.make("Pendulum-v1")` instead of the hand-rolled `PendulumState` / `pendulum_step` (which had been imported from `ppo.py` and broke when PPO switched env to Acrobot in `8b0992e`). The migration also heals SAC's import error and is the first step of the broader `gymnasium`-adoption work in `torch_ref/` (TODO Medium row, sweep across all 11 RL examples).
 
@@ -1129,7 +1150,7 @@ Multi-seed convergence after migration (30K env steps, eval over 10 episodes, th
 
 5/5 pass; mean -1255, within the same band the pre-broken `pendulum_step` reference produced. Other env constants match between idris-gym and Pendulum-v1 (`Gravity=10`, `MaxTorque=2`, `MaxSpeed=8`, `Dt=0.05`, dynamics formula, reward `-(θ_norm² + 0.1·θ̇² + 0.001·u²)`, 200-step TimeLimit), so no further alignment work is needed for Pendulum.
 
-## Alignment Changes (2026-05-19) — torch_ref env layer migrated to gymnasium
+## Alignment Changes — torch_ref env layer migrated to gymnasium
 
 Eight of nine RL envs in `torch_ref/models/*.py` migrated from hand-rolled physics to `gym.make("...")`. Per-env summary (Pendulum landed in the SAC commit earlier the same day):
 
@@ -1153,7 +1174,7 @@ Eight of nine RL envs in `torch_ref/models/*.py` migrated from hand-rolled physi
 
 Reset-state pinning is achieved via `env.unwrapped.state = np.array(..., dtype=np.float64)` after each `env.reset()`. Using `float64` is load-bearing — CartPole specifically loses ~5% convergence (95.0 vs 100.0 in the test_a2c.test_converges threshold) if the pin uses float32, because the env's internal Euler step then runs in float32. Pinning with float64 keeps internal physics at the same precision as the pre-migration Python-float hand-roll.
 
-## Alignment Changes (2026-06-04) — HfLlama generate-side parity (KV cache landing)
+## Alignment Changes — HfLlama generate-side parity (KV cache landing)
 
 `Example/HfLlamaInference.idr` greedy-decode path switched from the
 re-feed-full-prefix `genLoop` to a cache-aware `genLoopCached` (Phase

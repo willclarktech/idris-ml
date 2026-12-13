@@ -5,6 +5,8 @@ module Ml.Executor.Core.Training
 import Ml.Executor.Core.Compute
 import Ml.Executor.Core.Kind
 
+%default total
+
 ----------------------------------------------------------------------
 -- Training surface: six cohesive sub-slices + an aggregate
 --
@@ -101,7 +103,7 @@ interface UserExecutorParamRegistry ex => UserExecutorOptimizer (0 ex : Executor
   ||| Fused step: zero_grad → backward → clip → step. Args:
   ||| (optimizer handle, clip mode, clip val, loss tensor, loss val).
   primNativeTrainStep     : AnyPtr -> Int -> Double -> AnyPtr -> Double -> Double
-  ||| GradScaler-aware fused step (A3 of #410). Args same as
+  ||| GradScaler-aware fused step (type-safe mixed precision, step A3). Args same as
   ||| `primNativeTrainStep` plus a trailing `scale : Double`. The caller
   ||| pre-scaled the loss by `scale`; this op runs zero_grad → backward
   ||| → unscale grads (divide by `scale`, check non-finite) → clip →
@@ -209,7 +211,7 @@ interface UserExecutorCore ex => UserExecutorDiagnostics (0 ex : Executor) where
   ||| High-water mark of live handles since process start — the figure
   ||| that determines whether a backend hits its handle/buffer ceiling.
   primPeakLiveCount       : PrimIO Int
-  ||| TODO #393 op-submission diagnostic. Bumped at every from_tensor()
+  ||| Op-submission diagnostic. Bumped at every from_tensor()
   ||| wrap on torch (counts graph nodes per forward); no-op on tape
   ||| and mlx (their per-op submission story is different — tape is
   ||| eager-CPU, mlx is lazy-batched via mx::array). Use bracketed
@@ -218,7 +220,7 @@ interface UserExecutorCore ex => UserExecutorDiagnostics (0 ex : Executor) where
   ||| instrumenting every kernel wrapper.
   |||
   ||| Returns `Int` (not `Bits64`) — `PrimIO Bits64` triggered a
-  ||| cumulative-state crash on tape F32 HfLlama (#401). Idris-2's
+  ||| cumulative-state crash on tape F32 HfLlama. Idris-2's
   ||| chez codegen emits `unsigned-64` for Bits64 returns; something
   ||| about that path corrupts state across calls. `Int` (int64 on
   ||| 64-bit platforms) holds the same value and is the codepath used

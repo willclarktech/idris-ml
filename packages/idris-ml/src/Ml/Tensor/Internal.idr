@@ -9,6 +9,8 @@ module Ml.Tensor.Internal
 
 import Ml.Executor
 
+%default total
+
 ----------------------------------------------------------------------
 -- C-side allocation + bulk-load helpers
 ----------------------------------------------------------------------
@@ -29,7 +31,7 @@ prim__allocInts : Int -> AnyPtr
 export
 prim__setInt : AnyPtr -> Int -> Int -> AnyPtr
 
--- Byte buffer (#411 B2). Used for the packed-ternary byte buffer that
+-- Byte buffer (BitNet b1.58, step B2). Used for the packed-ternary byte buffer that
 -- feeds `tensor_create_ternary_packed_2d`. `prim__setByte` takes
 -- Idris-level Int (no Bits8 FFI type); shared_utils.c narrows to uint8.
 %foreign "C:tensor_alloc_bytes,libidrisml"

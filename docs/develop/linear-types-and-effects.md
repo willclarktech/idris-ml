@@ -96,11 +96,15 @@ The fix is the **bang modality** `(!*)` from `Data.Linear`, constructor
 context; you unwrap by matching `MkBang x`. So every `forwardL` returns:
 
 ```idris
-L IO {use=1} (LPair (!* (Tensor [b,o] ex dt g)) (l i o ex dt g))
---                    ^ unrestricted output, banged   ^ linear model
+L IO {use=1} (LPair (!* (Either ReplayError (Tensor [b,o] ex dt g))) (l i o ex dt g))
+--                    ^ unrestricted output, banged                 ^ linear model
 ```
 
-and the caller destructures `(MkBang y # m') <- forwardL m x`. This bang/
+and the caller destructures `(MkBang (Right y) # m') <- forwardL m x`, with
+an alternative `| (MkBang (Left err) # m') => …` that hands the error back
+beside the model. The output is `Left` only when a layer draws from a
+recorded source that cannot serve it (`Dropout`'s mask); the model comes back
+either way, so the linear handle is never lost on the failure path. This bang/
 unbang ceremony is pervasive and is the main ergonomic tax of the design.
 
 ## Why tensors stay unrestricted (the principled boundary)
@@ -421,7 +425,7 @@ identical across examples; the recipe (verified on `Supervised` + `Rnn`):
    `Tensor.idr` as needed (e.g. `tnllLossMeanL`), same `ioRerunL (\_ => …)`
    shape as the rest.
 7. **Mixed-precision paths are on the linear surface too.** `ModuleMixed`/
-   `ParamsMixed` collapsed onto `L IO` (2026-06-17): `forwardMixed` consumes-
+   `ParamsMixed` are on `L IO`: `forwardMixed` consumes-
    and-threads the model handle (mirror of `Module.forward`), `ParamsMixed`
    adds linear `reflectMixed`/`castGradMixed`/`discardMixed` beside the ω-read
    `paramsMixed`. A mixed branch threads its model through `run` like any other.
@@ -445,11 +449,12 @@ The fine-grained guarantee is only real if the model stays linear *through
 training*, not just at a single `forwardL`. The training stack threads it end
 to end:
 
-- **`EpochStep m batch = (1 _ : m) -> batch -> L IO {use=1} (LPair (!* Double) m)`**
-  — a step consumes the model and returns it beside the banged loss. The
-  recursive batch pass (`Fit.runPass`) and epoch loop (`runEpochLoopL` /
-  `epochLoopGoL`) thread the linear `m` through every recursive call; the
-  result carries the model out (`LPair (!* (Nat, Double)) m`). This compiled
+- **`EpochStep e m batch = (1 _ : m) -> batch -> L IO {use=1} (LPair (!* (Either e Double)) m)`**
+  — a step consumes the model and returns it beside the banged loss, or
+  beside the error that stopped it. The recursive batch pass (`Fit.runPass`)
+  and epoch loop (`runEpochLoopL` / `epochLoopGoL`) thread the linear `m`
+  through every recursive call; the result carries the model out
+  (`LPair (!* (Either e (Nat, Double))) m`). This compiled
   first try — the v0.8 checker handles a linear var threaded through deep
   recursion + `if`/`case` branches (each branch uses `m'` exactly once) just
   as it did the `Seq` existential. The fit-threading risk gate is **passed**.
@@ -500,7 +505,7 @@ shape as the layers (`*L` beside, merge at the collapse).
 
 ## Status / file map
 
-> **COLLAPSE COMPLETE (2026-06-17).** The model surface is now a SINGLE linear
+> **COLLAPSE COMPLETE.** The model surface is now a SINGLE linear
 > surface — the dual IO/`L IO` model API was deleted and the `*L` model names
 > promoted to the base names (`ModuleL`→`Module`, `forwardL`→`forward`,
 > `evalL`→`eval`, `FitL`→`Fit`, `SeqL`→`Seq`, `lrFindL`→`lrFind`, …;
@@ -511,7 +516,7 @@ shape as the layers (`*L` beside, merge at the collapse).
 > `runInitL`/`bornL`/`withNoGradL`/`withGenFreeL`, `ioRerunL`, the HF `hf*L`
 > forward twins, and `Train.Engine`/`Train.EngineL`
 > (internal plumbing — `Fit` uses `EngineL.runEpochLoopL`). (`ModuleMixed`/
-> `ParamsMixed` were collapsed onto the linear surface 2026-06-17.) The file map below
+> `ParamsMixed` are on the linear surface too.) The file map below
 > is the pre-collapse layout; mentally drop the `L` from every *model* name.
 > See the CHANGELOG "Linear-model collapse" entry + the gotchas section at the
 > end of this doc.
@@ -535,7 +540,7 @@ shape as the layers (`*L` beside, merge at the collapse).
 - `packages/idris-ml/src/Test/{neg/ReuseAfterFreeze,pos/SingleUseCompiles}.idr`
   + `scripts/check-linear-model-gate.sh` — the gate.
 
-On the linear surface as of 2026-06-17: `LinearMixed` (the mixed-precision
+Also on the linear surface: `LinearMixed` (the mixed-precision
 `ModuleMixed`/`ParamsMixed` family — a distinct kind with the `computeDt` slot;
 `forwardMixed` consumes-and-threads, `ParamsMixed` mirrors `Params`).
 Parameter-free `PosEncoding`/`RoPE` are free functions, not `Module`s, but
@@ -620,7 +625,7 @@ activation field. The IO *op* surface is deleted once every caller (layers →
 fit → examples → transformers) is on `L IO`; that final collapse renames the
 `*L` ops → base.
 
-## The collapse — three gotchas (2026-06-17)
+## The collapse — three gotchas
 
 Promoting the `*L` model surface to the base names and deleting the IO twins
 surfaced three traps worth recording for any future from-scratch language:

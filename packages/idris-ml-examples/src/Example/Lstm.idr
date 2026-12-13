@@ -108,15 +108,14 @@ seqLossL head cell0 (is, os) = go (recurReset cell0) Nothing 0 (zip is os)
 -- Linear-resource epoch step, fine-grained (see Example.Rnn): thread the linear
 -- cell across all sequences (each resets it), accumulate the ω losses, one
 -- optimizer step, rebuild with the final cell.
-recurEpochL : Optimizer Ex -> (1 _ : Model) -> Vect NumSeqs (List Double, List Double) ->
-              L IO {use = 1} (LPair (!* Double) Model)
+recurEpochL : Optimizer Ex -> EpochStep Void Model (Vect NumSeqs (List Double, List Double))
 recurEpochL opt (MkModel cell head) seqs = do
   (MkBang seqLs # cellFinal) <- foldSeqs head cell (toList seqs) []
   d <- liftIO1 $ do
          totalL <- sumLosses seqLs
          mean <- (1.0 / cast NumSeqs) *: totalL
          trainStep opt mean
-  pure1 (MkBang d # MkModel cellFinal head)
+  pure1 (MkBang (Right d) # MkModel cellFinal head)
   where
     foldSeqs : Linear 4 1 Ex F WithGrad -> (1 _ : Lstm 1 4 Ex F WithGrad) ->
                List (List Double, List Double) -> List (Tensor [] Ex F WithGrad) ->
@@ -188,8 +187,8 @@ main = do
   Control.Linear.LIO.run $ do
     model <- runInitL mkModel
     liftIO1 (putStrLn "")
-    (MkBang (epochsDone, finalLoss) # trained) <-
-      fit (recurEpochL opt) opt (generate (pure patternSeqs)) trainCfg model
+    result <- fit (recurEpochL opt) opt (generate (pure patternSeqs)) trainCfg model
+    let (MkBang (epochsDone, finalLoss) # trained) = infallible result
     discardModel trained
     liftIO1 $ putStrLn ""
     liftIO1 $ putStrLn $ formatResult [ ("epochs", show epochsDone)

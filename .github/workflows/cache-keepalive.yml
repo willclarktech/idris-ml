@@ -19,6 +19,7 @@ on:
 jobs:
   keepalive:
     name: keepalive (${{ matrix.os }})
+    if: ${{ vars.CI_PAUSED != 'true' }}
     strategy:
       fail-fast: false
       matrix:

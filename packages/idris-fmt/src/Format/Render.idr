@@ -12,6 +12,8 @@ import Format.Imports
 import Format.Reindent
 import Format.Roundtrip
 
+%default total
+
 ||| Drop trailing spaces/tabs from a single line (no newline expected).
 rstrip : String -> String
 rstrip = pack . reverse . dropWhile isSpace . reverse . unpack

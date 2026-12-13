@@ -9,6 +9,8 @@ import public Ml.Executor.Mlx.Linear
 import Ml.Hardware
 import Ml.Preset
 
+%default total
+
 ----------------------------------------------------------------------
 -- NN-slice FFI bindings (mlx-suffixed)
 ----------------------------------------------------------------------

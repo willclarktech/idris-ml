@@ -18,8 +18,7 @@
  * adapter lands, it'll need a separate port method or carry the
  * stream tag in a thread-local.
  *
- * Lint exemption: hand-maintained (not manifest-generated) — see
- * reference_dtype_ffi_wrappers in user memory.
+ * Lint exemption: hand-maintained (not manifest-generated).
  */
 
 #include "port.h"

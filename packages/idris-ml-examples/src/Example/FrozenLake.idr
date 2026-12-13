@@ -214,13 +214,14 @@ main = do
                    (mkTrainConfig cfg.epochs 1000 NoEarlyStop
                       (\_ => readRLMetrics "recent_1000" metrics) (\_ => pure ()))
   Control.Linear.LIO.run $ do
-    (MkBang (epochsDone, _) # (VArray trows)) <- fitCustom {ex=ExampleExecutor}
+    result <- fitCustom {ex=ExampleExecutor} {e=Void}
       (\(VArray rows), d => do
          let (m', loss) = epochQLearning cfg (VArray rows) d
          liftIO1 (recordReturn metrics (negate loss))
-         pure1 (MkBang loss # m'))
+         pure1 (MkBang (Right loss) # m'))
       (generate genInput)
       trainCfg zeroQ
+    let (MkBang (epochsDone, _) # (VArray trows)) = infallible result
 
     let nEval = the Nat 100
     totalReturn <- liftIO1 (evalN (VArray trows) nEval 0.0)

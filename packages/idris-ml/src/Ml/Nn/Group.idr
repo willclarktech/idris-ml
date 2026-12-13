@@ -14,6 +14,8 @@ import Ml.Executor
 import Ml.Nn.Module
 import Ml.Tensor
 
+%default total
+
 ||| The registry names of every param owned by `m`, in traversal order (params
 ||| without a registry name are dropped). Uses the read-only flat `params`
 ||| accessor, so it does not consume the model.

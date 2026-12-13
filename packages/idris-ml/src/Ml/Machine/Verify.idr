@@ -31,6 +31,8 @@ import Ml.Machine
 import Ml.Machine.Verify.Probes
 import Ml.Util.Log
 
+%default total
+
 public export
 data VerifyResult
   = HostMatches

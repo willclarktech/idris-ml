@@ -14,6 +14,8 @@
 ||| a terminal state. A_T = 0 by convention.
 module Ml.RL.Gae
 
+%default total
+
 ||| Compute GAE advantages and return targets from a trajectory.
 |||
 ||| @gamma           discount factor (e.g. 0.99)

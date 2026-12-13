@@ -17,6 +17,8 @@ import public Random.SplitMix
 -- `Source` is what environments thread, so it comes through too.
 import public Random.Source
 
+%default total
+
 ||| One SplitMix64 step. Returns (random 64-bit value, next seed). The gym
 ||| spelling of `Random.SplitMix.next`.
 export

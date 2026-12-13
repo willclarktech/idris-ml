@@ -26,6 +26,8 @@ import Libraries.Text.Bounded
 import Parser.Lexer.Source
 import Parser.Source
 
+%default total
+
 leadingSpaces : String -> Nat
 leadingSpaces s = length (takeWhile (== ' ') (unpack s))
 

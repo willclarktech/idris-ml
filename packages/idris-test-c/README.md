@@ -50,7 +50,7 @@ The Makefile discovers `src/` recursively (`find src -name '*.c'`, which
 includes the `src/ops/**` tree) and links everything into one Criterion
 binary at `build/<KEY>/test_criterion_smoke`. The former standalone
 main() tests (`test_safetensors`, `test_ntm_*`, `test_mlx_compile`)
-were converted to Criterion suites on 2026-06-05 and ride the same
+were converted to Criterion suites and ride the same
 glob; their dedicated `test-unit-*` make recipes are gone.
 
 Include paths: the build adds `-Ipackages/backends` and

@@ -13,6 +13,8 @@ import Ml.Tensor.Handle
 import Ml.Tensor.Internal
 import Ml.Util
 
+%default total
+
 ----------------------------------------------------------------------
 -- `L IO` op surface (the `*L` tensor ops)
 --

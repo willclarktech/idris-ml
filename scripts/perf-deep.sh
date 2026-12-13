@@ -61,6 +61,15 @@ if [ "$DO_TIER1" = "1" ]; then
 fi
 
 COMMIT=$( perf_commit_with_dirty )
+TAPE_BLAS=$( perf_tape_blas )
+TORCH_BLAS=$( perf_torch_blas )
+
+# `--blas` for a row; a pytorch build whose settings name no BLAS gets none.
+blas_args() {
+	local blas="$TAPE_BLAS"
+	if [ "$1" != "tape" ]; then blas="$TORCH_BLAS"; fi
+	if [ -n "$blas" ]; then printf -- '--blas\n%s\n' "$blas"; fi
+}
 
 # example-key  idris-make-target               idris-args-var  ref-module                      epochs
 AXIS_C_WORKLOADS=(
@@ -87,7 +96,7 @@ log_axis_c_pair() {
 		wall_ms=$( python3 -c "print(float('$ms') * $epochs)" )
 		python3 -m mltools.perf_log append-axis-row \
 			--axis C --runtime "$runtime" --label "$label" --section "$label" \
-			--wall-ms "$wall_ms" --iters "$epochs" --commit "$COMMIT"
+			--wall-ms "$wall_ms" --iters "$epochs" --commit "$COMMIT" $( blas_args "$runtime" )
 	done
 }
 
@@ -153,7 +162,7 @@ log_axis_d_pair() {
 		fi
 		python3 -m mltools.perf_log append-axis-row \
 			--axis D --runtime "$runtime" --label "$label" --section "$label" \
-			--wall-ms "$wall" --iters "$tok" --commit "$COMMIT"
+			--wall-ms "$wall" --iters "$tok" --commit "$COMMIT" $( blas_args "$runtime" )
 	done
 }
 

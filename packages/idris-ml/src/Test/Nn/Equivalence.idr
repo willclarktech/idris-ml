@@ -11,6 +11,7 @@ import Ml.Nn.Linear
 import Ml.Nn.Module
 import Ml.Nn.Seq
 import Ml.Optimizer
+import Ml.Rng
 import Ml.Tensor
 import Test.Harness
 
@@ -50,22 +51,24 @@ mse2d p t = ioRerun (\_ =>
 -- backward passes — matches a real training loop's per-batch inputs).
 -- Linear: consumes the net, threads it back beside the (banged) loss.
 stepSeq : Optimizer TestExecutor -> (1 _ : Seq 3 2 TestExecutor TestDType WithGrad) ->
-          L IO {use=1} (LPair (!* Double) (Seq 3 2 TestExecutor TestDType WithGrad))
+          L IO {use=1} (LPair (!* (Either ReplayError Double)) (Seq 3 2 TestExecutor TestDType WithGrad))
 stepSeq opt net = do
   x    <- liftIO1 (constG {dims=[2,3]} 1.0)
   tgt  <- liftIO1 (constG {dims=[2,2]} 0.5)
-  (MkBang out # net') <- forwardSeq {b=2} net x
+  (MkBang (Right out) # net') <- forwardSeq {b=2} net x
+    | (MkBang (Left err) # net') => pure1 (MkBang (Left err) # net')
   loss <- liftIO1 (mse2d out tgt)
   d    <- liftIO1 (trainStep opt loss)
-  pure1 (MkBang d # net')
+  pure1 (MkBang (Right d) # net')
 
 -- Thread the linear net through `n` steps, accumulating losses (reversed).
 loopSeq : Optimizer TestExecutor -> Nat -> List Double ->
           (1 _ : Seq 3 2 TestExecutor TestDType WithGrad) ->
-          L IO {use=1} (LPair (!* (List Double)) (Seq 3 2 TestExecutor TestDType WithGrad))
-loopSeq _   Z     acc net = pure1 (MkBang (reverse acc) # net)
+          L IO {use=1} (LPair (!* (Either ReplayError (List Double))) (Seq 3 2 TestExecutor TestDType WithGrad))
+loopSeq _   Z     acc net = pure1 (MkBang (Right (reverse acc)) # net)
 loopSeq opt (S k) acc net = do
-  (MkBang d # net') <- stepSeq opt net
+  (MkBang (Right d) # net') <- stepSeq opt net
+    | (MkBang (Left err) # net') => pure1 (MkBang (Left err) # net')
   loopSeq opt k (d :: acc) net'
 
 stepRef : Optimizer TestExecutor ->
@@ -97,10 +100,11 @@ trainsIdentically = do
               :: the (Linear 4 2 TestExecutor TestDType WithGrad) (MkLinear sw2 sb2)
               :: Nil )
   optS <- sgd {ex=TestExecutor} 0.05 defaultOpts
-  lossSeq <- Control.Linear.LIO.run (do
+  Right lossSeq <- Control.Linear.LIO.run (do
     (MkBang ls # net') <- loopSeq optS 8 [] net
     discardSeq net'
     pure ls)
+    | Left err => check ("trainsIdentically: forward failed: " ++ show err) False
   -- REFERENCE op chain, params "ref.*" (identical Const init)
   rw1 <- param {ex=TestExecutor} {dt=TestDType} {dims=[4, 3]} "ref.w1" (Const 0.1)
   rb1 <- param {ex=TestExecutor} {dt=TestDType} {dims=[4]}    "ref.b1" (Const 0.0)

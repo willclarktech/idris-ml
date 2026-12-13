@@ -10,6 +10,9 @@
 module Ml.DType.Test
 
 import Ml.DType.Core
+
+%default total
+
 -- Note: `LTE` is re-exported by DType.Core via `import public Data.Nat`,
 -- so users of UpcastableTo don't need to import Data.Nat separately.
 
@@ -42,7 +45,7 @@ bf16Rank = precisionRank {t = BF16}
 
 -- 3. UpcastableTo: derived upcasts auto-resolve.
 --    Float / BFloat pairs resolve via the LosslessTo → UpcastableTo
---    bridge (F1 of #410); integer within-family pairs resolve via
+--    bridge (type-safe mixed precision, step F1); integer within-family pairs resolve via
 --    the per-family ladders in DType.Core. Cross-family lossless
 --    edges (BF16→F32, I32→F64, Bool→F32) also auto-resolve via
 --    LosslessTo.

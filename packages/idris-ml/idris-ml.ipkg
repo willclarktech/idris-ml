@@ -1,4 +1,5 @@
 package idris-ml
+version = 0.2.0
 
 sourcedir = "src"
 
@@ -6,6 +7,7 @@ depends = contrib
         , elab-util
         , idris-random
         , linear
+        , parser-json
 
 modules = Ml.Compat.Random
         , Ml.Array

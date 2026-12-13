@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Verifies that F1 (#412) `LosslessTo` REFUSES to resolve when an
+# Verifies that the int-overflow lossless-cast gate holds: `LosslessTo` REFUSES to resolve when an
 # integer source's range overflows the target float's exact-integer
 # range. Inverts the idris2 exit code (success = compile failed) and
 # asserts the error mentions the impossible LTE proof.

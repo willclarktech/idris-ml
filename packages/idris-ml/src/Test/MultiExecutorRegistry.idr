@@ -13,9 +13,9 @@
 ||| `param_register_return` symbol — link-aliased to the *primary*
 ||| backend — so it landed in tape's registry instead of torch's.
 |||
-||| Requires the multi-backend build (tape + torch + mlx all linked):
+||| Requires a build that links tape and torch:
 |||
-|||     make BACKEND=torch,tape,mlx test-multi
+|||     make test-unit-multi-backend-linux     # BACKEND=tape,torch
 |||
 ||| The deltas (not absolute counts) are asserted so the test is
 ||| robust to params other suites register earlier in the run.

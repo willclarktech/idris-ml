@@ -8,6 +8,8 @@ import Ml.Executor.Core
 import Ml.Hardware
 import Ml.Preset
 
+%default total
+
 ----------------------------------------------------------------------
 -- Per-symbol bindings to the torch backend's suffixed C exports
 ----------------------------------------------------------------------

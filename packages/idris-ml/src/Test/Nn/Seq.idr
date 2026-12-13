@@ -7,6 +7,7 @@ import Data.Vect
 import Ml.Executor
 import Ml.Nn.Module
 import Ml.Nn.Seq
+import Ml.Rng
 import Ml.Tensor
 import Test.Harness
 
@@ -24,7 +25,7 @@ Params Id where
   discard MkId  = pure ()
 
 Module Id where
-  forward MkId x = pure1 (MkBang x # MkId)
+  forward MkId x = pure1 (MkBang (Right x) # MkId)
 
 -- Concrete-typed identity value — mirrors a real layer smart constructor
 -- (`linear : ... -> IO (Linear i o ex dt)`) whose concrete return type pins
@@ -42,10 +43,11 @@ seqForwards : IO Bool
 seqForwards = do
   t <- tensor {ex=TestExecutor} {dt=TestDType} {dims=[2, 3]} (Const 4.0)
   let net = the (Seq 3 3 TestExecutor TestDType NoGrad) (idLayer :: idLayer :: Nil)
-  out <- Control.Linear.LIO.run (do
+  Right out <- Control.Linear.LIO.run (do
            (MkBang o # m') <- forwardSeq {b=2} net t
            discard m'
            pure o)
+    | Left err => check ("seqForwards: forward failed: " ++ show err) False
   check ("forwardSeq threads through a 2-layer chain (got " ++ show (read6 out) ++ ")")
         (read6 out == [4.0, 4.0, 4.0, 4.0, 4.0, 4.0])
 
@@ -54,10 +56,11 @@ seqViaChainOp : IO Bool
 seqViaChainOp = do
   t <- tensor {ex=TestExecutor} {dt=TestDType} {dims=[2, 3]} (Const 4.0)
   let net = the (Seq 3 3 TestExecutor TestDType NoGrad) (idLayer ~~> idLayer ~~> Nil)
-  out <- Control.Linear.LIO.run (do
+  Right out <- Control.Linear.LIO.run (do
            (MkBang o # m') <- forwardSeq {b=2} net t
            discard m'
            pure o)
+    | Left err => check ("seqViaChainOp: forward failed: " ++ show err) False
   check "(~~>) builds the same chain as (::)"
         (read6 out == [4.0, 4.0, 4.0, 4.0, 4.0, 4.0])
 

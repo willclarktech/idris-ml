@@ -34,7 +34,7 @@ extern "C" void backend_profile_reset(void) {
 	prof_tape_appends_mlx = 0;
 }
 
-/* TODO #393 op-submission counter stubs — diagnostic surface
+/* Op-submission counter stubs — diagnostic surface
  * implemented on torch (counts at::Tensor wraps in from_tensor); mlx
  * already batches via lazy mx::array graphs (the analog metric is
  * prof_tape_appends_mlx above), so this counter always reads 0 and

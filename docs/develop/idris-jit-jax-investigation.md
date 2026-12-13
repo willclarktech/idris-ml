@@ -46,7 +46,7 @@ build tree confirms the same — no cp0-*, no `optimize-procedure`, no
 
 ```
 (parameterize ([optimize-level 3] [compile-file-message #f])
-  (compile-program "/Users/.../build/.../<example>.ss"))
+  (compile-program "build/.../<example>.ss"))
 ```
 
 **Chez `optimize-level 3` is already the maximum.** Per the Chez Scheme
@@ -133,7 +133,7 @@ record packing, `Vect` shape arithmetic, GC pressure.
      XLA delivers — trace a multi-op function once, replay as a fused
      kernel — is exactly what `mx::compile()` does on Apple Silicon. The
      `mx::compile()` integration is already a tracked follow-up (see
-     `project_mlx_gpu_environment.md` and the mlx-survey doc). Adding
+     the mlx-survey doc). Adding
      XLA-via-PJRT to do the same job costs an estimated 3-8 KLOC C/C++ +
      1.5 KLOC Idris (per the `UserExecutorCore` 22-method surface + 10
      sister interfaces, with rename-header machinery auto-handled) — a
@@ -171,7 +171,7 @@ memory overhead and improve execution performance."* First call compiles +
 caches; subsequent calls replay. This is the same value proposition as
 `jax.jit`, with two advantages over an XLA integration: (a) no new
 backend — it's an extension to the existing mlx backend; (b) handles
-varying shapes with a single compiled function (sglang issue #19146
+varying shapes with a single compiled function ([sgl-project/sglang#19146](https://github.com/sgl-project/sglang/issues/19146)
 contrasts this favourably with CUDA graphs).
 
 **Probe 4 — Hardware coverage delta.** Torch covers CPU + CUDA + ROCm +
@@ -200,7 +200,7 @@ boxes. No TPU. Until that changes, "unique JAX-only hardware" is empty.
 
 | Question | Verdict | Next step |
 |---|---|---|
-| Idris-2 JIT lever? | **No** — Chez has no JIT, idris-2 already uses optimize-level 3 + native AOT | Defer to sibling row "Idris-side per-op overhead — partial" (TODO.md) |
+| Idris-2 JIT lever? | **No** — Chez has no JIT, idris-2 already uses optimize-level 3 + native AOT | Defer to sibling row "Idris-side per-op overhead — partial" |
 | Add JAX/XLA backend? | **No** — the right framing is "PJRT/StableHLO client", and `mx::compile()` already targets the same compile-the-whole-step win | Pursue `mx::compile()` integration (already tracked in mlx project memory) |
 
 Neither outcome is a surprise relative to the spike's draft conclusions;

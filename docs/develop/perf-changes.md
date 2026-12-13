@@ -63,7 +63,7 @@ starts having teeth without any further code change.
 **Change**: one-line edit in `scripts/check-perf-regression.py` —
 the final `return 0` becomes `return 1 if counts["FAIL"] > 0 else 0`.
 Docstring updated. No escape-hatch env var (no users → no
-backwards-compat ceremony, per `feedback_no_backcompat`).
+backwards-compat ceremony).
 
 **Impact**: no measurement change. Verified via the synthetic fixture
 used at gate-landing time: `test_op +10% → OK`, `test_warn +20% →
@@ -72,8 +72,8 @@ WARN`, `test_fail +50% → FAIL`. Pre-fix `test_fail` exit was 0
 test-integration-lint-perf-regression` against today's
 `perf-log.jsonl` exits 0 (all cells INSUFFICIENT-HISTORY).
 
-**Outcome**: landed. Closes the "Promote perf-regression CI gate
-from advisory to hard-fail" row in TODO.md.
+**Outcome**: landed. Closes the open "Promote perf-regression CI gate
+from advisory to hard-fail" item.
 
 ----
 
@@ -146,7 +146,7 @@ top section + `perf-log.jsonl`):
   where the fused SDPA + attention kernels kick in.
 - **mlx-cpu vs mlx-gpu** are 15–300× slower than PyTorch at this
   scale. Kernel-launch wall on Metal dominates these sub-millisecond
-  examples (see `project_mlx_gpu_environment.md` + the MLX-fusion
+  examples (see the MLX-fusion
   epic). mlx wins only at much larger model + batch sizes
   (HfLlama-1B / BitNet-2B inference).
 - **RL examples are higher-ratio across the board** — DQN /
@@ -381,7 +381,7 @@ Q/KV" entry for the long-form. Per-backend perf numbers on
 torch-mps + mlx-gpu pending a fresh dev-shell run.
 
 
-### 2026-06-03 — 2D embedding wrap on all 3 backends (#399 / #4 Fusion 3) — ca6f9ab
+### 2026-06-03 — 2D embedding wrap on all 3 backends (fused-op epic, Fusion 3) — ca6f9ab
 
 **Plan**: Fusion 3 of the fused-op catalogue plan — drop the
 unnecessary flatten + `primReshape2d` pair at every transformer
@@ -421,7 +421,7 @@ VM noise floor in both directions across SwiGLU/embedding-2d
 adjacent trials, so they aren't reliable single-trial evidence
 either way.
 
-**Outcome**: landed (ca6f9ab). Closes the explicitly-planned #4
+**Outcome**: landed (ca6f9ab). Closes the explicitly-planned
 Fusion 3. Backward path is shape-agnostic on tape (walks indices,
 writes to weight's grad buffer) and inherited by libtorch/mlx
 autograd over `embedding` / `take` respectively.
@@ -431,7 +431,7 @@ hf-llama mlx-gpu + torch-mps at commit `bd2787e+dirty`.
 
 ----
 
-### 2026-06-03 — Fused SwiGLU on all 3 backends (#399 / #4 Fusion 2)
+### 2026-06-03 — Fused SwiGLU on all 3 backends (fused-op epic, Fusion 2)
 
 **Plan**: Fusion 2 of the fused-op catalogue plan — collapse HfLlama.applyMlp's `tsilu g; tmul sg u` pair into a single `primSwiGlu2d` typeclass method on `UserDeviceTraining`. Same shape as Fusion 1 (RMSNorm): one fused C primitive per backend, no architectural change to autograd or Tensor. SwiGLU is HfLlama-specific — BitNet's MLP uses relu² + ffn_sub_norm instead of silu, so the fusion intentionally doesn't land there.
 
@@ -455,23 +455,23 @@ Idris-side: `primSwiGlu2d : AnyPtr -> AnyPtr -> AnyPtr` on `UserDeviceTraining`;
 
 - **Numerical clean**: cross-language max-abs-diff vs HF Python oracle is bit-identical to the pre-fusion baseline on both backends (mlx-gpu 1.20e-04; torch-mps 4.96e-05). The fusion adds no measurable floating-point drift.
 - **Op-count drop**: -16/step on torch-mps as predicted (the silu + mul pair × 16 layers fused to 1). 918 → 902 is a small relative delta (-1.7%) because SwiGLU was only 2 chained ops to begin with, while RMSNorm was 7.
-- **mlx-gpu wall win is real**: 49.2 s end-to-end vs the 63 s RMSNorm-baseline reference (-22%) on a single-trial measurement — well outside the `feedback_vm_perf_noise` ±15–20% noise floor.
+- **mlx-gpu wall win is real**: 49.2 s end-to-end vs the 63 s RMSNorm-baseline reference (-22%) on a single-trial measurement — well outside the ±15–20% VM noise floor.
 - **torch-mps wall is noisy on this commit**: 357 s (roundtrip-gate run) and 455 s (paired perf-run) for `runGenerate`, vs the RMSNorm-baseline reference 296 s. The two SwiGLU-commit trials disagree by +28%, so the underlying signal is dominated by VM noise rather than the small op-count delta. Op-count drop is deterministic; wall is not.
 
 C-level: criterion suite 217/217 tape, 207/207 torch, 209/209 mlx (after adding 4 new `test_swiglu.c` cases: zero-gate, unit-up, per-row independence, decomposed-chain agreement vs host-side oracle).
 
 **Outcome**: landed. Sibling-fusion plumbing reuses the RMSNorm path almost verbatim — same Idris typeclass shape, same per-backend C file layout, same Scheme wrap regeneration via `scripts/lifecycle/ffi-convert-to-scheme.py`.
 
-**TDD discipline** (per `feedback_tdd_default`): test file authored first; RED observed at link time (`call to undeclared function 'tensor_swiglu_2d'`); then backend impl + Idris wiring turned it GREEN. RED-before-commit recorded in commit body.
+**TDD discipline**: test file authored first; RED observed at link time (`call to undeclared function 'tensor_swiglu_2d'`); then backend impl + Idris wiring turned it GREEN. RED-before-commit recorded in commit body.
 
 **Out of scope** (follow-up):
 - Backward gradcheck test for the tape SwiGLU closure (forward correctness checked vs decomposed chain; backward derivation analytical). Pair an F32 oracle test in the tape T29 block to lock the F32 backward.
 - Gate/up projection fusion (3 matmuls share x as input). Would need an mlx fast::linear-style primitive + libtorch composition. Filed but deferred — smaller payoff than the silu*mul pair just landed.
 
-**Cross-references**: commit `24517c8` (this fusion); commit `416c011` (RMSNorm, Fusion 1); commits `6850366` (SDPA) and `c09d374` (all-heads RoPE) for the prior fusions in the same #399 catalogue; `feedback_pytorch_precedent_test.md` (PyTorch ships `nn.functional.silu` + elementwise mul; precedent test passes).
+**Cross-references**: commit `24517c8` (this fusion); commit `416c011` (RMSNorm, Fusion 1); commits `6850366` (SDPA) and `c09d374` (all-heads RoPE) for the prior fusions in the same fused-op catalogue; PyTorch precedent (PyTorch ships `nn.functional.silu` + elementwise mul; precedent test passes).
 
 
-### 2026-06-03 — Fused RMSNorm on all 3 backends (#399 / #4 Fusion 1)
+### 2026-06-03 — Fused RMSNorm on all 3 backends (fused-op epic, Fusion 1)
 
 **Plan**: Fusion 1 of the fused-op catalogue plan — replace HfCommon.applyRmsNorm2dRaw's per-row 8-primitive chain (narrow / mul / sum / mul_scalar / add_scalar / sqrt / div / mul + cat) with a single `primRmsNorm2d` typeclass method on `UserDeviceTraining`. Same shape as the prior SDPA + all-heads RoPE fusions: one fused C primitive per backend, no architectural change to autograd or Tensor.
 
@@ -493,7 +493,7 @@ Idris-side: `primRmsNorm2d : AnyPtr -> AnyPtr -> Double -> AnyPtr` on `UserDevic
 | **torch-mps** F32 (post all-heads RoPE baseline, commit `c39371f+dirty` 2026-05-31) | n/a | n/a | **2,634** | 4 m 56 s |
 | **torch-mps** F32 (this commit) | PASS | **4.96e-05** | **918 (-65%)** | 4 m 56 s |
 
-- mlx-gpu's `tensor_perf_op_count` is a stub (only torch tracks per-op submission since #393).
+- mlx-gpu's `tensor_perf_op_count` is a stub (only torch tracks per-op submission since the op-submission diagnostic).
 - **Op-count drop**: deterministic — 2,634 → 918 across all decode steps 6-13 in the torch-mps log.
 - **Wall on torch-mps is flat** — `runGenerate` is 296 s on both the pre- and post-RMSNorm commits. Same finding as the prior all-heads RoPE entry: the per-op cost on torch-mps rises in inverse proportion to the op count when we collapse decomposed chains into single primitives, because the bigger remaining ops use MPS paths with higher launch latency. Op-count × per-op-cost ≈ wall. On a rank-2 fused op (which RMSNorm is) the asymmetry is smaller than the rank-3 case (where the cost rose 3-5×), but it's still enough to neutralise the wall on this workload.
 - **Wall on mlx-gpu**: total 1 m 3 s end-to-end on the current commit. Direct comparison to a same-dtype mlx-gpu F32 baseline isn't on file — the recent mlx-gpu HfLlama entries were BF16-mode (which is ~62% slower than F32 on mlx per the 2026-05-31 BF16 measurement). The 1 m 3 s figure is the new mlx-gpu F32 baseline post-RMSNorm.
@@ -502,18 +502,18 @@ C-level: criterion suite 213/213 tape, 203/203 torch, 205/205 mlx (after adding 
 
 **Outcome**: landed. HfCommon's role narrows from "structural wrapper around a chain" to "thin wrapper around a single FFI call" — the chain it used to contain is preserved as `primRmsNorm2d`'s no-op fallback ON EACH backend (each backend implements the math; there's no Idris-side chain fallback). Cross-backend op count drops as expected on torch-mps; mlx-gpu's lazy graph rewards the fewer-ops shape directly.
 
-**TDD discipline** (per `feedback_tdd_default`): test file authored first, RED observed at link time (`call to undeclared function 'tensor_rms_norm_2d'`), then backend impl + Idris wiring turned it GREEN. RED-before-commit recorded in commit body.
+**TDD discipline**: test file authored first, RED observed at link time (`call to undeclared function 'tensor_rms_norm_2d'`), then backend impl + Idris wiring turned it GREEN. RED-before-commit recorded in commit body.
 
 **Out of scope** (follow-up):
 - Backward gradcheck test for the tape RMSNorm closure (forward correctness only this commit; backward derivation cross-checked analytically vs the decomposed chain). File a paired-oracle test in the tape T29 block to lock the F32 backward.
 - Multi-backend per-op cost asymmetry: the prior 2026-05-30 all-heads RoPE entry documented that torch-mps's rank-3 broadcast costs ~10 ms/op vs ~2 ms/op rank-2. RMSNorm fusion stays rank-2, so doesn't trigger that path; the asymmetry row is unchanged.
 
-**Cross-references**: commit `416c011` (this fusion); commits `6850366` (SDPA) and `c09d374` (all-heads RoPE) for the prior fusions in the same #399 catalogue; `scripts/lifecycle/ffi_manifest.py` (manifest entry); `feedback_pytorch_precedent_test.md` (PyTorch ships `nn.RMSNorm` — precedent test passes); `packages/idris-transformers/src/HfCommon.idr` (the call-site collapse).
+**Cross-references**: commit `416c011` (this fusion); commits `6850366` (SDPA) and `c09d374` (all-heads RoPE) for the prior fusions in the same fused-op catalogue; `scripts/lifecycle/ffi_manifest.py` (manifest entry); PyTorch precedent (PyTorch ships `nn.RMSNorm` — precedent test passes); `packages/idris-transformers/src/HfCommon.idr` (the call-site collapse).
 
 
 ### 2026-06-03 — Retroactive entry: Chez FFI symbol cache shipped 2026-05-27 (TODO row closes)
 
-**Status**: retroactive paper-trail for commit `2385e3f` (2026-05-27 19:22:40 BST). The fix landed but its narrative entry never made it into perf-changes.md, so the corresponding TODO row stayed open — re-verified during the #1 follow-up sweep and closed via this entry.
+**Status**: retroactive paper-trail for commit `2385e3f` (2026-05-27 19:22:40 BST). The fix landed but its narrative entry never made it into perf-changes.md, so the corresponding TODO row stayed open — re-verified during the follow-up sweep and closed via this entry.
 
 **Symptom (pre-fix)**: sample profile of HfLlamaInference at ~44 min into a torch-mps F32 decode (`/tmp/scheme_2026-05-27_180602_BTJW.sample.txt`, 18:06:02 BST) showed 100% of CPU time in `S_foreign_entry → lookup → dyld4::Loader::hasExportedSymbol`, recursively walking every loaded library for each tensor-touching FFI call. With libtorch contributing thousands of symbols on top of libidrisml, each `%foreign "scheme:..."` call was effectively paying a full dyld symbol-table walk.
 
@@ -532,16 +532,16 @@ C-level: criterion suite 213/213 tape, 203/203 torch, 205/205 mlx (after adding 
 
 The wall improvement is the combined effect of (a) this FFI cache landing, (b) the all-heads RoPE + SDPA fusions (`c09d374` + `6850366`), and (c) BF16 routing experiments. The FFI cache contribution alone isn't isolated by a controlled pre/post measurement on a single workload — but the sample-profile shape change (`S_foreign_entry/lookup/dlsym` → `S_do_gc/sweep_generation`) confirms the specific bottleneck the TODO row described is gone.
 
-**TODO row closes** (was "Cache Chez FFI symbol lookups across calls", High priority). Closure entry moved to `CHANGELOG.md`. The follow-on Phase 2 (pre-bind at module-load rather than first-call lazy-init) was preserved as a TODO sub-row but is unblocked from the headline #1 work — it's now an unprioritised optimisation, not a fix-the-bottleneck row.
+**TODO row closes** (was "Cache Chez FFI symbol lookups across calls", High priority). Closure entry moved to `CHANGELOG.md`. The follow-on Phase 2 (pre-bind at module-load rather than first-call lazy-init) was preserved as a TODO sub-row but is unblocked from the headline fix — it's now an unprioritised optimisation, not a fix-the-bottleneck row.
 
-**Cross-references**: commit `2385e3f`; `scripts/lifecycle/ffi_manifest.py` (the `cache_var(c_symbol)` helper); `scripts/lifecycle/ffi-convert-to-scheme.py` (the regenerator that rewrites existing `scheme:` declarations on template change); `feedback_typeclass_zero_arg_method_eval.md` (the related "%foreign body re-evaluated per call" gotcha that motivated lifting the cache outside the lambda); the Medium-priority "Idris-side per-op overhead" row (now the dominant bottleneck, since FFI dispatch isn't).
+**Cross-references**: commit `2385e3f`; `scripts/lifecycle/ffi_manifest.py` (the `cache_var(c_symbol)` helper); `scripts/lifecycle/ffi-convert-to-scheme.py` (the regenerator that rewrites existing `scheme:` declarations on template change); the related "%foreign body re-evaluated per call" gotcha motivated lifting the cache outside the lambda); the Medium-priority "Idris-side per-op overhead" row (now the dominant bottleneck, since FFI dispatch isn't).
 
 
-### 2026-06-01 — Supervised mixed-precision parity, structural proof on tape (#410 F4)
+### 2026-06-01 — Supervised mixed-precision parity, structural proof on tape (type-safe mixed precision, step F4)
 
-**Plan**: verify the F1–F3 mixed-precision pipeline (LayerLikeMixed → LinearMixed with autograd-aware tcast → `applyScale` → `trainStepScaled` → GradScaler growth/backoff) produces numerically correct training across multiple seeds. The original #410 goal was "BF16 training converges as well as F32 — 5/5 vs the current 3/5 baseline" on torch-mps; F4 ships the **sweep infrastructure** + the **structural-correctness proof** on tape (where `paramDt = computeDt = F64` makes the lossy cast a structural no-op, so any numerical divergence would be a pipeline bug, not a precision-loss artefact).
+**Plan**: verify the F1–F3 mixed-precision pipeline (LayerLikeMixed → LinearMixed with autograd-aware tcast → `applyScale` → `trainStepScaled` → GradScaler growth/backoff) produces numerically correct training across multiple seeds. The original mixed-precision goal was "BF16 training converges as well as F32 — 5/5 vs the current 3/5 baseline" on torch-mps; F4 ships the **sweep infrastructure** + the **structural-correctness proof** on tape (where `paramDt = computeDt = F64` makes the lossy cast a structural no-op, so any numerical divergence would be a pipeline bug, not a precision-loss artefact).
 
-**Motivation**: the 2026-05-31 baseline measured `torch-mps BF16 Supervised converges 3/5 vs 5/5 for F32`. The plan's prediction is that an F32 master + BF16 compute path (the autocast equivalent that #410 shipped) raises BF16 to ≥4/5 by avoiding underflow / precision-floor failure modes that pure-BF16 hits.
+**Motivation**: the 2026-05-31 baseline measured `torch-mps BF16 Supervised converges 3/5 vs 5/5 for F32`. The plan's prediction is that an F32 master + BF16 compute path (the autocast equivalent that the mixed-precision work shipped) raises BF16 to ≥4/5 by avoiding underflow / precision-floor failure modes that pure-BF16 hits.
 
 **Change**:
 - `scripts/sweeps/supervised-mixed.json` (new) — sweep spec: grid over `--seed ∈ {42, 43, 44, 45, 46}` × `--mixed-precision ∈ {false, true}`, `--epochs 1000` `--lr 0.03` fixed. 10 configs total.
@@ -564,7 +564,7 @@ The wall improvement is the combined effect of (a) this FFI cache landing, (b) t
 
 **Commit**: F4 (`aaa8322`).
 
-### 2026-06-01 — F6: BF16-vs-F32 convergence sweep on torch-mps — **STRETCH ACCEPTANCE HIT** (#410 F6)
+### 2026-06-01 — F6: BF16-vs-F32 convergence sweep on torch-mps — **STRETCH ACCEPTANCE HIT** (type-safe mixed precision, step F6)
 
 **Plan**: with F5 (`21dd1a3`) shipping the `--param-dtype f32` flag that pins paramDt = F32 while leaving computeDt = ExampleDType, run the F4 sweep on a real `BACKEND=torch TORCH_DEVICE=mps TORCH_DTYPE=BF16` build to prove the F32-master / BF16-compute decoupling improves convergence vs the 2026-05-31 plain-BF16 3/5 baseline. Acceptance threshold: mixed-f32 mode ≥ 4/5 seeds reach 5/5 eval. Stretch: 5/5 seeds reach 5/5 eval.
 
@@ -598,13 +598,13 @@ Every single seed in mixed-f32 mode reaches the F64-equivalent convergence (5/5 
 
 **Acceptance**: STRETCH HIT (5/5 vs target ≥4/5). The original plan's BF16-vs-F32 convergence-parity claim is now backed by data.
 
-**Outcome**: closes the F-block. The full A0–A4 + F0–F6 pipeline delivers PyTorch-autocast-equivalent mixed-precision training with a stronger type-safety story (the lossy edges are visible in `LinearMixed`'s forward, the lossless edges flow implicitly via `LosslessTo → UpcastableTo`, the GradScaler state machine is IORef-based and inspectable, no thread-local autocast magic). #411 BitNet is now structurally unblocked and starts next.
+**Outcome**: closes the F-block. The full A0–A4 + F0–F6 pipeline delivers PyTorch-autocast-equivalent mixed-precision training with a stronger type-safety story (the lossy edges are visible in `LinearMixed`'s forward, the lossless edges flow implicitly via `LosslessTo → UpcastableTo`, the GradScaler state machine is IORef-based and inspectable, no thread-local autocast magic). BitNet b1.58 is now structurally unblocked and starts next.
 
 **Commit**: F6 (this commit). Follow-up: investigate the `mixed-native` 3/5 → 4/5 nudge (low priority).
 
-### 2026-05-31 — Rank-3 broadcast microbench localises the gap to OUR wrapper (#402 Commit 1)
+### 2026-05-31 — Rank-3 broadcast microbench localises the gap to OUR wrapper (rank-3 broadcast investigation, commit 1)
 
-### 2026-05-31 — Rank-3 broadcast microbench localises the gap to OUR wrapper (#402 Commit 1)
+### 2026-05-31 — Rank-3 broadcast microbench localises the gap to OUR wrapper (rank-3 broadcast investigation, commit 1)
 
 **Plan**: before committing to any specific wrapper-side fix for the 400-2000× rank-3 broadcast gap, measure raw libtorch vs PyTorch Python on the same shape, same device. Decide direction from the data, per the plan's decision tree.
 
@@ -618,7 +618,7 @@ Every single seed in mixed-f32 mode reaches the F64-equivalent convergence (5/5 
 |---|---:|---:|---:|---:|
 | libtorch C++ direct | **25.36** | 25.07 | 1.01× | ~400–1000× |
 | PyTorch Python | **12.54** | 12.14 | 1.03× | ~800–2000× |
-| our wrapper (from #399 measurements) | ~10,000–26,000 | n/a | n/a | baseline |
+| our wrapper (from the Llama fused-op measurements) | ~10,000–26,000 | n/a | n/a | baseline |
 
 **Hypothesis verdict**:
 - H1 (FFI marshalling / wrapper) — **confirmed**: raw libtorch C++ matches PyTorch Python (~25 vs ~12 µs); both are 400-2000× faster than our wrapper for the same op. The bottleneck is between our `tensor_mul_torch` entry point and libtorch's `torch::mul`.
@@ -644,7 +644,7 @@ Each individually should be ~µs at most. Together they shouldn't reach 10 ms. S
 **Cross-references**: `docs/develop/perf-log-ref.jsonl` 2026-05-31 entries (3 measurements); `bench_rank3_broadcast.cpp`; `time_rank3_broadcast.py`; commit (this commit's hash) + the follow-up.
 
 
-### 2026-05-31 — Wrapper-direct microbench rules out the C boundary (#402 Commit 1b)
+### 2026-05-31 — Wrapper-direct microbench rules out the C boundary (rank-3 broadcast investigation, commit 1b)
 
 **Plan**: Commit 1's libtorch-direct vs PyTorch-Python measurement confirmed H1 (the gap is in our wrapper) but didn't say *where* in the wrapper. Three layers between Idris and libtorch: (a) C wrapper (`tensor_mul_torch` → `to_tensor` + `torch::mul` + `from_tensor` + intermediates push + counter), (b) generated Scheme wrap (`prim__mulTorch`), (c) Idris autograd / smart-constructor / typeclass dispatch in `Tensor.idr`. Each layer needs measuring before picking the fix.
 
@@ -674,7 +674,7 @@ Each individually should be ~µs at most. Together they shouldn't reach 10 ms. S
 **Cross-references**: `bench_rank3_broadcast_wrapped.cpp`; the Commit 1 entry above for the libtorch-direct baseline numbers.
 
 
-### 2026-05-31 — Idris-level microbench refutes the "10 ms/op rank-3 broadcast" premise (#402 Commit 1c)
+### 2026-05-31 — Idris-level microbench refutes the "10 ms/op rank-3 broadcast" premise (rank-3 broadcast investigation, commit 1c)
 
 **Plan**: complete the layer-by-layer ladder by measuring the same `mul([6, 32, 32], [6, 1, 32])` shape from the highest level — through `primMul` on the typeclass-dispatched device instance. Layer (a) C wrapper measured ~26 µs/op; (b) Scheme wrap + (c) Idris autograd are everything above. Bench is `packages/idris-ml-examples/src/Example/RankBroadcastBench.idr`, called via `make example-rank-broadcast-bench`. Same iteration counts (warmup=10, measure=100), same shape, same chained-mul pattern (tail-recursive to keep the result alive against DCE).
 
@@ -688,34 +688,34 @@ Each individually should be ~µs at most. Together they shouldn't reach 10 ms. S
 | C wrapper (`tensor_mul_torch`) | n/a | 25.90 | n/a | n/a |
 | **Idris `primMul` (this bench)** | **15.81** | **23.91** | **26.29** | **74.95** |
 
-mlx-gpu's per-op floor is higher because GPU kernel-launch dominates at this small shape (matches `project_mlx_gpu_environment.md` — sub-1024 dim ops are CPU-faster on mlx). The other three backends all sit in the 16–26 µs/op band.
+mlx-gpu's per-op floor is higher because GPU kernel-launch dominates at this small shape (sub-1024 dim ops are CPU-faster on mlx). The other three backends all sit in the 16–26 µs/op band.
 
-**The original #402 premise is refuted.** The "10–26 ms/op rank-3 broadcast" figure from the c09d374 perf-changes entry was **arithmetic**, not measured: it was computed as `runGenerate wall (~317 s) / total ops (~21K)` ≈ 15 ms/op. That ratio collapses to "per-op cost" *only if* every op is the same. After the all-heads RoPE landing in `c09d374`, the op mix shifted dramatically — most remaining ops are LARGER per call (32× more head data in each broadcast mul) so total compute is constant, total wall is constant, op count drops 7×, and `wall/op_count` *appears* to rise. That's the 10–26 ms/op number.
+**The original rank-3 broadcast premise is refuted.** The "10–26 ms/op rank-3 broadcast" figure from the c09d374 perf-changes entry was **arithmetic**, not measured: it was computed as `runGenerate wall (~317 s) / total ops (~21K)` ≈ 15 ms/op. That ratio collapses to "per-op cost" *only if* every op is the same. After the all-heads RoPE landing in `c09d374`, the op mix shifted dramatically — most remaining ops are LARGER per call (32× more head data in each broadcast mul) so total compute is constant, total wall is constant, op count drops 7×, and `wall/op_count` *appears* to rise. That's the 10–26 ms/op number.
 
 This means **all three originally-planned commits 2A/2B/2C are out of scope**:
 - 2A (slim `from_tensor` / intermediates) — was already ruled out at the C boundary (Commit 1b).
 - 2B (MPS optimization flags) — the per-op µs/op numbers above show our libtorch use is already at libtorch's own floor.
 - 2C (pre-materialize cos/sin contiguous) — strided/contig ratio is 0.97× in our wrapper, 1.01× in direct libtorch (Commit 1). Materialization is already free.
 
-**Cross-backend lesson** (user-flagged early in the session): the C wrapper and Scheme-wrap layers are NOT a bottleneck on any of the three backends I could measure here. The wrapper is efficient at ~16–26 µs/op across tape, torch-mps, and mlx-cpu. mlx-gpu's 75 µs is GPU-launch-bound — a different problem (project-memo'd in `project_mlx_gpu_environment.md`).
+**Cross-backend lesson** (user-flagged early in the session): the C wrapper and Scheme-wrap layers are NOT a bottleneck on any of the three backends I could measure here. The wrapper is efficient at ~16–26 µs/op across tape, torch-mps, and mlx-cpu. mlx-gpu's 75 µs is GPU-launch-bound — a different problem.
 
-**Re-framing #402**: the row is closing as "investigated and refuted". The actual gap between idris-ml HfLlama and PyTorch HfLlama on torch-mps lives elsewhere. Candidates (now untested):
-1. **Op count, not op cost** — we still issue ~2,634 ops per forward where PyTorch Python issues ~few hundred. The "Match PyTorch's catalogue of fused ops" row (TODO Medium #42) is the standing direction for this.
+**Re-framing the rank-3 broadcast row**: the row is closing as "investigated and refuted". The actual gap between idris-ml HfLlama and PyTorch HfLlama on torch-mps lives elsewhere. Candidates (now untested):
+1. **Op count, not op cost** — we still issue ~2,634 ops per forward where PyTorch Python issues ~few hundred. The "Match PyTorch's catalogue of fused ops" row (TODO Medium) is the standing direction for this.
 2. **Single-op time on LARGER shapes** — `[6, 32, 32]` is small. Llama-3.2-1B's attention matmul is `[seq, numHeads, headDim] @ [seq, headDim, numHeads]` for `numHeads=32, headDim=64, seq=N`. A matmul-shaped microbench would catch any per-op asymmetry that doesn't show up on small elementwise ops.
 3. **Implicit syncs in our compositional layer** — `applyRopeAllHeads` returns from `ioRerun (\_ => let ...)` and then sequences via `>>=`. If there's a per-`ioRerun` cost (closure allocation, IO state restoration) and HfLlama has ~5K-10K layer-level steps, that's per-call overhead × calls.
 
 The clean follow-up is to file a new row "torch-mps HfLlama wall gap" with these three sub-hypotheses listed, run a per-op-class microbench (matmul, RMSNorm reductions, embedding lookup) one at a time, and let the data narrow.
 
-**Outcome**: #402 closes. The rank-3 broadcast at every layer of the stack is fast. Microbenches stay as permanent regression gates for the layers they exercise. Direction moves to op-count reduction (more fusion) and to per-op-class microbenchmarks for the other ops in Llama's forward.
+**Outcome**: the rank-3 broadcast row closes. The rank-3 broadcast at every layer of the stack is fast. Microbenches stay as permanent regression gates for the layers they exercise. Direction moves to op-count reduction (more fusion) and to per-op-class microbenchmarks for the other ops in Llama's forward.
 
 **Cross-references**: `packages/idris-ml-examples/src/Example/RankBroadcastBench.idr`; commit (this commit's hash); related closing commits for the TODO row update.
 
 
-### 2026-05-31 — Tape F32 HfLlama mid-decode crash fixed by `PrimIO Int` (#401)
+### 2026-05-31 — Tape F32 HfLlama mid-decode crash fixed by `PrimIO Int`
 
-**Plan**: unblock tape F32 HfLlama inference, which has crashed mid-decode (~step 8) since commit `e9763d0` introduced the `primPerfOpCount : PrimIO Bits64` FFI for the #393 op-submission counter. Three hypotheses on file (TODO #401): (1) `PrimIO Bits64` shape, (2) typeclass dispatch, (3) Chez `unsigned-64` marshalling. Test cheapest first.
+**Plan**: unblock tape F32 HfLlama inference, which has crashed mid-decode (~step 8) since commit `e9763d0` introduced the `primPerfOpCount : PrimIO Bits64` FFI for the op-submission counter. Three hypotheses on file: (1) `PrimIO Bits64` shape, (2) typeclass dispatch, (3) Chez `unsigned-64` marshalling. Test cheapest first.
 
-**Motivation**: with the perf-op-count diagnostic disabled on tape (the existing workaround), tape F32 lost the per-step op-count reporting that's the main signal for verifying op-count changes (e.g. #399's SDPA + all-heads RoPE landings). Restoring it unlocks the diagnostic on all 3 backends.
+**Motivation**: with the perf-op-count diagnostic disabled on tape (the existing workaround), tape F32 lost the per-step op-count reporting that's the main signal for verifying op-count changes (e.g. the fused SDPA + all-heads RoPE landings). Restoring it unlocks the diagnostic on all 3 backends.
 
 **Change**: changed the FFI declaration from `prim__perfOpCount<Backend> : PrimIO Bits64` → `: PrimIO Int` in all three of `Device/{Tape,Torch,Mlx}.idr`, the typeclass method signature in `Device/Core.idr`, the smart constructor `perfOpCount` in `Tensor.idr`, and the call site type in `HfLlamaInference.idr`. The C side already returns `long` (= `int64_t` on macOS), which fits both `Bits64` and `Int` — same kernel, just different chez codegen path on the return.
 
@@ -730,12 +730,12 @@ All 8 `[perf] step N: 0 ops` lines now print (op counter is a stub on tape — r
 
 **Hypothesis verdict**: (1) `PrimIO Bits64` shape **confirmed as the trigger**; (2) and (3) not independently isolated. Idris-2's chez codegen for `unsigned-64` returns through `PrimIO` in tight loops corrupts something — exact mechanism unknown, but `Int` (= `int64_t`) sidesteps it on the same workload. Documented as a gotcha; lesson is "default to `PrimIO Int` for FFI counters/sizes/handle-indices unless unsigned semantics genuinely matter".
 
-**Outcome**: landed. `#401` closed. Unblocks tape F32 as a first-class lane for the #399/#402 op-count investigations.
+**Outcome**: landed; the tape F32 HfLlama crash row is closed. Unblocks tape F32 as a first-class lane for the Llama fused-op and rank-3 broadcast op-count investigations.
 
-**Cross-references**: TODO #401; `docs/develop/gotchas.md` "PrimIO Bits64 FFI returns corrupt state in tight loops"; commit `e9763d0` (introduced the bug); fix commit (this commit).
+**Cross-references**: `docs/develop/gotchas.md` "PrimIO Bits64 FFI returns corrupt state in tight loops"; commit `e9763d0` (introduced the bug); fix commit (this commit).
 
 
-### 2026-05-30 — All-heads RoPE: mlx-gpu 45.5s → 16s (2.8×); torch-mps op count -86%, wall flat (#399 follow-up)
+### 2026-05-30 — All-heads RoPE: mlx-gpu 45.5s → 16s (2.8×); torch-mps op count -86%, wall flat (Llama fused-op follow-up)
 
 **Plan**: replace the per-head `buildRopedHeads` Idris-side concat loop (~1,000 concats/forward, ~80% of post-SDPA op count) with one `applyRopeAllHeads` call per Q/K that uses rank-3 broadcast cos/sin over the head axis. PyTorch's `apply_rotary_pos_emb` uses this exact pattern.
 
@@ -767,10 +767,10 @@ All 8 `[perf] step N: 0 ops` lines now print (op counter is a stub on tape — r
 
 **Library-design rationale**: keeping RoPE expressed as composable rank-3 primitives (narrow, mul, sub, add, reshape) is the principled call. The one-backend-doesn't-benefit finding is a backend perf issue, not a reason to switch to a megafused C kernel that hides the math.
 
-**Cross-references**: commit `c09d374`; perf-log.jsonl 2026-05-30 entries M1-M3 torch-mps + mlx-gpu; `Layer/RoPE.idr` (applyRopeAllHeads); the per-op cost gap is the next investigation under #399 follow-up.
+**Cross-references**: commit `c09d374`; perf-log.jsonl 2026-05-30 entries M1-M3 torch-mps + mlx-gpu; `Layer/RoPE.idr` (applyRopeAllHeads); the per-op cost gap is the next investigation for the Llama fused-op work.
 
 
-### 2026-05-30 — Fused SDPA on all 3 backends: -44% op count, wall flat (#399 Commit B)
+### 2026-05-30 — Fused SDPA on all 3 backends: -44% op count, wall flat (Llama fused-op work, commit B)
 
 **Plan**: Commit B of the fused-op catalogue plan — replace the per-head attention math loop with `at::scaled_dot_product_attention` (torch), `mlx::core::fast::scaled_dot_product_attention` (mlx), and a hand-composed C kernel (tape).
 
@@ -789,12 +789,12 @@ The op-count drop is real and deterministic. The wall is unchanged because the p
 
 **Outcome**: SDPA infrastructure landed across all 3 backends. The wall win requires also killing the `buildRopedHeads` concat loop — either by all-heads RoPE in Idris (PyTorch's approach, rejected earlier but the rejection may have been VM noise — needs cleaner re-measurement) or by a fused per-head-RoPE FFI primitive. **Next experiment**: retry all-heads RoPE on top of SDPA with multiple controlled measurements; hypothesis is that op-count × per-op cost ≈ wall, so the deterministic ~58% op-count drop should translate to a 30-50% wall drop if the per-op cost stays near baseline.
 
-**Cross-references**: commit `6850366` (SDPA), `e9763d0` (per-op counter from #393), `perf-log.jsonl` 2026-05-30 entries, `docs/develop/gotchas.md` "FFI manifest entry required for wrap-on-return".
+**Cross-references**: commit `6850366` (SDPA), `e9763d0` (per-op counter from the op-submission diagnostic), `perf-log.jsonl` 2026-05-30 entries, `docs/develop/gotchas.md` "FFI manifest entry required for wrap-on-return".
 
 
-### 2026-05-29 — PyTorch Python on torch-mps Llama: a ~150× gap, not a structural ceiling (#399 sizing)
+### 2026-05-29 — PyTorch Python on torch-mps Llama: a ~150× gap, not a structural ceiling (Llama fused-op sizing)
 
-**Plan**: before committing to #399 ("torch-mps deferred-op tape (graph mode)") as an XL architectural change, take the cheap diagnostic step of actually measuring PyTorch Python's wall on the same workload. The hypothesis on file (from the closed #393 row) was that ~19,400 ops × ~1.89 ms/op = ~36.7 s/forward is the *libtorch+MPS structural ceiling* and we and PyTorch Python both hit it. That hypothesis was untested — there were no PyTorch Python Llama walls in `perf-log.jsonl`.
+**Plan**: before committing to the row "torch-mps deferred-op tape (graph mode)" as an XL architectural change, take the cheap diagnostic step of actually measuring PyTorch Python's wall on the same workload. The hypothesis on file (from the closed op-submission diagnostic row) was that ~19,400 ops × ~1.89 ms/op = ~36.7 s/forward is the *libtorch+MPS structural ceiling* and we and PyTorch Python both hit it. That hypothesis was untested — there were no PyTorch Python Llama walls in `perf-log.jsonl`.
 
 **Motivation**: a 150× perf gap with a workable fix is worth knowing about before sinking weeks into a deferred-op-tape architectural rewrite that may be solving the wrong problem.
 
@@ -810,14 +810,14 @@ The op-count drop is real and deterministic. The wall is unchanged because the p
 
 **idris-ml is ~150× slower than PyTorch Python on the same libtorch + same MPS device, same workload, same model.** This refutes the "we're at PyTorch parity on a libtorch structural ceiling" reading. The ~19,400 ops/forward is *our* count — PyTorch's Llama implementation doesn't have 19,400 ops per forward, it has maybe 1–2 orders of magnitude fewer because it aggressively fuses (likely `F.scaled_dot_product_attention` via MPSGraph, `F.rms_norm`, fused embedding lookup, etc.).
 
-**Outcome**: #399's scope refactors from XL "deferred-op tape (architectural)" to L "match PyTorch's fused-op catalogue on torch backend". The fix is op-level: identify which of our composite smart-constructor chains decompose into many `from_tensor` wraps when PyTorch lands a single fused op, then expose those fused ops as FFI primitives in `backend_torch/`. Prime suspect is attention (`at::scaled_dot_product_attention` exists in libtorch and uses MPSGraph internally on MPS); RMSNorm and the SwiGLU MLP gate are runners-up. Per-forward op count is the right proxy metric — the existing `tensor_perf_op_count` counter (commit `e9763d0`) already tracks this without further instrumentation; we just need to compare counts pre/post each fused-op landing.
+**Outcome**: the row's scope refactors from XL "deferred-op tape (architectural)" to L "match PyTorch's fused-op catalogue on torch backend". The fix is op-level: identify which of our composite smart-constructor chains decompose into many `from_tensor` wraps when PyTorch lands a single fused op, then expose those fused ops as FFI primitives in `backend_torch/`. Prime suspect is attention (`at::scaled_dot_product_attention` exists in libtorch and uses MPSGraph internally on MPS); RMSNorm and the SwiGLU MLP gate are runners-up. Per-forward op count is the right proxy metric — the existing `tensor_perf_op_count` counter (commit `e9763d0`) already tracks this without further instrumentation; we just need to compare counts pre/post each fused-op landing.
 
-**Cross-references**: `perf-log-ref.jsonl` entries 2026-05-29 (the two PyTorch measurements); `time_inference_llama.py` is the canonical head-to-head script; the #393 closure's "structural ceiling" claim is now superseded by this finding (the per-op submission overhead is real, but our op count is 30–100× higher than PyTorch's — the ceiling we measured was our own decomposition, not libtorch's).
+**Cross-references**: `perf-log-ref.jsonl` entries 2026-05-29 (the two PyTorch measurements); `time_inference_llama.py` is the canonical head-to-head script; the op-submission diagnostic closure's "structural ceiling" claim is now superseded by this finding (the per-op submission overhead is real, but our op count is 30–100× higher than PyTorch's — the ceiling we measured was our own decomposition, not libtorch's).
 
 
-### 2026-05-29 — torch-mps per-op submission overhead diagnosed (#393)
+### 2026-05-29 — torch-mps per-op submission overhead diagnosed
 
-**Plan**: close #393 — two-phase per the modular-petting-minsky plan: tactical fix first (Phase B1), then per-op timing harness (Phase B2) to make the structural ceiling visible.
+**Plan**: close the op-submission diagnostic row, two-phase per the modular-petting-minsky plan: tactical fix first (Phase B1), then per-op timing harness (Phase B2) to make the structural ceiling visible.
 
 **Motivation**: torch-mps was 4.5–21× slower than the other lanes on HF inference (hf-bert 1:27 vs 16–19 s; hf-gpt2 4:35 vs 13–17 s; hf-llama 6:42 vs 46 s). Hypothesis: libtorch's MPS path submits each primitive op as its own MTLCommandBuffer, ~10K ops × ~0.5–1 ms = tens of seconds dispatch wall. Wanted numbers, not speculation, before committing to a structural fix.
 
@@ -848,9 +848,9 @@ Linear at **+297 ops/token** (no KV cache, every forward re-runs the full 16-lay
 
 **Structural ceiling confirmed**: 19,400 ops × 1.89 ms ≈ 36.7 s matches the observed per-forward wall to within rounding. Dispatch overhead is the fundamental limit on torch-mps at small-model inference scale.
 
-**Outcome**: landed. #393 closes as "diagnosed; structural fix is a separate epic." Filed new TODO row "torch-mps deferred-op tape (graph mode)" describing the path-4 sketch (wrap every smart constructor to record into a deferred-op tape; materialise as one batched libtorch submission at sync boundaries). The diagnostic harness stays — per-forward op counts are now visible in the perf-run output for any future regression check, and the `perfReset` / `perfOpCount` surface generalises to non-Llama examples.
+**Outcome**: landed. The op-submission diagnostic row closes as "diagnosed; structural fix is a separate epic." Filed new TODO row "torch-mps deferred-op tape (graph mode)" describing the path-4 sketch (wrap every smart constructor to record into a deferred-op tape; materialise as one batched libtorch submission at sync boundaries). The diagnostic harness stays — per-forward op counts are now visible in the perf-run output for any future regression check, and the `perfReset` / `perfOpCount` surface generalises to non-Llama examples.
 
-**Cross-references**: `feedback_perf_compare_after_changes`'s "torch-mps fastest at sufficient kernel work, dominated by dispatch overhead at small scale" — quantified here.
+**Cross-references**: The earlier finding "torch-mps fastest at sufficient kernel work, dominated by dispatch overhead at small scale" — quantified here.
 
 
 ### 2026-05-26 — `coverage-backend-torch` further 2.4× via libtorch PCH
@@ -878,7 +878,6 @@ Tape coverage cold wall unchanged from W2 (~7s — tape headers are cheap).
 - tape 183/183, mlx 175/175, torch 174/174
 
 **Cross-references**:
-- `feedback_perf_compare_after_changes.md` — perf change recorded per the rule.
 - PCH stays per-build because the same PCH binary is incompatible across flag-incompatible builds (`-O0 -g -fcoverage-mapping` for cov vs `-O2` for normal). $(BUILD) is `build/` for normal and `build-cov/` for cov, so each gets its own PCH.
 
 ### 2026-05-26 — `coverage-backend` 4× speedup via -j$(NPROC) on recursive make
@@ -907,8 +906,6 @@ The 50% wall-time target in the W2 plan is met with margin (144s ≪ 268s).
 **What's left**: PCH for `torch/torch.h` was planned but isn't needed — 144s cold is acceptable. If we ever push to a slower CI host, the next lever would be: (a) splitting the `test_criterion_smoke` single-cc invocation (37 .c files in one shot) into per-file `.o` compiles, (b) shipping a precompiled torch.h.gch. Both have non-trivial Makefile-surgery cost; defer until needed.
 
 **Cross-references**:
-- W2 plan in `/Users/admin/.claude/plans/modular-petting-minsky.md`.
-- `feedback_perf_compare_after_changes.md` — perf change recorded per the rule.
 
 ### 2026-05-19 — RL sweep post-gymnasium-migration + two-point timing breakdown — `09af662`
 
@@ -1580,8 +1577,7 @@ unconditional BLAS path despite the NTM regression. Rationale:
 1. The library is general-purpose; NTM is one architecture out of
    ~25 examples. Hobbling the linear-algebra fast-path for every
    user just to preserve NTM-Copy's seed=42 trajectory is the
-   wrong trade. (See feedback memory
-   `feedback_library_users_not_examples.md`.)
+   wrong trade. (Library users outrank examples.)
 2. NTM-Copy still converges to acc_full=1.0; it just takes more
    epochs at the default seed.
 3. NTM-Recall's k4 0.98→0.91 is a real quality regression but
@@ -2076,8 +2072,7 @@ tape entries. The reframe is captured in the plan and in the
 
 The mlx win is the headline — wrapper overhead per call was highest
 there (mx::array construction, tape entry, VJP closure rebuild per
-call). Tape/torch wins are within the VM noise envelope (±15-20%
-per `feedback_vm_perf_noise`) but consistent in direction. Confirmed
+call). Tape/torch wins are within the VM noise envelope (±15-20%) but consistent in direction. Confirmed
 across two independent measurement passes (ad-hoc `time` wrappers +
 perf-run.sh).
 
@@ -2108,8 +2103,8 @@ the ~9 µs glue) and is a Job 1/2a concern, not specifically Job 4.
 ## Future opportunities (not active)
 
 Ideas surfaced during the Job 1 phase A push that we don't plan to
-do right now but might be worth picking up later. Listed here rather
-than in `TODO.md` because they're optimization candidates with a
+do right now but might be worth picking up later. Listed here as
+optimization candidates because they're optimization candidates with a
 specific cost / benefit profile, not "should-have" features.
 
 ### Pre-allocated obs buffer + `tensor_write_data_inplace` for RL
@@ -2367,7 +2362,7 @@ pass becomes one mlx call from Idris instead of N FFI dispatches.
   the backward-pass forward-replay probe at `backend_mlx.cpp:2080`,
   added under Job 3 Phase B as a probe — still a regression because
   it has no caching across calls. Future work to cache that one is
-  task #42 (decided non-trivial: the lambda capture pattern that
+  a separate task (decided non-trivial: the lambda capture pattern that
   the new compile path uses doesn't translate directly because the
   backward closure captures the per-step tape)
 
@@ -2832,8 +2827,7 @@ compared to the pre-sweep baseline rows from `4d350d9+dirty`
 | dnc-copy    | tape | n/a | n/a | — | build-dominated for tape (sub-ms/epoch) |
 
 The wrapped-handle ABI is NOT a measurable perf regression on the
-hot examples. The mlx CPU-stream kernel-launch wall (per
-`feedback_vm_perf_noise.md`) dominates over any FFI-wrap cost.
+hot examples. The mlx CPU-stream kernel-launch wall (±15-20% VM noise) dominates over any FFI-wrap cost.
 **Conclusion**: the cost-per-FFI overhead is below the VM noise
 floor on every example measured.
 
@@ -2859,19 +2853,19 @@ longer load-bearing; deferred behind the cadence-tuning task until
 a workload actually needs it. The cleaner Phase 5' deliverable is
 "the original motivation is gone."
 
-**Resolved (commit `f21a817`)**: both the ntm-copy:mlx ~450-epoch UAF and the ppo:tape mid-run UAF are gone. The IO refactor (`forwardVar` / `applyVar` / Tensor smart constructors all `IO`-typed) made `withNoGrad` actually bracket eval-during-training, which means eval forwards no longer append to the live training tape and can't leave stale handles for the next epoch to dereference. Verification: ntm-copy:mlx 500 epochs ran clean (`epochs=500 acc_short=0.6350`); ppo:tape ran to completion (`epochs=100 avg_return=-78.0`). Tasks #88 and #89 closed.
+**Resolved (commit `f21a817`)**: both the ntm-copy:mlx ~450-epoch UAF and the ppo:tape mid-run UAF are gone. The IO refactor (`forwardVar` / `applyVar` / Tensor smart constructors all `IO`-typed) made `withNoGrad` actually bracket eval-during-training, which means eval forwards no longer append to the live training tape and can't leave stale handles for the next epoch to dereference. Verification: ntm-copy:mlx 500 epochs ran clean (`epochs=500 acc_short=0.6350`); ppo:tape ran to completion (`epochs=100 avg_return=-78.0`). Both UAF tasks closed.
 
 **Cross-references**:
 - `perf-log.jsonl` `kind=baseline` entries timestamped 2026-05-16
   with commit `c3460ce+dirty`
 - `tensor-lifecycle-plan.md` Phase 5' status
-- saved memory `feedback_vm_perf_noise.md` (15-20% delta = noise floor)
+- the VM noise floor (15-20% delta)
 
 ----
 
 ### 2026-05-17 — IO refactor trade-off: per-FFI overhead on mlx small ops, mlx-GPU compute-regime intact — `87063be`
 
-**Motivation**: The IO refactor (every Tensor-touching smart constructor + `applyVar` + `forwardVar` returns `IO`) was load-bearing for correctness — `withNoGrad (pure expensiveFFI)` was a no-op under strict argument evaluation, so eval-during-training was running with autograd on and leaking handles into the next training epoch's tape. Closes the original three failing-on-mlx examples (`ntm-copy`, `ntm-associative-recall`, `mountain-car-cont`) plus the ntm-copy:mlx ~450-epoch UAF (#88) and ppo:tape mid-run UAF (#89). The question this entry answers: what did we pay in raw training-time perf?
+**Motivation**: The IO refactor (every Tensor-touching smart constructor + `applyVar` + `forwardVar` returns `IO`) was load-bearing for correctness — `withNoGrad (pure expensiveFFI)` was a no-op under strict argument evaluation, so eval-during-training was running with autograd on and leaking handles into the next training epoch's tape. Closes the original three failing-on-mlx examples (`ntm-copy`, `ntm-associative-recall`, `mountain-car-cont`) plus the ntm-copy:mlx ~450-epoch UAF and ppo:tape mid-run UAF. The question this entry answers: what did we pay in raw training-time perf?
 
 **Change**: `forwardVar`/`applyVar`/all smart constructors now return `IO (...)` via `ioRerun : (() -> a) -> IO a = primIO (\w => MkIORes (f ()) w)`. Each FFI call goes through one extra closure (the `() -> a` thunk) and one `MkIORes` allocation. Per-sequence `withNoGrad` brackets added inside long eval loops so the exit-drain (forceMajorGc + drainManagedHandles) fires after each sequence on mlx (otherwise Metal MTLBuffer count climbs past the Tart VM ceiling before drain).
 
@@ -2886,7 +2880,7 @@ a workload actually needs it. The cleaner Phase 5' deliverable is
 | ntm-copy    | ~0   | 25.10 | 281.0 | 335.9 | 12.30 |
 | ntm-recall  |  3.13 | 23.53 | 285.5 | 360.9 | 13.13 |
 
-Tape backend wins or ties PyTorch on every cell (≥6× faster on transformer). Torch competitive on small ops, 4× faster on transformer. **mlx-cpu regressed ~5× vs pre-IO-refactor on small networks** (rnn/lstm/gru/ntm-*): pre-refactor mlx hit 4-7× PyTorch on these cells; now 22-43×. **mlx-gpu** is 1.4-1.7× slower than mlx-cpu in this regime — kernel-launch wall dominates at idris-ml's example sizes (matches `feedback_mlx_gpu_environment` note).
+Tape backend wins or ties PyTorch on every cell (≥6× faster on transformer). Torch competitive on small ops, 4× faster on transformer. **mlx-cpu regressed ~5× vs pre-IO-refactor on small networks** (rnn/lstm/gru/ntm-*): pre-refactor mlx hit 4-7× PyTorch on these cells; now 22-43×. **mlx-gpu** is 1.4-1.7× slower than mlx-cpu in this regime — kernel-launch wall dominates at idris-ml's example sizes.
 
 **Impact — compute-bound (matmul-bench, GFLOPS)**:
 
@@ -2923,7 +2917,7 @@ mlx-gpu wins decisively above N≈2048: **4.3 TFLOPS at N=4096, 13.5× the CPU b
 | mlx-cpu | 40.60 | 37.59 | -7% |
 | mlx-gpu | 74.90 | 67.87 | -9% |
 
-Deltas are within VM noise (`feedback_vm_perf_noise`: ±15-20%), but the direction is consistently negative on the FFI-cost-dominated cells (mlx-cpu, mlx-gpu, torch). What we saved per forward: `numBlocks` causalMask calls in the single-sequence path, and `numBlocks − 1` expandMask calls in the batched path. Eliminating those compounds in deeper transformers and larger seqLen — this row's "small example" measures the floor; the win grows with model size.
+Deltas are within VM noise (±15-20%), but the direction is consistently negative on the FFI-cost-dominated cells (mlx-cpu, mlx-gpu, torch). What we saved per forward: `numBlocks` causalMask calls in the single-sequence path, and `numBlocks − 1` expandMask calls in the batched path. Eliminating those compounds in deeper transformers and larger seqLen — this row's "small example" measures the floor; the win grows with model size.
 
 **Bit-identical numerics**: 3-epoch transformer at seed=42 produces `Predicted: 11110$ sort_acc=1/6` on tape, torch, and mlx — matches the pre-change baseline exactly across all three backends.
 
@@ -2992,7 +2986,7 @@ Deltas are within VM noise (`feedback_vm_perf_noise`: ±15-20%), but the directi
 | ntm-recall | mlx-cpu | 285.5 | 244.6 | −14% |
 | ntm-recall | mlx-gpu | 360.9 | 367.2 | +2% |
 
-The PyTorch references on the same machine also came in 2–22% faster than during the `87063be` sweep (rnn 1.75 → 1.37, ntm-recall 13.13 → 11.33), indicating this VM is running ~10–15% leaner on the day — system noise, not algorithmic change. After backing that out, every Idris cell is within the ±15–20% per-cell noise gate established in `feedback_vm_perf_noise.md`. The only above-floor positive delta is rnn/torch at +21% on a 1-ms-scale task — within the resolution of two-point timing at that range, not a regression worth chasing.
+The PyTorch references on the same machine also came in 2–22% faster than during the `87063be` sweep (rnn 1.75 → 1.37, ntm-recall 13.13 → 11.33), indicating this VM is running ~10–15% leaner on the day — system noise, not algorithmic change. After backing that out, every Idris cell is within the ±15–20% per-cell noise gate established earlier in this log. The only above-floor positive delta is rnn/torch at +21% on a 1-ms-scale task — within the resolution of two-point timing at that range, not a regression worth chasing.
 
 The ntm-copy/torch row shows a 25.10 → 1.37 collapse that is far too large to be VM drift. Working hypothesis: the `87063be` 25.10 was a measurement artefact (two-point timing at N_short=10, N_long=40 on a ~25 ms/ep task is just ~1 s of wall — easy to drown in startup variance). The new 1.37 is also at the noise floor of that two-point regime. Either could be wrong; the right read is "this cell is not reliably resolvable at the current N_long". Not a precision-work signal in either direction.
 
@@ -3168,8 +3162,8 @@ ULP delta on supervised (within mlx f64 kernel-scheduling noise);
 ntm/dnc/transformer bit-identical. Torch lane bit-identical.
 
 **Cross-references**:
-- L59 closure entry in TODO.md "Done" (2026-05-18)
-- L60 closure entry in TODO.md "Done" (2026-05-18) — "Stream-aware
+- L59 closure (2026-05-18)
+- L60 closure (2026-05-18) — "Stream-aware
   RuntimeDType cascade + L55 dtype-bypass closure"
 - `Example.MlxStreamDemo` updated to exercise both L59 op routing and
   L60 creation routing (cross-stream `MlxCpu F64` + `MlxGpu F32` plus
@@ -3261,8 +3255,7 @@ binaries on lstm/mlx after a transient build failure mid-sweep).
 | gru         | mlx-cpu   | 103.7   | 89.72   | -13%   |
 | gru         | mlx-gpu   | 161.18  | 147.07  | -9%    |
 
-Every cell sits inside the ±15% VM-noise envelope (per
-`feedback_vm_perf_noise`); no genuine regression. The four bug
+Every cell sits inside the ±15% VM-noise envelope (±15%); no genuine regression. The four bug
 fixes were correctness work that none of these cells exercise. The
 mlx backward per-op split moved a 60-arm switch through a
 function-pointer table; the indirection adds one indirect call per
@@ -3311,7 +3304,7 @@ current snapshot.
   documented but invalidated by harness silent-failure +
   concurrent-editing contention; the harness fix landed in
   `f0be99c` and the contention notes live in the
-  `feedback_vm_perf_noise` policy.
+  VM noise policy (±15-20%).
 
 ### 2026-05-25 — Post-multi-link refactor sweep — `42dff57`
 
@@ -3364,7 +3357,7 @@ on landed structural/correctness work.
 | ntm-recall / mlx-cpu     | 259.60 | 255.09 | -2%   |
 | ntm-recall / mlx-gpu     | 384.40 | 368.40 | -4%   |
 
-All deltas are within ±10% (the `feedback_vm_perf_noise` floor for
+All deltas are within ±10% (the VM noise floor for
 single-run sweeps); no genuine regression on any cell. The notable
 visible change is **transformer / mlx-gpu producing a number where
 the prior snapshot recorded `crashed`** — the eval-grad-before-sweep
@@ -3380,7 +3373,7 @@ in the cached one-run-per-example PyTorch baseline.
 
 **Cross-references**: 30 new entries in `perf-log.jsonl`
 (`kind=baseline`, commit `42dff57`), `perf-baseline.md` table
-refreshed, no `TODO.md` impact.
+refreshed, no issue impact.
 
 ### 2026-05-28 — fused-init "going forward" baseline across all 5 lanes — `2bbe67b`
 
@@ -3455,7 +3448,7 @@ caps them at fast-enough-to-be-invisible-at-small-scale.
 **Conclusion**: fused init delivered. The bottleneck has shifted —
 on small models, time is now in tokenizer / forward / generation;
 on large models (Llama), it's in `runGenerate` (decode latency,
-which #393 tracks as the torch-mps per-op MPSGraph cost). No
+which the op-submission diagnostic tracks as the torch-mps per-op MPSGraph cost). No
 follow-up rows from this baseline.
 
 **Cross-references**: 10 new entries in `perf-log.jsonl` (5 lanes
@@ -3508,8 +3501,7 @@ the High-priority "Cache Chez FFI symbol lookups" row).
 can spot the same trap): F32 6m 53s, BF16 5m 38s, headline −18%. The
 F32 number was inflated by ~110 s of CPU contention from a parallel
 idris2 elaboration consuming 100% of one core. Lesson: serialize
-build-then-run absolutely — `feedback_no_rebuild_during_running_harness`
-already says this, and the same logic extends to "no build in any
+build-then-run absolutely — the same logic extends to "no build in any
 shell while a perf-run is going" not just dylib relinks.
 
 **What it kills**: the "−18% wall on M4" headline I drafted and
@@ -3542,7 +3534,7 @@ existing row "Tape F64 HfLlama OOM" already documents that.
 `2026-05-31T13:19:56Z` (contaminated F32), `2026-05-31T13:31:15Z`
 (BF16 after the contaminating elab finished),
 `2026-05-31T13:39:50Z` (clean F32), `2026-05-31T13:44:45Z`
-(clean BF16); TODO.md rows 11 + 40 + 41 reframed in this commit;
+(clean BF16); issue rows 11 + 40 + 41 reframed in this commit;
 new TODO row for mlx-Metal BF16 enablement.
 
 
@@ -3683,11 +3675,11 @@ disputes the 50×.
 logits are `5.42 / 4.85 / 1.29 / -0.46 / -1.56`; the oracle is
 `10.75 / 13.31 / 5.69 / 7.94 / 4.06`. Roughly half magnitude,
 signs match. The 1e-1 `test-hf-bitnet-roundtrip` gate fails until
-this is debugged (TODO #411 follow-up). The perf numbers above
+this is debugged (a BitNet b1.58 follow-up). The perf numbers above
 are for the forward as-implemented; whatever change fixes the
 numerics (an extra act-scale division, a missing sub-norm
 application, a wrong RoPE freq) could shift the wall by a few
-percent in either direction. Re-measure after #411's numerical
+percent in either direction. Re-measure after BitNet b1.58's numerical
 follow-up lands.
 
 **perf-log entries**:
@@ -3798,7 +3790,7 @@ in for any future adapter's numerical work).
 | gpt / tape | 7.771s | 7.771s | noise (~0%) | yes (bpc=4.352528933012726) |
 | bert-mlm-finetune / tape | 11.107s / 10.939s (mean 11.023s) | 6.486s / 6.155s (mean 6.321s) | **−43%** | yes (loss=2.9052) |
 
-The gpt result is the floor: too-small model (VocabSize=65, hidden tiny) → optimizer wall is sub-noise on this VM. Bert-tiny (~4M params, vocab=30522, hidden=128) is the first AdamW workload where the optimizer takes a meaningful slice of wall and the foreach win is well above the ~15-20% single-run noise floor (`feedback_vm_perf_noise`). Both pairs of bert-mlm runs ran with the mlx F32 hf-llama measurement running concurrently (separate BUILD_KEY tree, both nice -19), so any contention is symmetric across scalar/foreach.
+The gpt result is the floor: too-small model (VocabSize=65, hidden tiny) → optimizer wall is sub-noise on this VM. Bert-tiny (~4M params, vocab=30522, hidden=128) is the first AdamW workload where the optimizer takes a meaningful slice of wall and the foreach win is well above the ~15-20% single-run noise floor. Both pairs of bert-mlm runs ran with the mlx F32 hf-llama measurement running concurrently (separate BUILD_KEY tree, both nice -19), so any contention is symmetric across scalar/foreach.
 
 **Outcome**: landed and collapsed. The env-var gate stays one commit (`fcd64c33`); the follow-up commit removes the gate (and the F64 AdamW case from the scalar inner switch), making the foreach path the default for F64 AdamW. F32 AdamW + SGD/RMSprop/Adam keep the existing scalar inner.
 
@@ -3935,7 +3927,7 @@ Total wall per update is similar to pre-batched on both sides (within ±10%), bu
 | Idris tape | −77.0 | −73.0 | **−111.0** | −77.0 | −71.0 | −81.8 | **4/5** |
 | PyTorch CPU | −77.0 | −71.0 | −87.0 | −96.0 | −81.0 | −82.4 | 5/5 |
 
-Both sides land at the same mean (~−82) across 5 seeds. The seed-456 deviation on Idris (−111, just below the −100 solve threshold) is within RL noise at this sample budget — the PyTorch side at the same seed gets −87, which is within −20 reward of Idris. The 4/5 vs 5/5 pass rate difference is from one borderline seed, not a systemic divergence. Per `feedback_paired_side_alignment`: PyTorch is the target; Idris is one seed below at the strict threshold, mean matches.
+Both sides land at the same mean (~−82) across 5 seeds. The seed-456 deviation on Idris (−111, just below the −100 solve threshold) is within RL noise at this sample budget — the PyTorch side at the same seed gets −87, which is within −20 reward of Idris. The 4/5 vs 5/5 pass rate difference is from one borderline seed, not a systemic divergence. PyTorch is the target; Idris is one seed below at the strict threshold, mean matches.
 
 **Performance**:
 
@@ -3997,7 +3989,7 @@ The fix-itself is correct (perf-run.sh's case arm for `hf-llama-generate` was re
 
 ### 2026-06-08 — mlx-gpu BF16 vs F32 HfLlama-1B inference gap re-measured → closed — `7e5a89d9`
 
-**Plan job**: Task 2a (remeasure) — the open row in TODO.md was "Localize mlx-gpu BF16 vs F32 wall gap on HfLlama-1B inference (was: audit mlx fused-op constant pool)". Original reframe 2026-06-06 ruled out the fused-op constant-pool hypothesis and listed BF16-vs-F32 candidate causes (mlx Metal kernels, embedding gather, RoPE tables, attention scale, RMSNorm eps). Plan said: re-measure first on current commit, then Phase 2b per-op instrumentation only if the gap persists.
+**Plan job**: Task 2a (remeasure) — the open item was "Localize mlx-gpu BF16 vs F32 wall gap on HfLlama-1B inference (was: audit mlx fused-op constant pool)". Original reframe 2026-06-06 ruled out the fused-op constant-pool hypothesis and listed BF16-vs-F32 candidate causes (mlx Metal kernels, embedding gather, RoPE tables, attention scale, RMSNorm eps). Plan said: re-measure first on current commit, then Phase 2b per-op instrumentation only if the gap persists.
 
 **Motivation**: the +62% BF16-slower-than-F32 measurement that opened the row was at `6bf2ca8+dirty` ~2 weeks ago. Many changes since (SDPA, RMSNorm, SwiGLU, embedding fused ops landed in 2026-05-30..2026-06-03 — see "Match PyTorch's fused-op catalogue" row's shipped sub-items). The fused-op work was directly relevant: BF16 paths benefit from the same per-op-overhead reduction. Re-measure before instrumenting.
 
@@ -4012,13 +4004,13 @@ The fix-itself is correct (perf-run.sh's case arm for `hf-llama-generate` was re
 | BF16 cold | fresh mdtBF16 (full mlx C++ recompile + ttc) | 25m 16s | (elaboration-dominated) |
 | BF16 warm | warm mdtBF16 | 49.9s | ~43s (50s − 7s pytest) |
 
-Warm-vs-warm: BF16 ~43s vs F32 ~48s pure decode. **BF16 is now within ±10% of F32 on hf-llama-generate mlx-gpu — well inside the VM noise band (`feedback_vm_perf_noise`)**. The +62% gap from 2026-05-31 `6bf2ca8+dirty` is gone. Plausible attribution: the fused-op work (SDPA `6850366`, RMSNorm `416c011`, SwiGLU `24517c8`, embedding `ca6f9ab`) cut mlx-gpu wall on the F32 oracle from ~63s → ~49s (-22%) per the SwiGLU entry above, and proportionally helped BF16 just as much; combined with `c09d374`'s all-heads RoPE (op count 18,410 → 2,634/step, -86%), the per-op-overhead cost no longer dominates the F32-vs-BF16 delta.
+Warm-vs-warm: BF16 ~43s vs F32 ~48s pure decode. **BF16 is now within ±10% of F32 on hf-llama-generate mlx-gpu — well inside the VM noise band**. The +62% gap from 2026-05-31 `6bf2ca8+dirty` is gone. Plausible attribution: the fused-op work (SDPA `6850366`, RMSNorm `416c011`, SwiGLU `24517c8`, embedding `ca6f9ab`) cut mlx-gpu wall on the F32 oracle from ~63s → ~49s (-22%) per the SwiGLU entry above, and proportionally helped BF16 just as much; combined with `c09d374`'s all-heads RoPE (op count 18,410 → 2,634/step, -86%), the per-op-overhead cost no longer dominates the F32-vs-BF16 delta.
 
 **Token sequence note**: BF16 generates different tokens than F32 from position 6 onward (BF16 picks `"a"`, F32 picks `"Paris"` — argmax flip at a close-runner-up logit). This is **expected** — BF16's 7-bit mantissa vs F32's 23-bit cannot deterministically match F32 sampling decisions. The model is not broken in BF16; the roundtrip test exits 2 because it compares against the F32-frozen oracle. For inference workloads where token-by-token F32 parity is required, F32 is the right choice; for those tolerating slight stochasticity, BF16 is now a viable equal-speed alternative.
 
-**Outcome**: row closed in TODO.md. Phase 2b (per-op instrumentation) and Phase 2c (upstream mlx issue) skipped — the trigger condition ("+60%+ gap persists") doesn't fire.
+**Outcome**: item closed. Phase 2b (per-op instrumentation) and Phase 2c (upstream mlx issue) skipped — the trigger condition ("+60%+ gap persists") doesn't fire.
 
-**Cross-references**: perf-log.jsonl entries at `7e5a89d9` (F32 cold/warm + BF16 cold/warm, all 2026-06-08); the 2026-05-31 `6bf2ca8+dirty` entry that originally captured the +62% gap; the "Match PyTorch's fused-op catalogue" row in TODO.md (SDPA / RMSNorm / SwiGLU / embedding sub-items shipped 2026-05-30..2026-06-03 are the most-likely-attributed cause of the gap closure).
+**Cross-references**: perf-log.jsonl entries at `7e5a89d9` (F32 cold/warm + BF16 cold/warm, all 2026-06-08); the 2026-05-31 `6bf2ca8+dirty` entry that originally captured the +62% gap; the "Match PyTorch's fused-op catalogue" work (SDPA / RMSNorm / SwiGLU / embedding sub-items shipped 2026-05-30..2026-06-03 are the most-likely-attributed cause of the gap closure).
 
 ### 2026-06-09 — `forwardVarTraced` activation-dump expansion: zero overhead at INFO, expected overhead at TRACE — `27fcbac7`
 
@@ -4122,7 +4114,7 @@ The check also exposed the backends-README regression pin
 **Measurements** (tape, this commit, perf-log.jsonl): supervised 0.03 ms/ep
 vs PyTorch 0.32 (ratio 0.09); mnist 17.2 s/ep (acc 0.981); seq-classify
 0.665 ms/ep. No pre/post ms-per-epoch claim — on these example sizes the
-1-vs-5-node delta sits below the VM noise floor (`feedback_vm_perf_noise`);
+1-vs-5-node delta sits below the VM noise floor;
 the op-count reduction is the durable win (matters at LM scale, where the
 Gpt2LmFinetune / BertMlmFinetune chains are the noted follow-up adopters).
 

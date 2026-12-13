@@ -113,7 +113,7 @@ The remaining ~6-7% per backend falls into the three buckets below.
 
 ## Bucket A — coverage-surfaced bugs (3 fixed, 1 mlx-upstream)
 
-All four were investigated 2026-06-25 (ASan-pinpointed). See CHANGELOG.
+All four were ASan-pinpointed. See CHANGELOG.
 
 | Area | Status |
 |---|---|
@@ -121,8 +121,8 @@ All four were investigated 2026-06-25 (ASan-pinpointed). See CHANGELOG.
 | BitNet quant `absmean`/`ternary_quant` (all 3) | **FIXED** — test bugs (`create_2d(stack)`, 1-byte `hf` for `[1,4]`) **plus a real tape product bug**: `round_clamp_ternary` was round-half-AWAY, not round-half-to-even; fixed to `nearbyint` (matches torch/mlx/PyTorch). 8 tests re-enabled. |
 | `tensor_pair_free` (all 3) | **FIXED** — dead double-free-prone API removed entirely; pairs are reset-owned. |
 | `optimizer.cpp` MLX_OPT_COMPILE Adam branch (mlx) | **WON'T-FIX (mlx upstream)** — `mx::compile` runs (g++ shim) but libmlx's Metal-allocator/device static teardown crashes the forked child; clearing our cache + `mx::detail::compile_clear_cache()` both insufficient (cf. `init.cpp`). The 2 `mlx_optimizer_compile` tests stay `.disabled`; this branch is a **principled exclusion** below until mlx fixes the teardown. |
-| tape `conv2d_batched` F32 backward heap overflow | **FIXED (2026-06-26)** — `tape_backward_conv2d_batched` read `r->grad` and wrote `a->grad`/`b->grad` directly as `double*`, but F32 tensors get float-sized grad buffers (`ensure_grad`). On an F32 conv the result-grad read overran 4 bytes/elem and the Apple cblas d_kernel / col2im d_input writes overran. Fix: widen through the typed `tape_grad_*_d` accessors. ASan-pinpointed by the new multichannel-F32 conv test (no prior F32 conv backward test on any backend). |
-| mlx `tensor_item_1d` non-contiguous read | **FIXED (2026-06-26)** — read `mx_read_double(t->data, idx)`, which indexes raw storage ignoring strides; an mlx transpose is a lazy strided view, so a multichannel conv1d output (`[outC,oL]` via internal transpose) read back as `[oL,outC]`. Fix: flatten to contiguous before reading, matching `tensor_item_2d`. Latent because single-element-per-axis results are layout-invariant. Surfaced by the new multichannel conv1d test. |
+| tape `conv2d_batched` F32 backward heap overflow | **FIXED** — `tape_backward_conv2d_batched` read `r->grad` and wrote `a->grad`/`b->grad` directly as `double*`, but F32 tensors get float-sized grad buffers (`ensure_grad`). On an F32 conv the result-grad read overran 4 bytes/elem and the Apple cblas d_kernel / col2im d_input writes overran. Fix: widen through the typed `tape_grad_*_d` accessors. ASan-pinpointed by the new multichannel-F32 conv test (no prior F32 conv backward test on any backend). |
+| mlx `tensor_item_1d` non-contiguous read | **FIXED** — read `mx_read_double(t->data, idx)`, which indexes raw storage ignoring strides; an mlx transpose is a lazy strided view, so a multichannel conv1d output (`[outC,oL]` via internal transpose) read back as `[oL,outC]`. Fix: flatten to contiguous before reading, matching `tensor_item_2d`. Latent because single-element-per-axis results are layout-invariant. Surfaced by the new multichannel conv1d test. |
 
 ## Bucket B — principled exclusions (no CI input reaches them)
 
@@ -144,13 +144,12 @@ level in `gcovr.cfg` / `codecov.yml`. Not counted against the number.
   direct F32 input (Bucket C), not an exclusion.
 - **`DEBUG_NAN_TRAP=1` diagnostic** (`backend_mlx/training/backward.cpp` body of
   the `if(env)` block): env-gated NaN-locating tape walk, runs only when the env var
-  is set *and* a NaN is present. **DONE 2026-06-26** — wrapped `GCOVR_EXCL`
+  is set *and* a NaN is present. **DONE** — wrapped `GCOVR_EXCL`
   (backward.cpp 69→3 miss). The `getenv` condition itself stays counted.
 - **`MLX_OPT_COMPILE` Adam-compile path** (`backend_mlx/training/optimizer.cpp`
   `get_adam_compiled` / `adam_step_compile` / the compile branch in
   `optimizer_step`): won't-fix on CI (libmlx Metal teardown crashes the forked
-  test child); pinned by the `.disabled` `mlx_optimizer_compile` tests. **DONE
-  2026-06-26** — wrapped `GCOVR_EXCL` (optimizer.cpp 103→4 miss). The eager
+  test child); pinned by the `.disabled` `mlx_optimizer_compile` tests. **DONE** — wrapped `GCOVR_EXCL` (optimizer.cpp 103→4 miss). The eager
   Adam/AdamW/RMSprop/SGD paths stay counted and covered.
 - **Diagnostics / dispatch-table init / vendored / .venv framework headers**:
   file-level via `gcovr.cfg`.
@@ -174,7 +173,7 @@ Closing Bucket C would push each backend into the high 90s. None is hard; it's
 volume. A follow-up workflow wave (same `.tmp/coverage-workflow-*.js` templates)
 targeting optimizer + bitlinear F32 + conv would capture most.
 
-**Status (2026-06-26 Task-3 close).** The Bucket-C wave landed all of the above
+**Status (2026-06-26).** The Bucket-C wave landed all of the above
 **except** tape `tape.c` arena multi-chunk growth (only reachable past 64K tape
 entries — testable only at scale, low ROI; **deferred**, a known hole). Final:
 tape 98.0% / mlx 99.2% / torch 95.0%. torch's smaller bump reflects that its

@@ -39,9 +39,10 @@ Params Residual where
 public export
 Module Residual where
   forward (MkResidual sub) x = do
-    (MkBang fx # sub') <- forward sub x
+    (MkBang (Right fx) # sub') <- forward sub x
+      | (MkBang (Left err) # sub') => pure1 (MkBang (Left err) # MkResidual sub')
     y <- taddL x fx
-    pure1 (MkBang y # MkResidual sub')
+    pure1 (MkBang (Right y) # MkResidual sub')
 
 ||| Wrap a sublayer in a residual connection.
 public export

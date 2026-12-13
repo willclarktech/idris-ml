@@ -71,6 +71,7 @@ gru = do
   hhB <- liftIO $ tparam1dConst  {ex} {dt} {n = 3 * o} (name ++ ".bias_hh") 0.0
   case sgrad {g} of
     SWithGrad => pure (MkGru iw ihB hw hhB Nothing)
-    SNoGrad   => do iw'  <- liftIO (weakenGrad iw);  hw'  <- liftIO (weakenGrad hw)
-                    ihB' <- liftIO (weakenGrad ihB); hhB' <- liftIO (weakenGrad hhB)
-                    pure (MkGru iw' ihB' hw' hhB' Nothing)
+    SNoGrad   => liftIO $ Prelude.do
+      iw'  <- weakenGrad iw;  hw'  <- weakenGrad hw
+      ihB' <- weakenGrad ihB; hhB' <- weakenGrad hhB
+      pure (MkGru iw' ihB' hw' hhB' Nothing)

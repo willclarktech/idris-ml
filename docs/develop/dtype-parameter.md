@@ -1,8 +1,8 @@
 # Dtype type parameter
 
 > **Historical record.** Identifiers and paths reflect the tree at the time of
-> writing; not updated for later renames (Executor spellings 2026-06-06, `Ml.*`
-> module nesting 2026-07-27). Name decoder: [path-c-migration.md](path-c-migration.md).
+> writing; not updated for later renames (Executor spellings, `Ml.*`
+> module nesting). Name decoder: [path-c-migration.md](path-c-migration.md).
 
 Design memo for adding a dtype type parameter to `Tensor` so that
 `Tensor [4,8] MlxGpu F64` fails to typecheck (Metal GPU does not support
@@ -193,9 +193,9 @@ tensor and inherits the construction gate. The cell already proved
 layer that constructed successfully — it just threads the same evidence
 through the forward call.
 
-Wired in 2026-05-21; before that, `Compatible` had instances but no
-constructor referenced it, so an unrepresentable `(device, dtype)`
-compiled and crashed at runtime.
+Without this wiring, `Compatible` would have instances but no
+constructor referencing it, so an unrepresentable `(device, dtype)`
+would compile and crash at runtime.
 
 The error a user sees when they spell `Tensor [..] (MlxDev MGpu) F64`:
 
@@ -237,8 +237,8 @@ more specific named cast like `tcastUintToFloat`). The compiler's role
 is to *reject* implicit cross-family, not to be a numerical-correctness
 oracle.
 
-**Update 2026-06-01 (#410 A0.5):** the "bit-pattern lossless" cases
-above (`BF16 → F32`, `UInt 8 → F16` etc.) are now witnessable via a
+The "bit-pattern lossless" cases
+above (`BF16 → F32`, `UInt 8 → F16` etc.) are witnessable via a
 new `LosslessTo from to` typeclass that captures *only* the structural
 "every value of the source dtype is exactly representable in the
 target dtype" property. The two-dimensional structural check —
@@ -251,14 +251,14 @@ in `packages/idris-ml/src/Ml/DType/Core.idr`'s `FloatPrecision` typeclass
 `make check-lossy-cast-gate`) confirms F32→BF16 refuses to type-check.
 The semantic-confusion concern still holds — `LosslessTo` is purely
 structural — so we don't auto-derive `UpcastableTo` from `LosslessTo`
-at the framework level by default. The follow-up row #412 wires that
-bridge for the cases where bit-pattern losslessness IS the wanted
+at the framework level by default. A separate `LosslessTo → UpcastableTo`
+bridge covers the cases where bit-pattern losslessness IS the wanted
 semantics (the mixed-precision-training case: F32 master → BF16
 compute on forward, BF16 grad → F32 master on backward).
 
 ### `FloatPrecision` + `LosslessTo` — structural cross-family witness
 
-Added 2026-06-01 (#410 A0.5). `FloatPrecision dt` refines `IsFloating`
+`FloatPrecision dt` refines `IsFloating`
 with explicit mantissa-bits and exponent-bits per dtype:
 
 ```idris
@@ -299,7 +299,7 @@ bits. The `LosslessTo` typeclass shape (per-pair instances, each
 with its own structural condition or empty if always-lossless) is
 open enough to admit those instances without extending the
 `FloatPrecision` framework. Ternary / Binary `LosslessTo` instances
-will ship with the BitNet b1.58 row (#411).
+are covered under "Ternary / Binary: sub-native dtypes" below.
 
 **Lossy edges still require explicit `tcastUnsafe`**: the mixed-
 precision training case (F32 master → BF16 compute) IS lossy — the
@@ -401,20 +401,18 @@ value; the C-side just respects whichever dtype it's told.
   scaffolding supports `IntN n` aliases (I8/I16/I32/I64), but no C
   backend implements them yet. Adding them is a separate slot.
 - **Mixed-precision autocast / `GradScaler`.** Lives under the PyTorch
-  design survey TODO (row 38).
+  design survey TODO row.
 - **Param-registry serialization across dtypes.** Loading a `(MlxGpu)
   F32` checkpoint into an `(MlxCpu) F64` model would need a runtime
   cast at load. Flag in user docs; defer the implementation.
-- **Performance.** This work is a type-system / correctness story. Per
-  `feedback_vm_perf_noise.md` and the "explicitly not planned: mixed
-  precision/quantization (performance optimisation)" caveat in
-  `TODO.md:62`, do not justify on f32 throughput numbers.
+- **Performance.** This work is a type-system / correctness story. Given VM timing noise (±15–20%) and the "explicitly not planned: mixed
+  precision/quantization (performance optimisation)" caveat, do not justify on f32 throughput numbers.
 
 ## Risks
 
 **Elaborator hang from a 4th `Tensor` parameter.** The Idris-2 type
 checker has known sensitivity to multiplicative shape arithmetic
-(`feedback_idris2_tvar_nat_mult.md`), which the `TVec`/`TMat` aliases
+(a known Idris 2 limitation), which the `TVec`/`TMat` aliases
 work around. Adding a 4th type parameter is structurally identical to
 the existing `(0 g : GradMode)` — same shape, same 0-quantity, no
 shape-arithmetic interaction — so risk is low. A half-day spike at the
@@ -446,23 +444,21 @@ global `mx::set_default_device`. Per-call stream selection means every
 supports this via `StreamOrDevice` overloads — mechanical edits, no
 design surprise.
 
-**The GPU-is-slower reality.** Per `project_mlx_gpu_environment.md`,
-mlx GPU loses on every workload at this codebase's scales due to
+**The GPU-is-slower reality.** mlx GPU loses on every workload at this codebase's scales due to
 kernel-launch wall. The demo runs but won't beat CPU. Doc deliverable
 must say this explicitly.
 
 ## Adjacent design constraints (cross-references)
 
-- `feedback_no_backcompat.md` — no users yet, no backwards-compatibility
-  shims. The old unparameterized `MlxDev` is retired outright.
-- `feedback_pytorch_precedent_test.md` — PyTorch's `at::Tensor` is the
+- No backwards compatibility: no users yet, so no shims. The old unparameterized `MlxDev` is retired outright.
+- PyTorch precedent: PyTorch's `at::Tensor` is the
   precedent for runtime dtype tagging. Compile-time dtype parameter on
   top is the dependent-types delta.
-- `feedback_typeclass_zero_arg_method_eval.md` — any new `IsDType` or
+- Zero-argument FFI methods: any new `IsDType` or
   `Compatible` method bound to a side-effecting C call must be
   `PrimIO`-typed, not unit. The current sketch has no side-effecting
   methods.
-- `project_mlx_gpu_environment.md` — mlx GPU is slower than CPU on this
+- mlx GPU is slower than CPU on this
   codebase's example sizes. Demo is correctness, not speed.
 - `docs/develop/design-decisions.md` — "Type-safe device placement" /
   "Type-level grad-mode" entries are the natural neighbours; a new
@@ -530,7 +526,7 @@ weakenGradFlipsRequiresGrad = do
 
 `dt` is unbound — the function's signature is `IO Bool` so there's
 no implicit slot Idris can pick up. Build failed with "Undefined name
-dt." Fix on 2026-05-18: pin to `F64` directly (the test exercises
+dt." Fix: pin to `F64` directly (the test exercises
 grad-mode flipping, not dtype polymorphism, so concreteness is fine):
 
 ```idris
@@ -562,8 +558,7 @@ not at an op deep inside the layer chain.
 
 ### Deferred for follow-up
 
-- ~~F32 runtime implementation on MLX~~ — *Partially landed
-  2026-05-18 (mlx-runtime-fp64 plan).* The original plan's bullet
+- ~~F32 runtime implementation on MLX~~ — *Partially landed.* The original plan's bullet
   was inverted: mlx is hardcoded `mx::float32`, and what was
   missing was actually **fp64** support for the type-level
   `Compatible (MlxDev MCpu) F64` claim. RuntimeDType + per-dtype
@@ -577,8 +572,8 @@ not at an op deep inside the layer chain.
   `MlxDev MCpu` should set the CPU stream — currently both forward to
   the global `MLX_DEVICE` env var).
 - ~~F32 on tape backend — the C arena is `double*` throughout;
-  tape's `_f32` symbols are abort stubs since 2026-05-18.~~ —
-  **landed 2026-05-23**. Tape now ships F32 as a real training
+  tape's `_f32` symbols are abort stubs.~~ —
+  **landed**. Tape now ships F32 as a real training
   dtype: dedicated `float*` storage (`tape_arena_f32_from_doubles` /
   `tape_persistent_f32_from_doubles`), `tape_load_d` / `tape_store_d`
   dtype-aware element accessors, and a `.inc`-stamped F32 elementwise
@@ -600,7 +595,7 @@ not at an op deep inside the layer chain.
   bug, surfaced (not caused) by the dtype refactor.
 
 
-## Runtime dtype dispatch landed (2026-05-18)
+## Runtime dtype dispatch landed
 
 The "type-level only" qualifier from the original rollout has been
 substantially reduced. `RuntimeDType` — a separate capability
@@ -630,7 +625,7 @@ switches on it to pick the concrete C-side dtype. This is how the
 type-level `(d, dt)` pair drives both backend dispatch (via `d`) and
 dtype dispatch (via this tag) without a 2-D typeclass.
 
-The tag uses a **kind-major layout** (closed 2026-05-23, replaced
+The tag uses a **kind-major layout** (it replaced
 the original grow-as-needed `F32=0, F64=1, BF16=2, ...` scheme that
 caused the d4255db zero-init footgun):
 
@@ -705,7 +700,7 @@ promise delivered: the type system claim about precision is
 actually honored at runtime.
 
 
-## Per-build-mode dtype selection (2026-05-17)
+## Per-build-mode dtype selection
 
 Once the type system supports two valid configurations — `CPU` + `F64`
 everywhere except mlx-GPU, and `MlxDev MGpu` + `F32` on mlx-GPU — the
@@ -755,8 +750,7 @@ work for whichever device tag the caller pins.
 `lane_env=MLX_DEVICE=gpu`, exported to the recursive inner Make so
 BuildConfig regenerates for F32 mode. Wall-clock cost: ~13 min →
 ~30-60 min, dominated by Idris VM time (not the C-side; mlx GPU and
-CPU are similar at example scales per
-`project_mlx_gpu_environment.md`).
+CPU are similar at example scales).
 
 **Special-case examples that don't migrate.** `DTypePitch.idr` —
 its rejection demo (`failMlxGpuF64`) requires hardcoded `F64` and
@@ -774,19 +768,19 @@ real M-series surfaces F32-precision diffs from the F64 reference
 thresholds.
 
 
-## Ternary / Binary: sub-native dtypes (2026-06-01)
+## Ternary / Binary: sub-native dtypes
 
 `Ternary` (dtag 25, values {-1, 0, +1}) and `Binary` (dtag 24,
 reserved, values {-1, +1}) are the first dtypes whose intrinsic
-storage is sub-byte — 2 bits and 1 bit respectively. They land
-under #411 alongside BitNet b1.58 inference work. The IsDType
+storage is sub-byte — 2 bits and 1 bit respectively. They serve
+BitNet b1.58 inference. The IsDType
 instances use `dtypeBytes = 0` as a sentinel: any arithmetic that
 multiplies `numel * dtypeBytes` and reaches zero is a guaranteed
 loud crash, forcing callers onto the sub-byte-aware path
 (`tape_packed_bytes()` on tape, framework-native int8 storage on
 torch/mlx).
 
-The `LosslessTo` instances (shipped under #411 B1) capture the fact
+The `LosslessTo` instances capture the fact
 that {-1, 0, +1} fits exactly into every IEEE float, BFloat, and
 IntN m≥2 — there's no `FloatPrecision`-style metadata
 predicate to satisfy. Empty-body instances:
@@ -797,7 +791,7 @@ predicate to satisfy. Empty-body instances:
 -- + symmetric for Binary
 ```
 
-The `LosslessTo → UpcastableTo` bridge from F1 (#412) threads these
+The `LosslessTo → UpcastableTo` bridge threads these
 edges into `tcast`-typeclass resolution so `tcast` on a Ternary
 tensor works on every backend without an `UpcastableTo` instance
 per dtype-pair.
@@ -805,7 +799,7 @@ per dtype-pair.
 ### Per-backend physical storage diverges
 
 See `design-decisions.md` "Per-backend ternary storage —
-BitNet b1.58 (#411)" for the full rationale. The summary table:
+BitNet b1.58" for the full rationale. The summary table:
 
 | Backend | Physical storage | Bits/value |
 |---|---|---|

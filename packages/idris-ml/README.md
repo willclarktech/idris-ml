@@ -81,7 +81,7 @@ Array (Vect-of-Vect)  ->  Tensor (autograd)     ->  Nn (models-as-records)  ->  
 ```
 
 Module dependency order and the full development guide live in
-[CLAUDE.md](../../CLAUDE.md).
+[AGENTS.md](../../AGENTS.md).
 
 ## Backends
 

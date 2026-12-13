@@ -39,7 +39,7 @@ proofF16ToF64 : LosslessTo (Float 16) (Float 64)
 proofF16ToF64 = %search
 
 -- ---------------------------------------------------------------
--- F1 (#412): int/uint/bool → float lossless witnesses
+-- Int-overflow lossless-cast gate: int/uint/bool → float lossless witnesses
 -- ---------------------------------------------------------------
 --
 -- The float-only LosslessTo from A0.5 generalised to a typeclass
@@ -79,7 +79,7 @@ proofBoolToU8 : LosslessTo Bool (UInt 8)
 proofBoolToU8 = %search
 
 -- ---------------------------------------------------------------
--- B1 (#411): Ternary / Binary lossless witnesses
+-- BitNet b1.58: Ternary / Binary lossless witnesses
 -- ---------------------------------------------------------------
 --
 -- {-1, 0, +1} and {-1, +1} fit exactly into every IEEE float (the
@@ -107,7 +107,7 @@ proofBinaryToI8 : LosslessTo Binary (IntN 8)
 proofBinaryToI8 = %search
 
 -- ---------------------------------------------------------------
--- F1 (#412): UpcastableTo bridge — LosslessTo edges thread into
+-- Int-overflow lossless-cast gate: UpcastableTo bridge — LosslessTo edges thread into
 -- the existing tcast-resolution surface
 -- ---------------------------------------------------------------
 --

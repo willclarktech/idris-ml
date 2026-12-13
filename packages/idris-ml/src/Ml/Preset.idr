@@ -20,6 +20,8 @@ module Ml.Preset
 import Ml.BackendLib
 import Ml.Hardware
 
+%default total
+
 public export
 interface Preset (0 b : BackendLib) (0 h : Hardware) where
   presetExecutor : Type

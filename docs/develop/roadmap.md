@@ -1,15 +1,15 @@
 # Roadmap — publishable v1
 
-**Filed**: 2026-06-11 · **Synthesizes**: [`api-critique.md`](api-critique.md) (the evidence base —
+**Synthesizes**: [`api-critique.md`](api-critique.md) (the evidence base —
 verdicts, call-site counts, north-star API §N1–N9), [`glaive-survey.md`](glaive-survey.md) (naming
-verdict + the named-axis borrow), and the pre-existing High rows (user docs, publish). TODO.md rows
-remain the canonical backlog entries; this doc records the *sequence and dependencies* between them,
+verdict + the named-axis borrow), and the pre-existing High rows (user docs, publish). The backlog
+items stay the canonical entries; this doc records the *sequence and dependencies* between them,
 which a flat backlog can't.
 
 **Target**: a publishable v1 — the api-critique north-star API, then the user-facing docs overhaul
 written against it, then pack publication.
 
-## Decisions taken 2026-06-11
+## Decisions taken
 
 1. **Publish timing**: API rework → docs overhaul → publish. Publication is the moment the
    "no users → no backwards compatibility" free ride ends, so it comes last, against the polished
@@ -30,7 +30,7 @@ written against it, then pack publication.
    so nothing can silently re-execute and there is no extra sharing semantics to teach. Given up:
    integer-literal promotion. The dead `Num (Tensor …)` instance retires with nothing claiming its
    place.
-6. **Param naming** (adjusts api-critique §N5; leaf-name half amended 2026-06-11): hierarchical
+6. **Param naming** (adjusts api-critique §N5): hierarchical
    `scoped` combinators + `groupOf` for optimizer scoping are settled. Leaf names: **explicit for
    now, with a time-boxed derivation spike gated into the models-as-records row.** The original
    rejection of auto-derivation rested on a false premise — "Idris can't reflect record field
@@ -63,7 +63,7 @@ written against it, then pack publication.
    per-sequence forms. Under records there is no uniform interface forcing fake batched
    implementations; the type says what each module supports.
 9. **CLI parsing** (adjusts api-critique §N6's destination): leaves the library for a new
-   general-purpose zero-dep package `packages/idris-args/` (landed 2026-06-11), not the examples
+   general-purpose zero-dep package `packages/idris-args/`, not the examples
    package. The only off-the-shelf candidate in the nix toolchain, contrib's
    `System.Console.GetOpt`, has no failure channel in `ReqArg` (typed value errors can't name the
    flag) — judged not decent enough. `idris-args` depends on base only: typed readers
@@ -73,28 +73,27 @@ written against it, then pack publication.
 
 ## Workstream sequence
 
-Each workstream is a TODO.md row; sizes and evidence live there and in api-critique.md. Dependencies
+Sizes and evidence for each workstream live in api-critique.md. Dependencies
 are the arrows that matter — within a tier, rows are independent and can interleave.
 
-**First — the constraint bundle** (`Backend ex dt`, api-critique §S9/N1; shipped 2026-06-12). Mechanical but wide;
+**First — the constraint bundle** (`Backend ex dt`, api-critique §S9/N1; shipped). Mechanical but wide;
 every later refactor's diffs shrink after it, so nothing else starts first. Its opening commit also
 deletes the three zero-user epoch variants (`epochVarTensor`, `epochVarTensorMixed`,
 `epochVarTensorBatchMixed`) — no call sites, no migration.
 
 **Then, independently (any order, parallelizable)**:
-- Optimizer collapse (§S4; shipped 2026-06-12): `sgd`/`adam`/`adamW` × options record, schedules attach to the optimizer.
-- Construction facade + export boundary (§S1+§S10; shipped 2026-06-12): `tensor`/`param` × `InitSpec`; `prim__*`/`dt*`
+- Optimizer collapse (§S4; shipped): `sgd`/`adam`/`adamW` × options record, schedules attach to the optimizer.
+- Construction facade + export boundary (§S1+§S10; shipped): `tensor`/`param` × `InitSpec`; `prim__*`/`dt*`
   fenced into `Internal`/`Unsafe`; CI lint gate "zero `prim__` in examples".
-- Tensor expression ops (§S3/N3 as adjusted by decision 5; shipped 2026-06-12): `tgather`-style indexing + operator
+- Tensor expression ops (§S3/N3 as adjusted by decision 5; shipped): `tgather`-style indexing + operator
   aliases on plain tensors with bang notation; the 37-line DQN loss exhibit is the acceptance test.
-- Checkpoint surface + Math.idr demotion (§S6+§S3; shipped 2026-06-12): `save`/`load` over the coming `Params`
+- Checkpoint surface + Math.idr demotion (§S6+§S3; shipped): `save`/`load` over the coming `Params`
   interface, `LoadOpts`, typed errors; one loss vocabulary.
 
 **Then the two XL rows, in order, library surface only** (old surfaces coexist until the sweep):
-- Single `fit` driver + data redesign (§S5+§S7/N6+N7, engine pieces exported per decision 7; shipped
-  2026-06-13): `fit` over a user `Step`, `Dataset`/`Stream`; recurrent/two-phase become step-function folds.
+- Single `fit` driver + data redesign (§S5+§S7/N6+N7, engine pieces exported per decision 7; shipped): `fit` over a user `Step`, `Dataset`/`Stream`; recurrent/two-phase become step-function folds.
 - Models-as-records (§S2/N4+N5 as adjusted by decisions 4/6/8; depends on the bundle and `fit`;
-  shipped 2026-06-14):
+  shipped):
   `Params` + `Seq` (with `~~>`), batched-first where it earns it (closes the `applyVarBatch`
   `idris_crash` hole structurally), `LayerLikeMixed` tree dies, `scoped` + explicit leaf names +
   `groupOf` for params. **Absorbs the former "Reconsider layer / module naming" row** —
@@ -104,11 +103,11 @@ deletes the three zero-user epoch variants (`epochVarTensor`, `epochVarTensorMix
   + hooks; `register_buffer` vs `register_parameter`).
 
 **Then the surface finish**:
-- Transformers naming + `fromPretrained` (§S8; shipped 2026-06-15): `Hf*` → `Transformers.*`; dependent-pair loader.
+- Transformers naming + `fromPretrained` (§S8; shipped): `Hf*` → `Transformers.*`; dependent-pair loader.
 - `ML` umbrella + `ML.Simple` prelude (§N9; depends on everything above for what it exports; shipped
-  2026-06-18 — renamed to `Ml`/`Ml.Simple` with the `Ml.*` module nesting, 2026-07-27).
+  as `Ml`/`Ml.Simple` with the `Ml.*` module nesting).
 
-**Then the example migration sweep** (decision 2; closed 2026-06-19 — all examples on the new
+**Then the example migration sweep** (decision 2; closed: all examples on the new
 surface, old surfaces deleted and ratcheted; the multi-seed convergence campaign was deferred to its
 own row): every example once, to the final API, with the
 multi-seed convergence campaign per the alignment policy (PyTorch refs unchanged — hyperparameters
@@ -118,7 +117,7 @@ triggered). The sweep ends by **deleting the old surfaces** (`Network`/`AnyLayer
 that transitional scaffolding requires.
 
 **Then docs, then publish**:
-- User-facing documentation redesign (shipped 2026-07-26, row closed 2026-07-27 — see
+- User-facing documentation redesign (shipped; see
   CHANGELOG): written once, against the final API.
 - Publish to package managers (existing High row): blocked by the LICENSE row (the docs
   overhaul has shipped).
@@ -153,7 +152,7 @@ it *changes* one, the change is deliberate and recorded here.
 | Single-sample-first signatures | **changed** → batched-first where it earns it: dense/conv/transformer modules ship `[b, …]`; recurrent/memory modules keep per-sequence forms (decision 8) | api-critique §S2/S5 |
 | Mixed precision as parallel interface tree | **changed** → `fit` config | api-critique §S5 |
 | `Num (Tensor …)` instance | **changed** → deleted, nothing claims its place; operator aliases on plain tensors + bang replace it (decision 5 rejected `Num` on IO carriers) | api-critique §S10/N3 |
-| CLI arg parsing in `Train.idr` | **changed** → general-purpose zero-dep `packages/idris-args/` (landed 2026-06-11, decision 9), not the examples package | api-critique §N6 |
+| CLI arg parsing in `Train.idr` | **changed** → general-purpose zero-dep `packages/idris-args/` (decision 9), not the examples package | api-critique §N6 |
 | `Math.idr` parallel loss surface | **changed** → demoted/internal | api-critique §S3 |
 | Flat `Hf*` module names | **changed** → `Transformers.*` namespaces | api-critique §S8 |
 | LICENSE | **deferred** (blocks publish) | decision 3 above |

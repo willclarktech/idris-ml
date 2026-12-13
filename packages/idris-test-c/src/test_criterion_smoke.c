@@ -7,7 +7,7 @@
  * invokes `--xml=build/test-criterion-<b>.xml` so CI can consume the
  * JUnit XML report directly.
  *
- * Phase 0.3 (per /Users/admin/.claude/plans/modular-petting-minsky.md).
+ * Phase 0.3.
  */
 
 #include <criterion/criterion.h>

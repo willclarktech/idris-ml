@@ -8,6 +8,8 @@ import public Ml.Executor.Mlx.Training
 import Ml.Hardware
 import Ml.Preset
 
+%default total
+
 ----------------------------------------------------------------------
 -- Compatible (device, dtype) instances
 --
@@ -80,7 +82,7 @@ Compatible (MlxExecutor MGpu) I32 where
 -- DELIBERATELY NO `Compatible (MlxExecutor MGpu) F64` instance — Metal
 -- has no fp64. (Other Int* + bool stay unwired on both streams.)
 
--- Sub-byte quantization dtypes (#411 BitNet b1.58). CPU stream only —
+-- Sub-byte quantization dtypes (BitNet b1.58). CPU stream only —
 -- mlx's Metal sub-byte support requires custom kernels that arrive in
 -- B3. The CPU instance is enough to validate the typeclass surface +
 -- exercise pack/unpack via the shared C helpers.
@@ -155,7 +157,7 @@ public export
   primCreateFromHost = prim__createFromHostMlx (streamTag s)
 
 ----------------------------------------------------------------------
--- UserExecutorQuant instance (#411 BitNet b1.58)
+-- UserExecutorQuant instance (BitNet b1.58)
 ----------------------------------------------------------------------
 --
 -- Mlx unpacks the 2-bit codes to int8 at construction (storage is

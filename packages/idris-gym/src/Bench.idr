@@ -13,7 +13,7 @@ import Gym.ToyText.Blackjack
 import Gym.ToyText.CliffWalking
 import Gym.ToyText.Taxi
 
-%default partial
+%default total
 
 ----------------------------------------------------------------------
 -- Timing helper

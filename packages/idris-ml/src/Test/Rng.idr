@@ -1,5 +1,7 @@
 module Test.Rng
 
+import Control.Monad.Either
+import Data.IORef
 import Data.List
 import Data.String
 import System.File
@@ -13,6 +15,12 @@ tol = 0.0
 
 fixture : String
 fixture = "/tmp/idris-ml-test-rng.replay"
+
+malformedPath : String
+malformedPath = "/tmp/idris-ml-test-rng-malformed.replay"
+
+missingPath : String
+missingPath = "/tmp/idris-ml-test-rng-missing/none.replay"
 
 -- A replay file interleaves channels freely; each channel's draws come
 -- back in file order. `#` lines and blank lines are ignored.
@@ -36,77 +44,130 @@ fixtureText = unlines
 drawEnv : Source -> (Double, Source)
 drawEnv = Random.Source.next
 
+-- Load `fixture` and run `k`'s draws on it, failing the check by `name` if
+-- the fixture does not load or a draw it covers fails.
+withFixture : String -> (Replay -> Draw Bool) -> IO Bool
+withFixture name k = do
+  Right replay <- loadReplay fixture
+    | Left err => check (name ++ ": " ++ show err) False
+  Right ok <- runEitherT (k replay)
+    | Left err => check (name ++ ": " ++ show err) False
+  pure ok
+
+-- Write `text` to `path` and load it, expecting the load to fail.
+loadError : (path : String) -> (text : String) -> IO (Either String ReplayError)
+loadError path text = do
+  Right () <- writeFile path text
+    | Left err => pure (Left ("write " ++ path ++ ": " ++ show err))
+  Left err <- loadReplay path
+    | Right _ => pure (Left "loaded")
+  pure (Right err)
+
 export
 tests : List (IO Bool)
 tests =
   [ do Right () <- writeFile fixture fixtureText
-         | Left err => check ("write " ++ fixture ++ ": " ++ show err) False
-       replay <- loadReplay fixture
-       -- choice replays recorded decisions, ignoring the probabilities
-       c1 <- replay.rng.choice [0.9, 0.1]
-       c2 <- replay.rng.choice [0.9, 0.1]
-       check "choice channel replays decisions in order" (c1 == 1 && c2 == 0)
+         | Left err => liftIO $ check ("write " ++ fixture ++ ": " ++ show err) False
+       withFixture "choice channel replays decisions in order" $ \replay => do
+         -- choice replays recorded decisions, ignoring the probabilities
+         c1 <- replay.rng.choice [0.9, 0.1]
+         c2 <- replay.rng.choice [0.9, 0.1]
+         liftIO $ check "choice channel replays decisions in order" (c1 == 1 && c2 == 0)
 
-  , do replay <- loadReplay fixture
+  , withFixture "replay fixture" $ \replay => do
        u1 <- replay.rng.uniform
        u2 <- replay.rng.uniform
-       checkClose "uniform channel replays draws in order" (u1 * 1000 + u2) 500.125 tol
+       liftIO $ checkClose "uniform channel replays draws in order" (u1 * 1000 + u2) 500.125 tol
 
-  , do replay <- loadReplay fixture
+  , withFixture "replay fixture" $ \replay => do
        n1 <- replay.rng.normal
-       checkClose "normal channel replays its draw" n1 (-1.5) tol
+       liftIO $ checkClose "normal channel replays its draw" n1 (-1.5) tol
 
-  , do replay <- loadReplay fixture
+  , withFixture "replay fixture" $ \replay => do
        let (e1, s1) = drawEnv replay.envSource
            (e2, s2) = drawEnv s1
            (e3, _)  = drawEnv s2
-       checkClose "env channel is a Recorded Source (0.0 past the end)"
+       liftIO $ checkClose "env channel is a Recorded Source (0.0 past the end)"
                   (e1 * 100 + e2 * 10 + e3) 32.5 tol
 
   -- natRange shares the recorded decision channel with choice, so a
   -- recording's discrete outcomes replay in one consumption order.
-  , do replay <- loadReplay fixture
+  , withFixture "replay fixture" $ \replay => do
        n1 <- replay.rng.natRange 0 5
        c1 <- replay.rng.choice [0.9, 0.1]
-       check "natRange replays from the choice channel" (n1 == 1 && c1 == 0)
+       liftIO $ check "natRange replays from the choice channel" (n1 == 1 && c1 == 0)
 
   -- The stdlib parseDouble drops the sign when the integer part is zero
   -- ("-0.25" parses as +0.25 on the pinned toolchain, "-1.5" is fine), so
   -- loadReplay handles the sign itself. A normal draw is the one channel
   -- where negatives are routine.
-  , do replay <- loadReplay fixture
+  , withFixture "replay fixture" $ \replay => do
        _  <- replay.rng.normal
        n2 <- replay.rng.normal
-       checkClose "negative zero-integer-part draw keeps its sign" n2 (-0.25) tol
+       liftIO $ checkClose "negative zero-integer-part draw keeps its sign" n2 (-0.25) tol
 
   -- parseDouble's exponent path can land one ulp off the correctly
   -- rounded double, so exponent-form draws replay to parser rounding, not
   -- bit-for-bit (see loadReplay's doc).
-  , do replay <- loadReplay fixture
+  , withFixture "replay fixture" $ \replay => do
        _  <- replay.rng.uniform
        _  <- replay.rng.uniform
        u3 <- replay.rng.uniform
-       checkClose "exponent-form draw parses" u3 3.2e-5 1.0e-18
+       liftIO $ checkClose "exponent-form draw parses" u3 3.2e-5 1.0e-18
 
   -- Each mask line is one dropout call's whole keep-mask (1 = kept), and
-  -- calls consume lines in file order. Exhaustion and a bits/numel length
-  -- mismatch are loud crashes (`recordedMasks`), so neither is testable
-  -- in-process — same as the other channels' exhaustion.
-  , do replay <- loadReplay fixture
+  -- calls consume lines in file order.
+  , withFixture "replay fixture" $ \replay => do
        GivenBits b1 <- replay.masks.nextMask 4
-         | _ => check "mask channel replays keep-bits in order" False
+         | _ => liftIO $ check "mask channel replays keep-bits in order" False
        GivenBits b2 <- replay.masks.nextMask 2
-         | _ => check "mask channel replays keep-bits in order" False
-       check "mask channel replays keep-bits in order"
+         | _ => liftIO $ check "mask channel replays keep-bits in order" False
+       liftIO $ check "mask channel replays keep-bits in order"
              (b1 == [False, True, True, False] && b2 == [True, True])
 
-  , do FreshSeed a <- liveMasks.nextMask 10
-         | _ => check "live masks draw fresh seeds" False
-       FreshSeed b <- liveMasks.nextMask 10
+  , do Right (FreshSeed a, FreshSeed b) <- runEitherT [| (liveMasks.nextMask 10, liveMasks.nextMask 10) |]
          | _ => check "live masks draw fresh seeds" False
        check "live masks draw fresh seeds" (a /= b)
 
   , do rng <- liveRng
-       ns <- sequence (List.replicate 20 (rng.natRange 3 7))
+       Right ns <- runEitherT (sequence (List.replicate 20 (rng.natRange 3 7)))
+         | Left err => check ("live natRange stays in [lo, hi]: " ++ show err) False
        check "live natRange stays in [lo, hi]" (all (\n => n >= 3 && n <= 7) ns)
+
+  -- A fixture too short for the run: the draw past the end fails with the
+  -- channel it ran out of and the fixture, and a draw sequenced after it in
+  -- `Draw` does not run.
+  , do Right replay <- loadReplay fixture
+         | Left err => check ("a short fixture stops at the draw past its end: " ++ show err) False
+       ran <- newIORef (the Nat 0)
+       outcome <- runEitherT $ do
+         _ <- replay.rng.choice [0.5, 0.5]
+         _ <- replay.rng.choice [0.5, 0.5]
+         liftIO (modifyIORef ran S)
+         _ <- replay.rng.choice [0.5, 0.5]
+         liftIO (modifyIORef ran S)
+       after <- readIORef ran
+       let name = "a short fixture stops at the draw past its end (ran " ++ show after ++ ")"
+       case outcome of
+         Left (MkReplayError path (RanOut ChoiceDraws)) => check name (path == fixture && after == 1)
+         Left err                                       => check (name ++ ": " ++ show err) False
+         Right ()                                       => check name False
+
+  , do Right replay <- loadReplay fixture
+         | Left err => check ("a wrong-length mask reports both lengths: " ++ show err) False
+       Left (MkReplayError _ (MaskLength 4 3)) <- runEitherT (replay.masks.nextMask 3)
+         | _ => check "a wrong-length mask reports both lengths" False
+       check "a wrong-length mask reports both lengths" True
+
+  , do Right (MkReplayError path (NotADouble "half")) <- loadError malformedPath "uniform half\n"
+         | _ => check "a malformed fixture is refused with its line" False
+       check "a malformed fixture is refused with its line" (path == malformedPath)
+
+  , do Right (MkReplayError _ (UnrecognizedLine "draw 1")) <- loadError malformedPath "choice 0\ndraw 1\n"
+         | _ => check "an unknown channel is refused" False
+       check "an unknown channel is refused" True
+
+  , do Left (MkReplayError path (Unreadable _)) <- loadReplay missingPath
+         | _ => check "an unreadable fixture is refused" False
+       check "an unreadable fixture is refused" (path == missingPath)
   ]

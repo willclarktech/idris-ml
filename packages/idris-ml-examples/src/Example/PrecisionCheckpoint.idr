@@ -108,11 +108,13 @@ buildStream = do
 -- Linear-resource loss for fitSupervised.
 nllLossL : (1 _ : Linear 2 3 Ex F WithGrad) ->
            (Tensor [5, 2] Ex F NoGrad, Tensor [5, 3] Ex F NoGrad) ->
-           L IO {use = 1} (LPair (!* (Tensor [] Ex F WithGrad)) (Linear 2 3 Ex F WithGrad))
+           L IO {use = 1} (LPair (!* (Either ReplayError (Tensor [] Ex F WithGrad)))
+                                 (Linear 2 3 Ex F WithGrad))
 nllLossL model (x, tgt) = do
-  (MkBang out # model') <- forward {b=5} model (retypeGrad x)
+  (MkBang (Right out) # model') <- forward {b=5} model (retypeGrad x)
+    | (MkBang (Left err) # model') => pure1 (MkBang (Left err) # model')
   loss <- tnllLossMeanL {b=5} {n=3} out (retypeGrad tgt)
-  pure1 (MkBang loss # model')
+  pure1 (MkBang (Right loss) # model')
 
 ----------------------------------------------------------------------
 -- Eval — mean NLL loss over the 5 data points.
@@ -132,33 +134,36 @@ lossFrom predB = do
 -- Modes (linear surface; IO re-entry via run)
 ----------------------------------------------------------------------
 
-doSave : Config -> Optimizer Ex -> IO Bool
+doSave : Config -> Optimizer Ex -> IO (Either ReplayError Bool)
 doSave cfg opt = Control.Linear.LIO.run $ do
   model <- runInitL (linear {i=2} {o=3})
   bs <- liftIO1 buildStream
   liftIO1 $ putStrLn $ "Training " ++ show cfg.epochs ++ " epochs"
-  (MkBang _ # trained) <- fitSupervised opt nllLossL bs (simpleConfig cfg.epochs) model
+  (MkBang (Right _) # trained) <- fitSupervised opt nllLossL bs (simpleConfig cfg.epochs) model
+    | (MkBang (Left err) # trained) => do discard trained; pure (Left err)
   infer <- eval trained
   ein <- liftIO1 evalInput
-  (MkBang predB # infer') <- forward {b=5} infer ein
+  (MkBang (Right predB) # infer') <- forward {b=5} infer ein
+    | (MkBang (Left err) # infer') => do discard infer'; pure (Left err)
   discard infer'
   liftIO1 $ do
     trainedLoss <- lossFrom predB
     putStrLn $ "Trained eval loss: " ++ show trainedLoss
     ok <- (== Right ()) <$> saveAll {ex=Ex} cfg.path
     putStrLn $ (if ok then "Saved to " else "FAILED to save to ") ++ cfg.path
-    pure ok
+    pure (Right ok)
 
 -- Load mode: forward once pre-load and once post-load, threading the (linear)
 -- inference model between the two so both reads are single-owner. `load`
 -- mutates the C param registry by name (the model value is unchanged), so the
 -- post-load forward reflects the loaded weights.
-doLoad : (allowCast : Bool) -> Config -> IO Bool
+doLoad : (allowCast : Bool) -> Config -> IO (Either ReplayError Bool)
 doLoad allowCast cfg = Control.Linear.LIO.run $ do
   model <- runInitL (linear {i=2} {o=3})
   infer <- eval model
   ein <- liftIO1 evalInput
-  (MkBang predPre # infer') <- forward {b=5} infer ein
+  (MkBang (Right predPre) # infer') <- forward {b=5} infer ein
+    | (MkBang (Left err) # infer') => do discard infer'; pure (Left err)
   liftIO1 $ do
     initLoss <- lossFrom predPre
     putStrLn $ "Pre-load eval loss: " ++ show initLoss
@@ -168,13 +173,14 @@ doLoad allowCast cfg = Control.Linear.LIO.run $ do
   let label : String
       label = if allowCast then "load-cast" else "load-strict"
   liftIO1 $ putStrLn $ (if ok then "Loaded (" ++ label ++ ") from " else "FAILED to load (" ++ label ++ ") from ") ++ cfg.path
-  (MkBang predPost # infer'') <- forward {b=5} infer' ein
+  (MkBang (Right predPost) # infer'') <- forward {b=5} infer' ein
+    | (MkBang (Left err) # infer'') => do discard infer''; pure (Left err)
   discard infer''
   liftIO1 $ do
     when ok $ do
       loadedLoss <- lossFrom predPost
       putStrLn $ "Post-load eval loss: " ++ show loadedLoss
-    pure ok
+    pure (Right ok)
 
 ----------------------------------------------------------------------
 -- Main
@@ -199,13 +205,14 @@ main = do
   putStrLn $ "=== PrecisionCheckpoint [" ++ backendName {ex=Ex}
            ++ "] mode=" ++ cfg.mode ++ " ==="
 
-  result <- case cfg.mode of
+  outcome <- case cfg.mode of
     "save"        => doSave cfg opt
     "load-strict" => doLoad False cfg
     "load-cast"   => doLoad True cfg
     _             => do
       putStrLn "Unknown mode. Use --mode save|load-strict|load-cast"
       exitFailure
+  result <- either (die . show) pure outcome
 
   let actual = if result then "pass" else "fail"
   putStrLn $ "Outcome: " ++ actual

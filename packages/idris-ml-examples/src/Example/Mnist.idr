@@ -142,11 +142,12 @@ mkModel msrc = do
 -- banged scalar loss beside the rebuilt model.
 nllLossL : (1 _ : Model) ->
            (Tensor [BatchSize, InputDim] Ex F NoGrad, Tensor [BatchSize, NumClasses] Ex F NoGrad) ->
-           L IO {use = 1} (LPair (!* (Tensor [] Ex F WithGrad)) Model)
+           L IO {use = 1} (LPair (!* (Either ReplayError (Tensor [] Ex F WithGrad))) Model)
 nllLossL model (x, tgt) = do
-  (MkBang out # model') <- forwardSeq {b = BatchSize} model (retypeGrad x)
+  (MkBang (Right out) # model') <- forwardSeq {b = BatchSize} model (retypeGrad x)
+    | (MkBang (Left err) # model') => pure1 (MkBang (Left err) # model')
   loss <- tnllLossMeanL {b = BatchSize} {n = NumClasses} out (retypeGrad tgt)
-  pure1 (MkBang loss # model')
+  pure1 (MkBang (Right loss) # model')
 
 ----------------------------------------------------------------------
 -- Evaluation: argmax accuracy over the full test set, EvalChunk at a time
@@ -177,11 +178,12 @@ evalChunks : (1 _ : Seq InputDim NumClasses Ex F NoGrad) ->
              DataStream (Tensor [EvalChunk, InputDim] Ex F NoGrad,
                          Tensor [EvalChunk, NumClasses] Ex F NoGrad) ->
              Nat -> Nat ->
-             L IO {use = 1} (LPair (!* Nat) (Seq InputDim NumClasses Ex F NoGrad))
-evalChunks m _  Z     hits = pure1 (MkBang hits # m)
+             L IO {use = 1} (LPair (!* (Either ReplayError Nat)) (Seq InputDim NumClasses Ex F NoGrad))
+evalChunks m _  Z     hits = pure1 (MkBang (Right hits) # m)
 evalChunks m st (S k) hits = do
   batch <- liftIO1 st.next
-  (MkBang predB # m') <- forwardSeq {b = EvalChunk} m (fst batch)
+  (MkBang (Right predB) # m') <- forwardSeq {b = EvalChunk} m (fst batch)
+    | (MkBang (Left err) # m') => pure1 (MkBang (Left err) # m')
   evalChunks m' st k (hits + correctIn predB (snd batch))
 
 ----------------------------------------------------------------------
@@ -232,7 +234,11 @@ main = do
 
   -- Live: fresh dropout seeds per forward. --replay: the recorded run's
   -- draws; the dropout layer consumes its mask channel.
-  replay <- if cfg.replay == "" then liveReplay else loadReplay cfg.replay
+  replay <- case cfg.replay of
+              ""  => liveReplay
+              pth => do Right replay <- loadReplay pth
+                          | Left err => die (show err)
+                        pure replay
 
   putStrLn "=== MNIST: Convolutional Neural Network ==="
   putStrLn $ "Config: lr=" ++ show cfg.lr ++ " epochs=" ++ show cfg.epochs
@@ -268,20 +274,22 @@ main = do
   -- post-train eval): a collated batch is an intermediate arena tensor, so each
   -- training step's `optimizer_step` → `arena_reset` would dangle a batch
   -- pre-fetched before the loop (a use-after-free at eval).
-  Control.Linear.LIO.run $ do
+  outcome <- Control.Linear.LIO.run $ do
     model <- runInitL (mkModel replay.masks)
     -- Replays the reference's weights and batch under IDRISML_ORACLE_LOAD;
     -- returns `bs` untouched otherwise. See scripts/check-step-oracle.py.
     bs2 <- liftIO1 (oracleBatchStream {ex = ExampleExecutor} bs)
-    (MkBang (epochsDone, finalLoss) # trained) <-
+    (MkBang (Right (epochsDone, finalLoss)) # trained) <-
       fitSupervised opt nllLossL bs2 (patienceConfig cfg.epochs cfg.patience) model
+      | (MkBang (Left err) # trained) => do discard trained; pure (Left err)
     liftIO1 (putStrLn "")
     infer <- eval trained
-    (MkBang hits # infer') <-
+    (MkBang (Right hits) # infer') <-
       evalChunks infer
                  (normalizedStream {b = EvalChunk}
                     (batched {b = EvalChunk} {i = InputDim} {o = NumClasses} testStream))
                  EvalChunks 0
+      | (MkBang (Left err) # infer') => do discard infer'; pure (Left err)
     discard infer'
     liftIO1 $ do
       let acc = cast {to=Double} hits / cast {to=Double} (EvalChunk * EvalChunks)
@@ -292,3 +300,5 @@ main = do
                                ("epochs", show epochsDone),
                                ("loss", show finalLoss),
                                ("seed", show cfg.seed)]
+    pure (Right ())
+  either (die . show) pure (the (Either ReplayError ()) outcome)

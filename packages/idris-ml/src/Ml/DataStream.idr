@@ -15,6 +15,8 @@ import Ml.Dataset
 import Ml.Executor
 import Ml.Tensor
 
+%default total
+
 ----------------------------------------------------------------------
 -- C FFI: seeded per-stream index array (Fisher-Yates over an embedded
 -- xoshiro256++ state). Each stream's shuffle order is reproducible from
@@ -85,6 +87,8 @@ pullSample spec (MkDataset sz itm) arr sizeI posRef = do
   writeIORef posRef (pos' + 1)
   case natToFin natIdx sz of
     Just fin => itm fin
+    -- Unreachable: the C index array holds a permutation of [0, sz), so natToFin
+    -- always succeeds for sz > 0, and a size-0 dataset has no index to pull.
     Nothing  => assert_total $ idris_crash "DataStream.stream: index out of range"
 
 ||| Iterate a `Dataset` as a stream of single samples in (shuffled)

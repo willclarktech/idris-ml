@@ -25,7 +25,7 @@ The Idris-side wrapper (`Tokenizer.idr`) calls this script via
 parses. ~1s of Python startup per call — acceptable because the
 caller pattern is "tokenize the prompt once, generate N tokens
 in-process, detokenize the result once". For perf-critical workloads
-a Rust-FFI backing is filed as a future row in TODO.md.
+a Rust-FFI backing is not yet done.
 """
 
 from __future__ import annotations

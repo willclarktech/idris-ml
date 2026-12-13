@@ -2,6 +2,8 @@
 ||| linkage-capability marker, and `HardwareClass`.
 module Ml.Executor.Core.Kind
 
+%default total
+
 ----------------------------------------------------------------------
 -- `Executor` kind alias
 --

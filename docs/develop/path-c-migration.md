@@ -1,8 +1,8 @@
 # Path C migration
 
 > **Historical record.** Documents the Path-C migration as executed — this file
-> is the V1→V2 name decoder. Later renames (Executor spellings 2026-06-06,
-> `Ml.*` module nesting 2026-07-27) are not reflected in its examples.
+> is the V1→V2 name decoder. Later renames (Executor spellings,
+> `Ml.*` module nesting) are not reflected in its examples.
 
 The Path C migration moved the autograd value's tensor shape onto the value
 itself, deleted the V1 surface, and renamed the canonical types. Bit-identical
@@ -80,7 +80,7 @@ The migration shipped over five logical commits:
 | `toDoubleNetwork` | same as above — no `Variable d` → `Double` conversion path |
 | `Endofunctor.emap` over Network | V2 names at construction, so `emap (prefixParamId "actor_") net` is unnecessary |
 | Pure-Idris `Optimizer` | V1's per-paramId-Double interface couldn't express per-element updates on consolidated tensor params; was vestigial |
-| `Debug` module (`debugForward`, NTM diagnostics) | V1's `debugForward` required `toDoubleNetwork`. NTM-specific diagnostics (`addrEntropy`, `peakMass`, sequential-walker detection) — see TODO.md follow-up |
+| `Debug` module (`debugForward`, NTM diagnostics) | V1's `debugForward` required `toDoubleNetwork`. NTM-specific diagnostics (`addrEntropy`, `peakMass`, sequential-walker detection) — follow-up not yet done |
 | Network-level `toDevice` | Per-layer mapping over typed state records is non-trivial; tracked as follow-up. Single-tensor `toDevice` covers manual transfer |
 
 ## Identifier search-and-replace cheat sheet
@@ -130,7 +130,7 @@ The branch is a Pareto improvement over `main`:
 - All unit tests + smoke gate green on tape + mlx + torch
 - Curriculum, toDevice surface preserved
 
-**Not blocking but tracked in `TODO.md`**
+**Not blocking, not yet done**
 - TensorBoard-style file sink for debugging (Medium priority)
 - Precision type parameter for F32/BF16/FP16 mixed-precision (Medium priority,
   out of scope until CUDA support lands)

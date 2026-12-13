@@ -8,6 +8,8 @@ import public Ml.Executor.Tape.Training
 import Ml.Hardware
 import Ml.Preset
 
+%default total
+
 ----------------------------------------------------------------------
 -- UserExecutorTransfer instance (cross-backend transfer surface)
 --
@@ -66,7 +68,7 @@ UserExecutorTransfer TapeExecutor where
   primCreateFromHost = prim__createFromHostTape
 
 ----------------------------------------------------------------------
--- UserExecutorQuant instance (#411 BitNet b1.58)
+-- UserExecutorQuant instance (BitNet b1.58)
 ----------------------------------------------------------------------
 --
 -- Tape stores ternary weights as packed 2-bit codes (4 values/byte)

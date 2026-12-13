@@ -309,7 +309,7 @@ trailing `n_consts` entries.
 
 **Important measurement caveat**: the first round of comparisons
 were ad-hoc `time make ...` wrappers that bounced around the VM
-noise envelope (±15-20% per `feedback_vm_perf_noise`). The
+noise envelope (±15-20%). The
 canonical numbers below are from `scripts/perf-run.sh` logged to
 `perf-log.jsonl` (commit `1abc206`+); back-fill on 2026-05-12
 showed most ad-hoc CPU deltas collapsed within noise. Treat the
@@ -358,8 +358,7 @@ fun_id caching) and 6 (shape-change handling) — mlx's
 case (which is what all our examples are), and explicit caching
 would be incremental work for a marginal observability win.
 
-Open follow-up: build a GPU-friendly example (filed in `TODO.md`
-Medium Priority) to settle whether GPU compile is unambiguously
+Open follow-up: build a GPU-friendly example (not yet done) to settle whether GPU compile is unambiguously
 the right default.
 
 ### Follow-up update (2026-05-14): GptLarge measured — preliminary verdict needs caveats
@@ -451,7 +450,7 @@ should *visibly* dominate the C-total picture and we re-run this
 matrix to settle the wallclock side.
 
 `MLX_DEVICE=cpu` stays the default for now. The GPU-friendly-example
-deliverable from `TODO.md` is "partial" — the example and measurements
+deliverable is "partial" — the example and measurements
 exist, but the GPU-wins outcome is blocked on the fused-optimizer
 prerequisite. Verdict re-opens after that lands.
 

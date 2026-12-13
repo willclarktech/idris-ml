@@ -183,7 +183,7 @@ def _shuffle_tags(perms: list[list[int]], t_len: int, n_envs: int) -> list[float
     """Tags that make the Idris tag-sort shuffle reproduce each recorded
     permutation.
 
-    `Example.Ppo.shuffleIO` draws one uniform per element of its prepped list
+    `Example.Ppo.shuffle` draws one uniform per element of its prepped list
     and sorts by it, so any target permutation is reachable by handing element
     `i` the tag `position(i) / total`. The two sides flatten differently —
     Idris env-major (element i = env * T + t), the reference time-major (flat

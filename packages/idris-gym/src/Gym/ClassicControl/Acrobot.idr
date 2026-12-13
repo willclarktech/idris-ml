@@ -4,6 +4,8 @@ import Data.Vect
 
 import Gym.Env
 
+%default total
+
 ----------------------------------------------------------------------
 -- Acrobot-v1 (Gymnasium-compatible)
 --

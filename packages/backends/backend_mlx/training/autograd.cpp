@@ -94,7 +94,7 @@ static void mlx_sweep_generation(long block_start) {
 	// ArrayDesc nodes owned (transitively) by a Tensor that the same sweep
 	// is about to free, the deletion-order race materializes as a SIGBUS
 	// deep in ~ArrayDesc on a corrupted child (intermittent transformer
-	// mlx-gpu crash, see TODO.md). Evaluating up-front collapses every
+	// mlx-gpu crash). Evaluating up-front collapses every
 	// graph to a concrete buffer, so each ~mx::array becomes a leaf decref.
 	std::vector<mx::array> to_eval;
 	to_eval.reserve(all_tensors.size() * 2);

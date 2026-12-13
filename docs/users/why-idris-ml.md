@@ -231,7 +231,7 @@ And what about dimensions that only arrive at runtime? This is where idris-ml's 
 
 ```idris
 case decEq (hidden cfg) (numHeads cfg * headDim cfg) of
-  No _     => pure (Left (ConfigError "n_embd not divisible by n_head"))
+  No _     => pure (Left (HiddenNotDivisibleByHeads (hidden cfg) (numHeads cfg)))
   Yes prfH => hfGpt2Model {hidden = hidden cfg} {numHeads = numHeads cfg} {prfH} ...
 ```
 
@@ -446,7 +446,7 @@ Individual *tensors* are deliberately not linear: reverse-mode autograd needs th
 Run this section live: [`tutorials/05_model_ownership.ipynb`](../../packages/jupyter/notebooks/tutorials/05_model_ownership.ipynb).
 
 > [!NOTE]
-> Tensors have one ownership hazard of their own: a handle can outlive the memory scope that backs it. Counting uses is the wrong check for that; the planned mechanism is region types, a scope parameter in the style of Haskell's `runST` (see [the backlog](../../TODO.md)).
+> Tensors have one ownership hazard of their own: a handle can outlive the memory scope that backs it. Counting uses is the wrong check for that; the planned mechanism is region types, a scope parameter in the style of Haskell's `runST` (not yet implemented).
 
 ---
 

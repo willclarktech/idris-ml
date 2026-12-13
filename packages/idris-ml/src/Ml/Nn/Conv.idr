@@ -70,7 +70,7 @@ public export
           outFlat = outC * (ConvOutDim h kH padH * ConvOutDim w kW padW)
           out2d   = primReshape2d {ex} outT bI (cast {to=Int} outFlat)
       in MkTensor out2d Nothing)
-    pure1 (MkBang y # MkConv2D ker bias)
+    pure1 (MkBang (Right y) # MkConv2D ker bias)
 
 ||| Construct a `Conv2D` inside an `Init` derivation. Kaiming-uniform kernel
 ||| `U(±1/√fan_in)` with fan_in = inC·kH·kW, zero bias. Registers
@@ -88,7 +88,7 @@ public export
 ||| measured init rather than implementation. `Uniform` also routes through
 ||| the host-buffer fill instead of a fused per-backend RNG, so conv init is
 ||| now identical across tape / torch / mlx by construction.
-export partial
+export
 conv2d : KnownGrad g => {0 ex : Executor} -> Backend ex dt =>
          {inC, outC, h, w, kH, kW, padH, padW : Nat} ->
          Init (Conv2D inC outC h w kH kW padH padW
@@ -103,9 +103,10 @@ conv2d = do
   bias <- liftIO $ param {ex} {dt} {dims=[outC]} (name ++ ".bias") Zeros
   case sgrad {g} of
     SWithGrad => pure (MkConv2D ker bias)
-    SNoGrad   => do ker'  <- liftIO (weakenGrad ker)
-                    bias' <- liftIO (weakenGrad bias)
-                    pure (MkConv2D ker' bias')
+    SNoGrad   => liftIO $ Prelude.do
+      ker'  <- weakenGrad ker
+      bias' <- weakenGrad bias
+      pure (MkConv2D ker' bias')
 
 ----------------------------------------------------------------------
 -- Conv1D
@@ -153,13 +154,13 @@ public export
           outFlat = outC * ConvOutDim len kL pad
           out2d   = primReshape2d {ex} outT bI (cast {to=Int} outFlat)
       in MkTensor out2d Nothing)
-    pure1 (MkBang y # MkConv1D ker bias)
+    pure1 (MkBang (Right y) # MkConv1D ker bias)
 
 ||| Construct a `Conv1D` inside an `Init` derivation. Kaiming-uniform kernel
 ||| `U(±1/√fan_in)` with fan_in = inC·kL, zero bias — the `conv2d` contract
 ||| above, matching `nn.Conv1d` + `torch_ref.init.init_conv_`. Registers
 ||| `<scope>.conv1d_<n>.weight` (kernel) / `.bias`.
-export partial
+export
 conv1d : KnownGrad g => {0 ex : Executor} -> Backend ex dt =>
          {inC, outC, len, kL, pad : Nat} ->
          Init (Conv1D inC outC len kL pad
@@ -174,6 +175,7 @@ conv1d = do
   bias <- liftIO $ param {ex} {dt} {dims=[outC]} (name ++ ".bias") Zeros
   case sgrad {g} of
     SWithGrad => pure (MkConv1D ker bias)
-    SNoGrad   => do ker'  <- liftIO (weakenGrad ker)
-                    bias' <- liftIO (weakenGrad bias)
-                    pure (MkConv1D ker' bias')
+    SNoGrad   => liftIO $ Prelude.do
+      ker'  <- weakenGrad ker
+      bias' <- weakenGrad bias
+      pure (MkConv1D ker' bias')

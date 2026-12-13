@@ -9,6 +9,8 @@ module Ml.Simple
 import public Ml
 import public Ml.Config
 
+%default total
+
 ||| The build's default executor (e.g. `TapeExecutor`, `TorchExecutor TMps`).
 public export
 Ex : Type

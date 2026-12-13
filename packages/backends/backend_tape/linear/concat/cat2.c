@@ -9,7 +9,7 @@
  * silently broke HfLlama's per-row applyRmsNorm2d fold which builds a
  * [seq, hidden] result by stacking [1, hidden] rows — every cat call
  * silently flattened the accumulator to rank-1, then downstream
- * narrow + RoPE broadcasts blew up on shape mismatch (#396).
+ * narrow + RoPE broadcasts blew up on shape mismatch.
  *
  * Stores a as arg1, b as arg2, scalar_arg = split point (a->shape[0]).
  * Backward splits along the row axis and scatters back.

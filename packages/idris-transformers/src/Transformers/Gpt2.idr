@@ -37,6 +37,7 @@ import Decidable.Equality
 import Language.Reflection
 import Language.Reflection.Util
 
+import JSON.Parser
 import Ml.Backend
 import Ml.Checkpoint
 import Ml.Compat.Random
@@ -50,7 +51,8 @@ import Ml.Sampler
 import Ml.Tensor
 
 import Transformers.Common
-import Transformers.Config
+
+%default total
 
 %language ElabReflection
 
@@ -158,10 +160,14 @@ packDs : AnyPtr -> Int -> Vect n Double -> AnyPtr
 packDs buf _   []        = buf
 packDs buf off (x :: xs) = packDs (prim__setDouble buf off x) (off + 1) xs
 
+-- Not total: loops forever on a negative count.
+covering
 zeroBuf : AnyPtr -> Int -> Int -> AnyPtr
 zeroBuf buf _   0 = buf
 zeroBuf buf off n = zeroBuf (prim__setDouble buf off 0.0) (off + 1) (n - 1)
 
+-- Not total: loops forever on a negative count.
+covering
 fillConst : AnyPtr -> Int -> Int -> Double -> AnyPtr
 fillConst buf _ 0 _   = buf
 fillConst buf off n v =
@@ -393,6 +399,9 @@ applyConv1D2d (MkGpt2Conv1D w b) x = ioRerun (\_ =>
 
 -- Fill the strict upper triangle of an n×n buffer with 1.0. Used for
 -- the causal mask. Shared routine with `Transformers.Llama`'s `writeCausalMask`.
+-- Not total: the recursion raises the Int counters `i` and `j` towards `n`,
+-- a decrease size-change checking cannot see.
+covering
 writeCausalMask : AnyPtr -> Int -> Int -> Int -> AnyPtr
 writeCausalMask buf i j n =
   if i >= n then buf
@@ -547,6 +556,8 @@ applyEmbedLookup2d {seqLen} {hidden} (MkEmbedding w) tokens = ioRerun (\_ =>
 ||| (matching the convention used by Transformers.Bert's `posIds`). The caller
 ||| materialises `[0, 1, ..., seqLen-1]`.
 public export
+-- Not total: calls `writeCausalMask`.
+covering
 hfGpt2Forward : {0 ex : Executor} -> UserExecutorTraining ex => RuntimeDType dt => Linked ex => Compatible ex dt =>
                 {seqLen, vocab, hidden, numLayers, numHeads, headDim, intermediate, maxPos : Nat}
              -> {auto prf : hidden = numHeads * headDim}
@@ -577,6 +588,8 @@ hfGpt2Forward {seqLen} {hidden} {numHeads} {headDim} model tokenIds posIds = do
 ||| logits for each position. Same reconstitution pattern as Transformers.Bert's
 ||| `applyMlmHead`.
 public export
+-- Not total: calls `hfGpt2Forward`.
+covering
 hfGpt2ForwardLm : {0 ex : Executor} -> UserExecutorTraining ex => RuntimeDType dt => Linked ex => Compatible ex dt =>
                   {seqLen, vocab, hidden, numLayers, numHeads, headDim, intermediate, maxPos : Nat}
                -> {auto prf : hidden = numHeads * headDim}
@@ -595,6 +608,8 @@ hfGpt2ForwardLm {hidden} {vocab} {numHeads} {headDim} model tokenIds posIds = do
 ||| read-only LM forward, return the `[seqLen, vocab]` logits (banged) beside the
 ||| rebuilt model (single-owner per forward; see `hfBertSeqClassifyForwardL`).
 export
+-- Not total: calls `hfGpt2ForwardLm`.
+covering
 hfGpt2ForwardLmL : {0 ex : Executor} -> UserExecutorTraining ex => RuntimeDType dt => Linked ex => Compatible ex dt =>
                    {seqLen, vocab, hidden, numLayers, numHeads, headDim, intermediate, maxPos : Nat}
                 -> {auto prf : hidden = numHeads * headDim}
@@ -625,7 +640,7 @@ Gpt2Model cfg ex dt g =
 export
 readGpt2Config : String -> IO (Either LoadError Gpt2Config)
 readGpt2Config path = do
-  Right j <- readConfigFile path
+  Right j <- readJsonFile path
     | Left e => pure (Left e)
   pure $ do
     vocabSize    <- natField   j "vocab_size"
@@ -651,8 +666,7 @@ fromPretrained dir = do
   Right cfg <- readGpt2Config (dir ++ "/config.json")
     | Left e => pure (Left e)
   case decEq (hidden cfg) (numHeads cfg * headDim cfg) of
-    No _ => pure (Left (ConfigError ("n_embd " ++ show (hidden cfg)
-                                       ++ " not divisible by n_head " ++ show (numHeads cfg))))
+    No _ => pure (Left (HiddenNotDivisibleByHeads (hidden cfg) (numHeads cfg)))
     Yes prfH => do
       model <- hfGpt2Model {ex} {dt} {g}
                  {vocab        = vocabSize cfg}

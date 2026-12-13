@@ -15,6 +15,8 @@ import Data.Vect
 import Ml.Executor
 import Ml.Tensor
 
+%default total
+
 ----------------------------------------------------------------------
 -- RoPE — Rotary Position Embeddings (Su et al 2021, Llama variant)
 ----------------------------------------------------------------------
@@ -146,6 +148,9 @@ llamaInvFreq headDim base scaling =
 -- Write cos(m * freq[i]) at offset (m * halfDim + i) into the buffer.
 -- Recursive over (pos, fi) — same pattern as Transformer.idr's writePE.
 -- Caller materialises the buffer via prim__allocDoubles.
+-- Not total: the recursion raises the Int counters `pos` and `i` towards
+-- `sLen` and `halfDim`, a decrease size-change checking cannot see.
+covering
 writeCosTable : AnyPtr -> (halfDim : Int) -> (sLen : Int)
              -> (freqs : List Double)
              -> (pos : Int) -> (i : Int)
@@ -164,6 +169,8 @@ writeCosTable buf halfDim sLen freqs pos i =
     getAt []        _ = Nothing
     getAt (x :: xs) k = if k <= 0 then Just x else getAt xs (k - 1)
 
+-- Not total: same Int-counter recursion as `writeCosTable`.
+covering
 writeSinTable : AnyPtr -> (halfDim : Int) -> (sLen : Int)
              -> (freqs : List Double)
              -> (pos : Int) -> (i : Int)
@@ -209,6 +216,8 @@ record RoPETables (maxPos : Nat) (headDim : Nat)
 |||   `base`     : rope_theta (Llama 3 = 500000).
 |||   `scaling`  : NTK scaling params (use `llama3Scaling` for default).
 export
+-- Not total: calls `writeCosTable` / `writeSinTable`.
+covering
 buildLlamaRoPETables : {0 ex : Executor} -> Backend ex dt
                     => {maxPos, headDim : Nat}
                     -> (base : Double)
@@ -312,7 +321,7 @@ applyRopeL tables positionOffset input = liftIO1 (applyRope tables positionOffse
 -- numpy-style broadcasting fills the unit head dim. Replaces the
 -- Idris-side per-head loop that, on Llama-3.2-1B (32 heads × 2 ops
 -- × 16 layers), accounted for ~80% of forward op count — see
--- `docs/develop/perf-changes.md` 2026-05-30 entry on #399.
+-- `docs/develop/perf-changes.md` 2026-05-30 entry on all-heads RoPE.
 --
 -- Caveat: relies on the elementwise primitives' rank-3 × rank-3
 -- broadcast support. Tape's general_bcast path handles this (up to

@@ -13,6 +13,8 @@
 #include <string.h>
 #ifdef __APPLE__
 #include <Accelerate/Accelerate.h> // IWYU pragma: keep — umbrella; provides cblas_* + Cblas*
+#elif defined(TAPE_HAVE_CBLAS)
+#include <cblas.h>
 #endif
 #include "../../tape.h"
 #include "../../arena.h"
@@ -31,7 +33,7 @@ static TensorHandle tensor_mv_f32(TensorHandle hmat, TensorHandle hvec) {
 	if (m == 0 || n == 0)
 		return tape_zero_tensor(out_shape, 1, DT_F32, mat->requires_grad || vec->requires_grad);
 	float* out_data = arena_alloc(m * sizeof(float));
-#ifdef __APPLE__
+#ifdef TAPE_HAVE_CBLAS
 	// NOLINTNEXTLINE(misc-include-cleaner): BLAS symbols via Accelerate umbrella
 	cblas_sgemv(CblasRowMajor, CblasNoTrans, m, n, 1.0f, (const float*)mat->data, n,
 	            (const float*)vec->data, 1, 0.0f, out_data, 1);
@@ -71,7 +73,7 @@ TensorHandle tensor_mv(TensorHandle hmat, TensorHandle hvec) {
 	if (m == 0 || n == 0)
 		return tape_zero_tensor(out_shape, 1, DT_F64, mat->requires_grad || vec->requires_grad);
 	double* out_data = arena_alloc(m * sizeof(double));
-#ifdef __APPLE__
+#ifdef TAPE_HAVE_CBLAS
 	// NOLINTNEXTLINE(misc-include-cleaner): BLAS symbols via Accelerate umbrella
 	cblas_dgemv(CblasRowMajor, CblasNoTrans, m, n, 1.0, mat->data, n, vec->data, 1, 0.0, out_data,
 	            1);
@@ -113,7 +115,7 @@ static void tape_backward_mv(TapeEntry* e) {
 				for (int jj = 0; jj < n_mv; jj++)
 					tape_grad_add_d(a, ii * n_mv + jj, tape_grad_load_d(r, ii) * x_vals[jj]);
 		} else {
-#ifdef __APPLE__
+#ifdef TAPE_HAVE_CBLAS
 			/* A.grad [m,n] += grad [m] * x^T [n] — rank-1 outer product */
 			// NOLINTNEXTLINE(misc-include-cleaner): BLAS symbols via Accelerate umbrella
 			cblas_dger(CblasRowMajor, m_mv, n_mv, 1.0, r->grad, 1, x_vals, 1, a->grad, n_mv);
@@ -135,7 +137,7 @@ static void tape_backward_mv(TapeEntry* e) {
 				tape_grad_add_d(b, jj, s);
 			}
 		} else {
-#ifdef __APPLE__
+#ifdef TAPE_HAVE_CBLAS
 			// NOLINTNEXTLINE(misc-include-cleaner): BLAS symbols via Accelerate umbrella
 			cblas_dgemv(CblasRowMajor, CblasTrans, m_mv, n_mv, 1.0, a->data, n_mv, r->grad, 1, 1.0,
 			            b->grad, 1);

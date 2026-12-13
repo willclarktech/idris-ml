@@ -29,7 +29,7 @@ Test(linear_concat_cat2, forward_two_2d_rows_preserves_rank) {
 	/* RmsNorm row-fold case: each `processRow` emits a [1, hidden] row;
 	 * `foldRows` cat2s them into a [seq, hidden]. The previous tape impl
 	 * silently collapsed the result to rank-1 [seq*hidden], which broke
-	 * HfLlama's narrow-axis-1 pattern downstream (#396). */
+	 * HfLlama's narrow-axis-1 pattern downstream. */
 	double ad[] = {1.0, 2.0, 3.0};
 	double bd[] = {4.0, 5.0, 6.0};
 	int sa[] = {1, 3};

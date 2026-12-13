@@ -24,6 +24,8 @@
 #include <string.h>
 #ifdef __APPLE__
 #include <Accelerate/Accelerate.h> // IWYU pragma: keep — umbrella; provides cblas_* + Cblas*
+#elif defined(TAPE_HAVE_CBLAS)
+#include <cblas.h>
 #endif
 #include "../tape.h"
 #include "../arena.h"
@@ -146,7 +148,7 @@ TensorHandle tensor_conv2d_batched(TensorHandle hinput, TensorHandle hkernel, Te
 		conv2d_im2col_f32((const float*)input->data, B, inC, H, W, kH, kW, padH, padW, strideH,
 		                  strideW, oH, oW, X_col);
 		float* Y_unf = (float*)calloc((size_t)M * outC, sizeof(float));
-#ifdef __APPLE__
+#ifdef TAPE_HAVE_CBLAS
 		// NOLINTNEXTLINE(misc-include-cleaner): BLAS symbols via Accelerate umbrella
 		cblas_sgemm(CblasRowMajor, CblasNoTrans, CblasTrans, M, outC, K, 1.0f, X_col, K,
 		            (const float*)kernel->data, K, 0.0f, Y_unf, outC);
@@ -183,7 +185,7 @@ TensorHandle tensor_conv2d_batched(TensorHandle hinput, TensorHandle hkernel, Te
 		conv2d_im2col(input->data, B, inC, H, W, kH, kW, padH, padW, strideH, strideW, oH, oW,
 		              X_col);
 		double* Y_unf = calloc((size_t)M * outC, sizeof(double));
-#ifdef __APPLE__
+#ifdef TAPE_HAVE_CBLAS
 		// NOLINTNEXTLINE(misc-include-cleaner): BLAS symbols via Accelerate umbrella
 		cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, M, outC, K, 1.0, X_col, K,
 		            kernel->data, K, 0.0, Y_unf, outC);
@@ -337,7 +339,7 @@ static void tape_backward_conv2d_batched(TapeEntry* e) {
 		double* X_col = (double*)calloc((size_t)M_unf * K_unf, sizeof(double));
 		conv2d_im2col((const double*)a_data_ptr, B, inC, HH, WW, kH, kW, padH, padW, strideH,
 		              strideW, oH, oW, X_col);
-#ifdef __APPLE__
+#ifdef TAPE_HAVE_CBLAS
 		/* dgemm into a double scratch (beta=0), then scatter through the
 		   typed accessor so an F32 kernel's float-sized grad isn't overrun. */
 		double* dW_tmp = (double*)calloc((size_t)outC * K_unf, sizeof(double));
@@ -362,7 +364,7 @@ static void tape_backward_conv2d_batched(TapeEntry* e) {
 	if (need_dX && dY_unf) {
 		ensure_grad(a);
 		double* dX_col = calloc((size_t)M_unf * K_unf, sizeof(double));
-#ifdef __APPLE__
+#ifdef TAPE_HAVE_CBLAS
 		cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, M_unf, K_unf, outC, 1.0, dY_unf,
 		            outC, (const double*)b_data_ptr, K_unf, 0.0, dX_col, K_unf);
 #else

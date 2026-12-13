@@ -64,6 +64,7 @@ import Test.SaveModelMatching
 import Test.Schedule
 import Test.TensorExpr
 import Test.TrainEngine
+import Test.TrainerState
 -- NOTE: Test.Transfer (UserExecutorTransfer / toExecutor smoke) lives in
 -- the source tree but isn't wired into this default `tests` list:
 -- it deliberately references TapeExecutor / TorchExecutor / MlxExecutor by name to
@@ -118,6 +119,7 @@ main = runAll
   , ("Schedule",        Test.Schedule.tests)
   , ("TensorExpr",      Test.TensorExpr.tests)
   , ("TrainEngine",     Test.TrainEngine.tests)
+  , ("TrainerState",    Test.TrainerState.tests)
   , ("Init",            Test.Init.tests)
   , ("Sampler",         Test.Sampler.tests)
   , ("Rng",             Test.Rng.tests)

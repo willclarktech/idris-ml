@@ -34,6 +34,7 @@
           criterion.dev # headers + pkg-config (separate nixpkgs output; needed to COMPILE the C tests)
           uv
           gnumake
+          knope # change files in .changeset/; computes the next version of every library package and writes the root CHANGELOG.md at release
           coreutils
           git
           pkg-config # resolves criterion/openblas include+lib paths for the
@@ -121,6 +122,29 @@
           exec clang++ "$@"
         '';
 
+      # libtorch for the torch backend on Linux, from nixpkgs (no download).
+      # libtorch-bin is x86_64-linux only, so it is gated on availability, not
+      # on Linux: on aarch64-linux the shell stays as it was. Referenced only
+      # through LIBTORCH_PATH in the shellHook, never in `packages`, so its
+      # bundled include/ (fmt/, google/, pybind11/, sleef.h) stays off every
+      # other compile's system include path; mk/backends.mk passes -I, -L and
+      # -rpath from LIBTORCH_PATH itself.
+      hasLibtorch =
+        pkgs: pkgs.stdenv.isLinux && pkgs.lib.meta.availableOn pkgs.stdenv.hostPlatform pkgs.libtorch-bin;
+
+      # The binary package splits headers and libraries across outputs; joined
+      # here into the single prefix with include/ and lib/ that
+      # mk/backends.mk expects as LIBTORCH_PATH.
+      libtorchFor =
+        pkgs:
+        pkgs.symlinkJoin {
+          name = "libtorch-prefix";
+          paths = [
+            (pkgs.lib.getLib pkgs.libtorch-bin)
+            (pkgs.lib.getDev pkgs.libtorch-bin)
+          ];
+        };
+
       # Full build/test shell = the shared toolchain plus git-tools, which the
       # CI lanes need for `git restore-mtime` (the cross-commit TTC-cache mtime
       # reconciliation in setup-idris-ml). Python is intentionally NOT here —
@@ -201,6 +225,9 @@
               # this for the venv runtime only; exported (not added to
               # LD_LIBRARY_PATH globally) so the rest of the build is untouched.
               export IDRISML_CXX_LIB="${pkgs.stdenv.cc.cc.lib}/lib"
+            ''
+            + pkgs.lib.optionalString (hasLibtorch pkgs) ''
+              export LIBTORCH_PATH="${libtorchFor pkgs}"
             '';
         };
         lint = pkgs.mkShell { packages = lintPackages pkgs; };

@@ -42,7 +42,7 @@ Bold = winning cell per example (lowest ratio).
 **Headlines:**
 1. **Tape wins every example** (16/16). On supervised + recurrent (rnn / lstm / gru / transformer) tape lands at 4–13% of PyTorch wall-time — that's a 8–25× speed advantage for the tape backend on these workloads. NTM/DNC at 15–25%, RL at 1–5× (RL is step-bound by env interactions, not backend throughput).
 2. **torch-cpu and torch-mps are essentially tied** on this VM (~0.7–1.2× PyTorch on supervised + recurrent; both tracking PyTorch's libtorch CPU/MPS wall closely — expected since they're both libtorch under the hood). MPS edges CPU only on transformer (0.26 vs 0.41) where the fused SDPA + attention kernels kick in.
-3. **mlx-cpu and mlx-gpu are 15–300× slower** than PyTorch at this scale. Kernel-launch wall on Metal dominates these sub-millisecond examples (see `project_mlx_gpu_environment.md` memory + the MLX-fusion epic). mlx wins only at much larger model + batch sizes (HfLlama-1B / BitNet-2B inference).
+3. **mlx-cpu and mlx-gpu are 15–300× slower** than PyTorch at this scale. Kernel-launch wall on Metal dominates these sub-millisecond examples (see the MLX-fusion epic). mlx wins only at much larger model + batch sizes (HfLlama-1B / BitNet-2B inference).
 4. **RL examples are higher-ratio across the board** — DQN/MountainCar/PPO at 3–10× tape. RL has inherent step-by-step env interactions that don't batch; the per-step wall is dominated by Idris-side overhead (the existing TODO row "Idris-side per-op overhead" is the lever).
 5. **4 crashes** — all on mlx (cpu + gpu) on the 2000-epoch RL examples (mountain-car-cont, sac). mlx allocator failures (`Unable to allocate 4/256/512 bytes` — not a real OOM). Filed as an additional manifestation under TODO line 50 "transformer mlx-gpu intermittent crash" — same class (mlx-side memory issue on long-running workloads).
 
@@ -56,7 +56,7 @@ or AdamW is the optimizer, the new ratios are tighter than the 0.04-0.16
 shown above — measured deltas of ~−20% (transformer), ~−37% (BERT-tiny
 finetune), and ~−67-70% (GPT-2 base finetune); see `perf-changes.md`
 entries dated 2026-06-08 for the per-workload numbers. The headlines
-(tape wins every cell, mlx-gpu in `project_mlx_gpu_environment.md`,
+(tape wins every cell, mlx-gpu slowest,
 etc.) are unchanged; the table will be re-swept on the next full
 `scripts/perf-sweep.sh` pass.
 
@@ -115,7 +115,7 @@ These have target accuracy thresholds in
 > (3.11×) where the 2026-05-25 @ `54c8dba` snapshot had `crashed`** —
 > the eval-grad-before-sweep fix in `140bd14` brought the rate down
 > enough that a single 200-epoch run completes most of the time. The
-> residual ~1% rate is still tracked in TODO row 42. mlx remains the
+> residual ~1% rate is still open. mlx remains the
 > right backend for the matmul-bench compute-bound regime (4.3 TFLOPS
 > at N=4096); these training-loop cells live in the opposite regime
 > where its overhead dominates.
@@ -323,7 +323,7 @@ So with current ms/epoch:
 - ntm-copy at current batch=16 default: **unknown** (no recorded run);
   measurement in progress (`/tmp/ntm-copy-converge.log`).
 
-The user's "NTM-copy in about half an hour" recollection lines up
+NTM-copy at about half an hour lines up
 with **pre-Path-C 228 ms × 9300 ≈ 35 min**. Path C doubled ms/epoch;
 recovering that is what Phase 2 perf work targets.
 
@@ -446,8 +446,7 @@ Raw measurements in `perf-log.jsonl` (filter `methodology ==
    materialise until something matmul-heavy at larger sizes lands
    (LLM-class workload remains the canonical such case).
 3. **mlx is consistently 10-65× slower at this scale** — mirrors
-   the existing finding documented in
-   `project_mlx_gpu_environment.md`: mlx's kernel-launch wall
+   the existing finding that mlx's kernel-launch wall
    crushes the tiny workloads idris-ml's examples exercise.
    transformer is the outlier where mlx is "only" 1.5×/3.5× —
    probably because its larger model + batched attention amortise

@@ -10,6 +10,8 @@ import public Ml.Executor.Mlx.Nn
 import public Ml.Executor.Mlx.Training
 import public Ml.Executor.Mlx.Transfer
 
+%default total
+
 public export
 {s : MlxStream} -> UserExecutorTraining (MlxExecutor s) where
   -- >>> GENERATED FROM ffi_manifest.py — gen-executor-instances.py >>>

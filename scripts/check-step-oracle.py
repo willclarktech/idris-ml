@@ -95,6 +95,20 @@ def tail(text: str, n: int = 12) -> str:
     return "\n".join(text.strip().splitlines()[-n:])
 
 
+def idris_run_failure(rc: int, out: str, dumped: bool) -> str | None:
+    """Why the Idris one-step run is unusable, or None when its dump stands.
+
+    The example exits 0 once it has dumped its parameters after one step. Any
+    other exit is a failed run: a replay fixture too short for the step stops
+    the example at the draw past its end, with the `ReplayError` on stderr.
+    """
+    if rc != 0:
+        return f"idris exited with status {rc}\n{tail(out)}"
+    if not dumped:
+        return f"idris did not dump after one step\n{tail(out)}"
+    return None
+
+
 def compare_step(
     idris_path: Path, ref_path: Path, params: dict[str, str], tolerance: float
 ) -> list[str]:
@@ -233,13 +247,14 @@ def main() -> int:
                 args_var = target.removeprefix("example-").upper().replace("-", "_") + "_ARGS"
                 extra = (" " + " ".join(oracle_args)) if oracle_args else ""
                 make_cmd.append(f"{args_var}=--replay {replay_path}{extra}")
-            _rc, out = run(
+            rc, out = run(
                 make_cmd,
                 REPO_ROOT,
                 {"IDRISML_ORACLE_LOAD": str(oracle), "IDRISML_ONE_STEP": str(idris_after)},
             )
-            if not idris_after.exists():
-                print(f"{name:<20} [FAILED] idris did not dump after one step\n{tail(out)}")
+            problem = idris_run_failure(rc, out, idris_after.exists())
+            if problem is not None:
+                print(f"{name:<20} [FAILED] {problem}")
                 failed = True
                 continue
 

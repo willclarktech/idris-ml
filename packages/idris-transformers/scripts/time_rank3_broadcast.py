@@ -1,4 +1,4 @@
-"""Microbenchmark for #402 — PyTorch Python rank-3 broadcast mul.
+"""Microbenchmark for the rank-3 broadcast investigation: PyTorch Python rank-3 broadcast mul.
 
 Pair of `packages/backends/bench_rank3_broadcast.cpp`. Same shapes,
 same iteration counts, same device. The wall here is what the C++

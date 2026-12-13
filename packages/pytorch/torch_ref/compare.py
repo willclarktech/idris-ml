@@ -57,7 +57,7 @@ def run_idris_bench() -> dict[str, tuple[float, float, float]] | None:
 
     Sharing a single process across all six benchmarks accumulates allocator
     state that nondeterministically trips the unresolved tape stale-reader
-    bug (see TODO.md High Priority). The Idris bench binary takes a
+    bug (high priority, unresolved). The Idris bench binary takes a
     per-benchmark CLI selector for this reason.
     """
     bench_bin = _REPO_ROOT / "build" / "exec" / "bench"

@@ -20,6 +20,7 @@
 module Example.LayersBench
 
 import Control.Linear.LIO
+import Control.Monad.Either
 import Data.Linear.Notation
 import Data.List
 import Data.String
@@ -36,7 +37,7 @@ import BuildConfig
 
 ----------------------------------------------------------------------
 -- Timing + formatting helpers (copied from MatmulBench; intentional
--- example-level duplication per feedback_example_duplication.md)
+-- example-level duplication)
 ----------------------------------------------------------------------
 
 elapsedMs : Clock Monotonic -> Clock Monotonic -> Double
@@ -57,7 +58,7 @@ fmt3 x =
                 else show frac
   in show whole ++ "." ++ fracS
 
-repeatEpoch : Nat -> (m -> IO (m, Double)) -> m -> Double -> IO (m, Double)
+repeatEpoch : Monad io => Nat -> (m -> io (m, Double)) -> m -> Double -> io (m, Double)
 repeatEpoch Z _ m loss     = pure (m, loss)
 repeatEpoch (S k) step m _ = do
   (m', loss') <- step m
@@ -82,26 +83,30 @@ LinearIters = 100
 LinearWarmup : Nat
 LinearWarmup = 10
 
-benchLinear : IO ()
+benchLinear : IO (Either ReplayError ())
 benchLinear = do
   model <- runInit (linear {ex=Ex} {dt=F} {i=LinearI} {o=LinearO})
   opt <- sgd 0.01 defaultOpts
-  let step = \m => do
+  let step = \m => MkEitherT {e = ReplayError} {m = IO} $ do
         x   <- tensor {dims=[LinearBatch, LinearI]} (Const 0.1)
         tgt <- tensor {dims=[LinearBatch, LinearO]} (Const 0.1)
-        out <- Control.Linear.LIO.run (do
-                 (MkBang o # m') <- forward {b=LinearBatch} m (retypeGrad x)
-                 discard m'
-                 pure o)
+        Right out <- Control.Linear.LIO.run (do
+                       (MkBang o # m') <- forward {b=LinearBatch} m (retypeGrad x)
+                       discard m'
+                       pure o)
+          | Left err => pure (Left err)
         l   <- tnllLossMean {b=LinearBatch} {n=LinearO} out (retypeGrad tgt)
         d   <- trainStep opt l
-        pure (m, d)
-  (warmModel, _) <- repeatEpoch LinearWarmup step model 0.0
+        pure (Right (m, d))
+  Right (warmModel, _) <- runEitherT (repeatEpoch LinearWarmup step model 0.0)
+    | Left err => pure (Left err)
   t0 <- clockTime Monotonic
-  _ <- repeatEpoch LinearIters step warmModel 0.0
+  Right _ <- runEitherT (repeatEpoch LinearIters step warmModel 0.0)
+    | Left err => pure (Left err)
   t1 <- clockTime Monotonic
   putStrLn $ "linear bs=32 i=512 o=512:\t" ++ fmt3 (elapsedMs t0 t1) ++ " ms\t("
           ++ show LinearIters ++ " iters)"
+  pure (Right ())
 
 ----------------------------------------------------------------------
 -- LstmCell (hidden=256, unbatched, single timestep per iter)
@@ -195,30 +200,34 @@ ConvIters = 100
 ConvWarmup : Nat
 ConvWarmup = 10
 
-benchConv2dBlock : IO ()
+benchConv2dBlock : IO (Either ReplayError ())
 benchConv2dBlock = do
   model <- runInit (conv2d {ex=Ex} {dt=F} {inC=ConvInC} {outC=ConvOutC} {h=ConvH} {w=ConvW}
                            {kH=ConvKH} {kW=ConvKW} {padH=0} {padW=0})
   opt <- sgd 0.01 defaultOpts
-  let step = \m => do
+  let step = \m => MkEitherT {e = ReplayError} {m = IO} $ do
         x   <- tensor {dims=[ConvBatch, ConvInputDim]} (Const 0.1)
         tgt <- tensor {dims=[ConvBatch, ConvOutputDim]} (Const 0.1)
-        out <- Control.Linear.LIO.run (do
-                 (MkBang o # m') <- forward {b=ConvBatch} m (retypeGrad x)
-                 discard m'
-                 pure o)
+        Right out <- Control.Linear.LIO.run (do
+                       (MkBang o # m') <- forward {b=ConvBatch} m (retypeGrad x)
+                       discard m'
+                       pure o)
+          | Left err => pure (Left err)
         l   <- tnllLossMean {b=ConvBatch} {n=ConvOutputDim} out (retypeGrad tgt)
         d   <- trainStep opt l
-        pure (m, d)
-  (warmModel, _) <- repeatEpoch ConvWarmup step model 0.0
+        pure (Right (m, d))
+  Right (warmModel, _) <- runEitherT (repeatEpoch ConvWarmup step model 0.0)
+    | Left err => pure (Left err)
   t0 <- clockTime Monotonic
-  _ <- repeatEpoch ConvIters step warmModel 0.0
+  Right _ <- runEitherT (repeatEpoch ConvIters step warmModel 0.0)
+    | Left err => pure (Left err)
   t1 <- clockTime Monotonic
   putStrLn $ "conv2d_block bs=" ++ show ConvBatch
           ++ " " ++ show ConvInC ++ "x" ++ show ConvH ++ "x" ++ show ConvW
           ++ "->" ++ show ConvOutC
           ++ " k=" ++ show ConvKH ++ "x" ++ show ConvKW
           ++ ":\t" ++ fmt3 (elapsedMs t0 t1) ++ " ms\t(" ++ show ConvIters ++ " iters)"
+  pure (Right ())
 
 ----------------------------------------------------------------------
 -- Ntm (head + controller, tiny dims, two-phase copy task)
@@ -338,28 +347,32 @@ TxIters = 50
 TxWarmup : Nat
 TxWarmup = 5
 
-benchTransformerBlock : IO ()
+benchTransformerBlock : IO (Either ReplayError ())
 benchTransformerBlock = do
   model <- runInit (transformerBlock {ex=Ex} {dt=F} {dModel=TxDModel} {numHeads=TxHeads} {headDim=TxHeadDim})
   opt <- sgd 0.01 defaultOpts
-  let step = \m => do
+  let step = \m => MkEitherT {e = ReplayError} {m = IO} $ do
         x   <- tensor {dims=[TxBatch, TxDModel]} (Const 0.1)
         tgt <- tensor {dims=[TxBatch, TxDModel]} (Const 0.1)
-        out <- Control.Linear.LIO.run (do
-                 (MkBang o # m') <- forward {b=TxBatch} m (retypeGrad x)
-                 discard m'
-                 pure o)
+        Right out <- Control.Linear.LIO.run (do
+                       (MkBang o # m') <- forward {b=TxBatch} m (retypeGrad x)
+                       discard m'
+                       pure o)
+          | Left err => pure (Left err)
         l   <- tnllLossMean {b=TxBatch} {n=TxDModel} out (retypeGrad tgt)
         d   <- trainStep opt l
-        pure (m, d)
-  (warmModel, _) <- repeatEpoch TxWarmup step model 0.0
+        pure (Right (m, d))
+  Right (warmModel, _) <- runEitherT (repeatEpoch TxWarmup step model 0.0)
+    | Left err => pure (Left err)
   t0 <- clockTime Monotonic
-  _ <- repeatEpoch TxIters step warmModel 0.0
+  Right _ <- runEitherT (repeatEpoch TxIters step warmModel 0.0)
+    | Left err => pure (Left err)
   t1 <- clockTime Monotonic
   putStrLn $ "transformer_block bs=" ++ show TxBatch
           ++ " d=" ++ show TxDModel
           ++ " heads=" ++ show TxHeads
           ++ ":\t" ++ fmt3 (elapsedMs t0 t1) ++ " ms\t(" ++ show TxIters ++ " iters)"
+  pure (Right ())
 
 ----------------------------------------------------------------------
 -- Main
@@ -369,18 +382,18 @@ main : IO ()
 main = do
   requireMachine {m = ChosenMachine}
   putStrLn "--- Linear ---"
-  benchLinear
+  benchLinear >>= either (die . show) pure
   putStrLn ""
   putStrLn "--- LstmCell ---"
   benchLstmCell
   putStrLn ""
   putStrLn "--- Conv2dBlock ---"
-  benchConv2dBlock
+  benchConv2dBlock >>= either (die . show) pure
   putStrLn ""
   putStrLn "--- Ntm ---"
   benchNtmHead
   putStrLn ""
   putStrLn "--- TransformerBlock ---"
-  benchTransformerBlock
+  benchTransformerBlock >>= either (die . show) pure
   putStrLn ""
   putStrLn "=== Done ==="

@@ -39,7 +39,7 @@
 #include <string.h>
 #ifdef __APPLE__
 #include <Accelerate/Accelerate.h> // IWYU pragma: keep — umbrella; provides cblas_*
-#else
+#elif defined(TAPE_HAVE_CBLAS)
 #include <cblas.h>
 #endif
 #include "../arena.h"
@@ -226,12 +226,15 @@ static void adamw_foreach_param(TapeOptimizer* opt, Tensor* t, int base, double 
 	/* m ← β1·m + (1-β1)·g — BLAS-1 (dscal + daxpy). For tiny n the BLAS
 	   call overhead outweighs the vectorized inner; gate by n ≥ 256
 	   (smaller params keep the scalar autovectorized loop). */
+#ifdef TAPE_HAVE_CBLAS
 	if (n >= 256) {
 		// NOLINTNEXTLINE(misc-include-cleaner): BLAS symbols via Accelerate umbrella
 		cblas_dscal(n, opt->beta1, m, 1);
 		// NOLINTNEXTLINE(misc-include-cleaner): BLAS symbols via Accelerate umbrella
 		cblas_daxpy(n, 1.0 - opt->beta1, g, 1, m, 1);
-	} else {
+	} else
+#endif
+	{
 		for (int j = 0; j < n; j++)
 			m[j] = opt->beta1 * m[j] + (1.0 - opt->beta1) * g[j];
 	}

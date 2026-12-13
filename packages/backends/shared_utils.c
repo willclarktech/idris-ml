@@ -207,7 +207,7 @@ int* tensor_write_int_return(int* buf, int off, int val) {
 	return buf;
 }
 
-/* Byte buffer helpers (#411 B2). Used by Idris-side construction of
+/* Byte buffer helpers (BitNet b1.58, step B2). Used by Idris-side construction of
  * the packed-ternary byte buffer passed to
  * tensor_create_ternary_packed_2d. `val` is an int from Idris because
  * Idris-2 doesn't have a Bits8 FFI type — we narrow to uint8_t here. */
@@ -338,7 +338,7 @@ uint16_t double_to_f16_bits(double d) {
 }
 
 /* ----------------------------------------------------------------------
-   Ternary {-1, 0, +1} packing (#411 BitNet b1.58)
+   Ternary {-1, 0, +1} packing (BitNet b1.58)
 
    Sub-byte storage: 2 bits per element, 4 elements per byte. Encoding
    is 2-bit two's complement so a sign-extending read of a slot yields
@@ -355,7 +355,7 @@ uint16_t double_to_f16_bits(double d) {
    Pack/unpack here are pure-C and backend-agnostic — Bitnet inference
    on every backend converges on the same packed layout regardless of
    what compute fabric ultimately reads it. Per-backend C kernels
-   (#411 B3) will share the unpack to broadcast the row into compute
+   (BitNet b1.58, step B3) will share the unpack to broadcast the row into compute
    dtype before matmul.
    ---------------------------------------------------------------------- */
 

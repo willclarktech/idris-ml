@@ -39,6 +39,11 @@ type = "local"
 path = "packages/idris-ml"
 ipkg = "idris-ml-tests-multi.ipkg"
 
+[custom.all.idris-ml-tests-multi-linux]
+type = "local"
+path = "packages/idris-ml"
+ipkg = "idris-ml-tests-multi-linux.ipkg"
+
 [custom.all.idris-gym]
 type = "local"
 path = "packages/idris-gym"

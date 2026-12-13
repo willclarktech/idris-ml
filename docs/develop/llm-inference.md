@@ -5,8 +5,7 @@ canonical "this runs an actual LLM" demo. It loads
 `unsloth/Llama-3.2-1B` from a HuggingFace `.safetensors`
 checkpoint, decodes 8 greedy tokens given the prompt "The capital of
 France is", and prints "Paris" as the first generated token. Reads as
-a tour of the moving parts the row "LLM-class example (Llama-7B-shape
-inference)" was about (closed 2026-05-29).
+a tour of the moving parts of LLM-class (Llama-7B-shape) inference.
 
 The audience is contributors who already know the codebase's
 backbone (`Tensor`, `Nn/*`, `Checkpoint`) and want to
@@ -21,8 +20,8 @@ Three lanes work today; pick by `BACKEND` and device:
 ```bash
 # mlx-gpu (the fast lane, the "GPU > CPU" showcase)
 BACKEND=mlx MLX_DEVICE=gpu MLX_DTYPE=F32 make example-llama-inference    # ~46 s
-BACKEND=mlx MLX_DEVICE=gpu MLX_DTYPE=BF16 make example-llama-inference   # native Metal BF16 (2026-05-31)
-BACKEND=mlx MLX_DEVICE=gpu MLX_DTYPE=F16  make example-llama-inference   # native Metal F16  (2026-05-31)
+BACKEND=mlx MLX_DEVICE=gpu MLX_DTYPE=BF16 make example-llama-inference   # native Metal BF16
+BACKEND=mlx MLX_DEVICE=gpu MLX_DTYPE=F16  make example-llama-inference   # native Metal F16
 
 # torch-mps F32 (libtorch + Metal)
 BACKEND=torch TORCH_DEVICE=mps make example-llama-inference             # ~5 min
@@ -30,7 +29,7 @@ BACKEND=torch TORCH_DEVICE=mps make example-llama-inference             # ~5 min
 # torch-mps BF16 (real reduced precision; runtime ≈ F32 on M4 — see perf-changes.md 2026-05-31)
 BACKEND=torch TORCH_DEVICE=mps TORCH_DTYPE=BF16 make example-llama-inference
 
-# tape F32 (CPU; ~7.5 GB working set; OOMs at default F64 — see TODO row)
+# tape F32 (CPU; ~7.5 GB working set; OOMs at default F64)
 TAPE_DTYPE=F32 make example-llama-inference                             # ~1 m
 ```
 
@@ -180,8 +179,7 @@ builds `[maxPos, headDim/2]` cos/sin tables at model construction
 time (see
 [`Nn/RoPE.idr`](../../packages/idris-ml/src/Ml/Nn/RoPE.idr)). Note
 `RoPETables` carries no `GradMode` index — the tables are precomputed
-non-learnable constants (the vestigial `g` slot was dropped
-2026-06-17).
+non-learnable constants.
 The tables are reused across every forward, every layer, every
 head. `applyRope` slices `[seq, halfDim]` rows from the tables per
 forward (NOT per layer; the same slice serves all 16 layers in one
@@ -199,9 +197,8 @@ Idris-2 type-checker".
 ## Greedy decode
 
 The decode loop in `Example/LlamaInference.idr` is cache-aware
-(`genLoopCached` — the only generation path; the no-cache `genLoop`
-was dropped 2026-06-04 as correctness-equivalent at double the Chez
-elaboration cost). The seed step feeds the full prompt into empty
+(`genLoopCached` is the only generation path; a no-cache loop is
+correctness-equivalent at double the Chez elaboration cost). The seed step feeds the full prompt into empty
 per-layer KV caches; each later step feeds only the
 previously-generated token, threading the caches through:
 
@@ -248,7 +245,7 @@ The example's only mention of a concrete backend is `ExampleExecutor`
 Switching backends is just a different `make install`. The same
 source compiles to tape / torch-cpu / torch-mps / torch-cuda /
 mlx-cpu / mlx-gpu via the `(BACKEND, *_DEVICE)` cell table in
-`CLAUDE.md`. The Idris-2 type system fixes types at elaboration, so
+`AGENTS.md`. The Idris-2 type system fixes types at elaboration, so
 the env var is observed at build time and baked into the generated
 `BuildConfig.idr` (also why `Linked` instances are similarly
 generated). The model and the forward function are not aware of any

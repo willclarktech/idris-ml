@@ -4,6 +4,8 @@ module Ml.Util
 import Data.Vect
 import System.Clock
 
+%default total
+
 export
 implementation Cast Bool Integer where
   cast True  = 1

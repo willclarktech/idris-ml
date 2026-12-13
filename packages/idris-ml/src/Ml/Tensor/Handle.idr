@@ -11,6 +11,8 @@ import Ml.DType.Core
 import Ml.Executor
 import Ml.Tensor.Internal
 
+%default total
+
 ----------------------------------------------------------------------
 -- Backend FFI (libtorch via libidrisml)
 ----------------------------------------------------------------------
@@ -483,18 +485,15 @@ bulkToTensor2d {b} {i} rows =
 
 ||| Concatenate a list of per-sample [k] tensor handles into one [n*k]
 ||| handle. Routes through `primCat2 {ex}` so the MLX stream tag follows
-||| the type-level device. Generic tensor-stack primitive (used by the
-||| batched epoch runners and the `Data.Stream` collator); not a
+||| the type-level device. Generic tensor-stack primitive; not a
 ||| backprop concept, so it lives here next to `bulkToTensor2d`. Pair
 ||| with `primReshape2d` to get a [n, k] batch.
-||| `partial`: the empty-list case crashes (callers always pass a
-||| non-empty batch); Backprop carried it under `%default partial`.
+||| The first handle is a separate argument, so the batch is non-empty by
+||| construction.
 export
-partial
-catAllTensors : {0 ex : Executor} -> UserExecutorLinear ex => List AnyPtr -> AnyPtr
-catAllTensors []               = idris_crash "catAllTensors: empty list"
-catAllTensors [x]              = x
-catAllTensors (x :: y :: rest) = catAllTensors {ex} (primCat2 {ex} x y :: rest)
+catAllTensors : {0 ex : Executor} -> UserExecutorLinear ex => AnyPtr -> List AnyPtr -> AnyPtr
+catAllTensors x []          = x
+catAllTensors x (y :: rest) = catAllTensors {ex} (primCat2 {ex} x y) rest
 
 ----------------------------------------------------------------------
 -- Handle-array staging — pack a batch of wrapped Tensor handles into a
@@ -602,7 +601,7 @@ export
 resetForEval : {0 ex : Executor} -> UserExecutorTraining ex => IO ()
 resetForEval = primIO (primResetForEval {ex})
 
-||| TODO #393 op-submission diagnostic — zero the per-forward op
+||| Op-submission diagnostic — zero the per-forward op
 ||| counter on backend `d`. On torch counts every `at::Tensor` wrap
 ||| in `from_tensor()` (one per graph node); on tape + mlx it's a
 ||| no-op so this resets a counter that always reads 0.

@@ -89,7 +89,7 @@ Test(nn_recurrent_lstm_gates_pair, backward_grads_both_arms) {
    (loss = sum(h)+sum(cell)); the gate cache stays double* so grads are
    F64. Forward values + analytic grads match the F64 reference within
    1e-5 (F32 readback tolerance). Single element avoids the multi-element
-   crash filed in TODO.md. F32 storage on tape is reachable only via the
+   crash. F32 storage on tape is reachable only via the
    _streamed entry point with dtag=14 (the bare _f32 creator aborts).
    (Pairs are arena-owned; freed at tape reset.) */
 Test(nn_recurrent_lstm_gates_pair, f32_backward_grads_both_arms) {

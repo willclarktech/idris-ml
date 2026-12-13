@@ -22,3 +22,5 @@ import public Ml.Optimizer
 import public Ml.Tensor
 import public Ml.Train.Engine
 import public Ml.Train.Freeze
+
+%default total

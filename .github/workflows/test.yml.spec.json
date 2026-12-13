@@ -254,7 +254,7 @@
         ]
       },
       {
-        "name": "Verify int-overflow lossless-cast gate (#412 F1)",
+        "name": "Verify int-overflow lossless-cast gate",
         "run": "make test-integration-typegate-int-overflow-cast",
         "comment": [
           "Asserts LosslessTo refuses I64 to F32 (max int value far",

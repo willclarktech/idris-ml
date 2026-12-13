@@ -1,0 +1,4 @@
+PyTorch built with:
+  - GCC 11.2
+  - C++ Version: 201703
+  - Build settings: BLAS_INFO=accelerate, BUILD_TYPE=Release, USE_BLAS=1

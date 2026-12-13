@@ -69,7 +69,7 @@ public export
           outFlat = c * (PoolOutDim inH poolH strH * PoolOutDim inW poolW strW)
           out2d   = primReshape2d {ex} outT bI (cast {to=Int} outFlat)
       in MkTensor out2d Nothing)
-    pure1 (MkBang y # MkMaxPool2D)
+    pure1 (MkBang (Right y) # MkMaxPool2D)
 
 ||| MaxPool2D with the given window + stride (no params, nothing to init).
 public export
@@ -116,7 +116,7 @@ public export
           outFlat = c * PoolOutDim len poolK str
           out2d   = primReshape2d {ex} outT bI (cast {to=Int} outFlat)
       in MkTensor out2d Nothing)
-    pure1 (MkBang y # MkMaxPool1D)
+    pure1 (MkBang (Right y) # MkMaxPool1D)
 
 ||| MaxPool1D with the given window + stride (no params, nothing to init).
 public export

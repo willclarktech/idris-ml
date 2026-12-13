@@ -85,7 +85,7 @@ coverage; including them would dilute the signal.
 | `Compatible` negative paths (F64-on-MPS, I64-on-MPS rejection) | Gated by type system at construction; cannot deterministically test "Metal rejects F64" without Metal hardware on every runner | Type-system enforcement + `test-integration-lint-rename-headers` CI gate |
 | Multi-link unified-dispatch symbol forwarding | Tested implicitly by `example-transfer` (multi-backend build) and the rename-headers CI gate | Existing example + CI gate |
 | Dropout RNG output values | Inherently non-deterministic; no value oracle exists | Statistical mean test (already in suite) + example smoke. Per-element assertions are NOT allowed |
-| mlx paravirt-GPU panic paths | Non-deterministic VM-level failure | Documented in `TODO.md` row 44 |
+| mlx paravirt-GPU panic paths | Non-deterministic VM-level failure |Not yet documented |
 | `Data.Nat` recursive Peano walks | Performance footgun, not a correctness path | None |
 | Step-oracle coverage of dropout-bearing examples (`example-mnist`, `example-seq-classify`) | The oracle asserts two implementations produce identical post-step weights; an active dropout layer draws its mask from each side's own RNG, so the step cannot be made to agree | Init/data/metric gates + `test-e2e-examples`; the dropout kernel itself has the statistical mean test above |
 
@@ -95,7 +95,7 @@ takes a single step per epoch for every other example). It is also the only
 conv2d example, so excluding it leaves conv2d forward/backward without a
 step-level cross-check. Closing that needs both sides to disable dropout for
 the oracle step — Idris has `Nn.Params.setTraining False`, which keeps the
-`WithGrad` type — and is tracked in `TODO.md`.
+`WithGrad` type — and is not yet done.
 
 ## Categories of FFI symbol that the probe flags but exclusion is debatable
 
@@ -268,7 +268,7 @@ When introducing a new `OP_FOO` to either tape or mlx:
    - tolerances `TEST_TOL_TIGHT` / `TEST_TOL_RELAXED` (from
      `packages/idris-test-c/include/test_helpers.h`) switch between
      1e-12 (F64 backends) and 1e-5 (mlx F32) automatically
-4. **TDD commit shape**: per `feedback_tdd_default`, either commit
+4. **TDD commit shape**: write the test first: either commit
    the test together with the implementing change (paired commit,
    body line `RED before this commit: <assertion>`) or commit the
    test under a skip flag first, then a follow-up commit removes
@@ -329,13 +329,13 @@ by the common-test pattern at lower cost:
   tanh approximation (commit `b23a090`), how `test_transpose_last2.c` caught
   mlx's `tensor_to_doubles` reading non-contiguous views in storage order
   (commit `5d5fc36`), and how `test_clip_grad_norm.c` captured torch's
-  ~9e-8 post-clip precision drift (sentinel for TODO row 76).
+  ~9e-8 post-clip precision drift.
 - The dedicated W6 harness would add infrastructure cost (multi-link build
   variant, suffixed-FFI symbol declarations, cross-link `-DBACKEND_*` gating
   per file) for marginal additional coverage — the only case it captures
   that the common-test pattern doesn't is "all three forwards agree but
   backwards disagree across all three", which is a small target with the
-  TODO row 76 sentinel already tracking the most-likely instance.
+  `test_clip_grad_norm.c` sentinel already tracking the most-likely instance.
 
 If a real cross-backend divergence appears that the common-test pattern
 can't pin down (e.g. a multi-backend gradient-flow chain where the
@@ -346,7 +346,7 @@ tests are the gate.
 
 - [`coverage-remaining.md`](coverage-remaining.md) — current per-backend gaps + the plan to close them (bug-blocked / excluded / deferred buckets)
 - `scripts/coverage-gap-probe.py` — the probe itself
-- `CLAUDE.md` "Test-driven development" — the TDD commit shapes
+- `AGENTS.md` "What a change includes" — the TDD commit shapes
   (paired commit / skip-flag) referenced by the checklist above
 - Every coverage gate built here must run in CI
   (`.github/workflows/test.yml`) — an unrun gate is not a gate

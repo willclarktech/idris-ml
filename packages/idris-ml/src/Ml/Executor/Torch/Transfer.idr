@@ -8,6 +8,8 @@ import public Ml.Executor.Torch.Training
 import Ml.Hardware
 import Ml.Preset
 
+%default total
+
 ----------------------------------------------------------------------
 -- Compatible (TorchExecutor, dt).
 --
@@ -76,7 +78,7 @@ Compatible (TorchExecutor TCpu) Bool where
 public export
 {n : Nat} -> Compatible (TorchExecutor (TCuda n)) Bool where
 
--- Sub-byte quantization dtypes (#411 BitNet b1.58). CPU + CUDA only —
+-- Sub-byte quantization dtypes (BitNet b1.58). CPU + CUDA only —
 -- libtorch MPS lacks the construction-side sub-byte storage routing
 -- (mirrors the Int* / Bool MPS exclusion). The Idris-side Compatible
 -- gate is the structural prereq; per-backend kernels arrive in B3.
@@ -151,7 +153,7 @@ public export
     prim__toDeviceTorch h hwName
 
 ----------------------------------------------------------------------
--- UserExecutorQuant instance (#411 BitNet b1.58)
+-- UserExecutorQuant instance (BitNet b1.58)
 ----------------------------------------------------------------------
 --
 -- Torch unpacks the 2-bit codes to int8 at construction (storage is

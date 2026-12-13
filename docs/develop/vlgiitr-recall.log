@@ -6,7 +6,7 @@ Seed: 42
 
 Model parameters: 67,538
 
-/Users/admin/code/idris-ml/bench/reference/vlgiitr/ntm/modules/head.py:71: UserWarning: Implicit dimension choice for softmax has been deprecated. Change the call to include dim=X as an argument.
+bench/reference/vlgiitr/ntm/modules/head.py:71: UserWarning: Implicit dimension choice for softmax has been deprecated. Change the call to include dim=X as an argument.
   s = F.softmax(self.shift_weighting_fc(controller_state))
 iter    500: loss=0.6962  bit_error=8.90  (60.9 it/s, 8s elapsed)
 iter   1000: loss=0.6945  bit_error=9.09  (61.3 it/s, 16s elapsed)

@@ -3,6 +3,8 @@ module Gym.Space
 import Data.Vect
 import Decidable.Equality
 
+%default total
+
 ----------------------------------------------------------------------
 -- Space ADT
 ----------------------------------------------------------------------

@@ -8,6 +8,7 @@
 module Example.Bench
 
 import Control.Linear.LIO
+import Control.Monad.Either
 import Data.Linear.Notation
 import Data.List
 import Data.Vect
@@ -29,7 +30,7 @@ elapsedMs t0 t1 =
       ns = cast {to=Double} (nanoseconds t1 - nanoseconds t0)
   in s * 1000.0 + ns / 1000000.0
 
-repeatEpoch : Nat -> (m -> IO (m, Double)) -> m -> Double -> IO (m, Double)
+repeatEpoch : Monad io => Nat -> (m -> io (m, Double)) -> m -> Double -> io (m, Double)
 repeatEpoch Z _ m loss     = pure (m, loss)
 repeatEpoch (S k) step m _ = do
   (m', loss') <- step m
@@ -132,29 +133,34 @@ supIn = [1.5, -2.7, -3.2, 4.1, 5.7, 0.0, -1.3, 8.8, 2.9, -1.4]
 supTgt : Vect 15 Double
 supTgt = [0,1,0, 0,1,0, 0,0,1, 0,1,0, 1,0,0]
 
-supStep : Optimizer Ex -> Linear 2 3 Ex F WithGrad -> IO (Linear 2 3 Ex F WithGrad, Double)
-supStep opt model = do
+supStep : Optimizer Ex -> Linear 2 3 Ex F WithGrad ->
+          EitherT ReplayError IO (Linear 2 3 Ex F WithGrad, Double)
+supStep opt model = MkEitherT $ do
   x   <- tensor {dims=[5,2]} (FromVect supIn)
   tgt <- tensor {dims=[5,3]} (FromVect supTgt)
-  out <- Control.Linear.LIO.run (do
-           (MkBang o # m') <- forward {b=5} model (retypeGrad x)
-           discard m'
-           pure o)
+  Right out <- Control.Linear.LIO.run (do
+                 (MkBang o # m') <- forward {b=5} model (retypeGrad x)
+                 discard m'
+                 pure o)
+    | Left err => pure (Left err)
   l   <- tnllLossMean {b=5} {n=3} out (retypeGrad tgt)
   d   <- trainStep opt l
-  pure (model, d)
+  pure (Right (model, d))
 
-benchSupervised : IO ()
+benchSupervised : IO (Either ReplayError ())
 benchSupervised = do
   model <- runInit (linear {i=2} {o=3})
   opt <- sgd 0.03 defaultOpts
-  (warmModel, _) <- repeatEpoch 100 (supStep opt) model 0.0
+  Right (warmModel, _) <- runEitherT (repeatEpoch 100 (supStep opt) model 0.0)
+    | Left err => pure (Left err)
   t0 <- clockTime Monotonic
-  (_, finalLoss) <- repeatEpoch 1000 (supStep opt) warmModel 0.0
+  Right (_, finalLoss) <- runEitherT (repeatEpoch 1000 (supStep opt) warmModel 0.0)
+    | Left err => pure (Left err)
   t1 <- clockTime Monotonic
   putStrLn $ "Supervised (1000 epochs): " ++ show (elapsedMs t0 t1) ++ " ms"
   putStrLn $ "  Final loss: " ++ show finalLoss
   putStrLn $ "  Peak RSS: " ++ show (getRssMB 0) ++ " MB"
+  pure (Right ())
 
 ----------------------------------------------------------------------
 -- RNN (i=1, o=1, 8 fixed pattern sequences, BCE per timestep)
@@ -304,13 +310,13 @@ main = do
   args <- getArgs
   case drop 1 args of
     [] => do
-      benchSupervised
+      benchSupervised >>= either (die . show) pure
       benchRnn
       benchNtm
       benchNtmCopy
       benchNtmCopy1k
       benchNtmRecall
-    ["supervised"]  => benchSupervised
+    ["supervised"]  => benchSupervised >>= either (die . show) pure
     ["rnn"]         => benchRnn
     ["ntm"]         => benchNtm
     ["ntm-copy"]    => benchNtmCopy

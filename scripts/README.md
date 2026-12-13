@@ -99,4 +99,4 @@ it should be Python. The shared library for that is `mltools/`.
   - `docs/develop/perf-log.md` — JSONL schema + querying cookbook
   - `docs/develop/coverage-policy.md` — what coverage-gap-probe gates
   - `docs/develop/testing.md` — test layer map
-  - `CLAUDE.md` Build Commands / Performance optimization workflow sections
+  - `docs/develop/architecture.md` Build system / `docs/develop/workflows.md` Performance optimization workflow sections

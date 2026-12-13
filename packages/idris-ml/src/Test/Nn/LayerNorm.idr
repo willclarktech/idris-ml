@@ -9,6 +9,7 @@ import Ml.Executor
 import Ml.Nn.Init
 import Ml.Nn.LayerNorm
 import Ml.Nn.Module
+import Ml.Rng
 import Ml.Tensor
 import Test.Harness
 
@@ -22,10 +23,11 @@ normalizesRow = do
   b <- param {ex=TestExecutor} {dt=TestDType} {dims=[2]} "lnt.b" (Const 0.0)
   let ln = the (LayerNorm 2 2 TestExecutor TestDType WithGrad) (MkLayerNorm g b)
   x   <- tensor {ex=TestExecutor} {dt=TestDType} {dims=[1, 2]} (FromVect [1.0, 3.0])
-  out <- Control.Linear.LIO.run (do
+  Right out <- Control.Linear.LIO.run (do
            (MkBang o # m') <- forward {b=1} ln (retypeGrad x)
            discard m'
            pure o)
+    | Left err => check ("normalizesRow: forward failed: " ++ show err) False
   let v0 = primItem2d {ex=TestExecutor} out.tensorPtr 0 0
   let v1 = primItem2d {ex=TestExecutor} out.tensorPtr 0 1
   check ("LayerNorm normalises row to ≈[-1,1] (got [" ++ show v0 ++ ", " ++ show v1 ++ "])")

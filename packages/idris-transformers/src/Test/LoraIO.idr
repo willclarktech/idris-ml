@@ -54,7 +54,7 @@ configRoundTrip = do
       res <- loadLoraAdapter dir
       case res of
         Left err => do
-          putStrLn ("  FAIL: loadLoraAdapter: " ++ err)
+          putStrLn ("  FAIL: loadLoraAdapter: " ++ show err)
           pure False
         Right cfg' => do
           let okRank = cfg'.rank          == cfg.rank
@@ -74,6 +74,24 @@ configRoundTrip = do
                         ++ ", targets=" ++ show cfg'.targetModules
                         ++ ", task=" ++ cfg'.taskType)
               pure False
+
+----------------------------------------------------------------------
+-- Test #1b — fields are read from the top level only
+----------------------------------------------------------------------
+
+nestedRankRefused : IO Bool
+nestedRankRefused = do
+  let dir = "/tmp/idris-ml-l4-cfg-nested-r"
+  _ <- createDir dir
+  Right () <- writeFile (dir ++ "/adapter_config.json")
+                "{\n  \"peft_type\": \"LORA\",\n  \"task_type\": \"SEQ_CLS\",\n  \"extra\": {\"r\": 8},\n  \"lora_alpha\": 16.0,\n  \"target_modules\": [\"query\", \"value\"]\n}\n"
+    | Left e => do putStrLn ("  FAIL: writeFile: " ++ show e); pure False
+  res <- loadLoraAdapter dir
+  case res of
+    Left (JsonFieldMissing key) =>
+      check "an adapter_config.json with r only nested under another key is refused" (key == "r")
+    Left e    => do putStrLn ("  FAIL: wrong error variant: " ++ show e); pure False
+    Right cfg => do putStrLn ("  FAIL: expected an error, got rank=" ++ show cfg.rank); pure False
 
 ----------------------------------------------------------------------
 -- Test #2 — adapter_model.safetensors uses peft on-disk names
@@ -194,6 +212,7 @@ suite : List (String, List (IO Bool))
 suite =
   [ ("Transformers.LoraIO — peft-compatible adapter I/O",
      [ configRoundTrip
+     , nestedRankRefused
      , testPeftKeyShape
      , testNameRemap
      , testRemapLoad

@@ -68,16 +68,20 @@ public export
 ||| returned with its (read-only) sub-layers rebuilt beside the banged output.
 public export
 {numHeads, headDim : Nat} -> Module (TransformerBlock numHeads headDim) where
+  -- `attentionForward` is partial only because `writeCausalMask` recurses on
+  -- Int counters, which rise strictly to seqLen, so the call always returns.
   forward (MkTransformerBlock attn n1 n2 ff1 ff2) h = assert_total $ do
-    (MkBang normed1 # n1')   <- forward n1 h
+    (MkBang (Right normed1) # n1') <- forward n1 h
+      | (MkBang (Left err) # n1') => pure1 (MkBang (Left err) # MkTransformerBlock attn n1' n2 ff1 ff2)
     (MkBang attnOut # attn') <- attentionForward attn normed1
     h1                       <- taddL attnOut h
-    (MkBang normed2 # n2')   <- forward n2 h1
+    (MkBang (Right normed2) # n2') <- forward n2 h1
+      | (MkBang (Left err) # n2') => pure1 (MkBang (Left err) # MkTransformerBlock attn' n1' n2' ff1 ff2)
     out <- ioRerunL (\_ =>
       let ffHidden = primClampMin {ex} (primMm {ex} normed2.tensorPtr (primTranspose2d {ex} ff1.tensorPtr)) 0.0
           ffOut    = primMm {ex} ffHidden (primTranspose2d {ex} ff2.tensorPtr)
       in MkTensor (primAdd {ex} ffOut h1.tensorPtr) Nothing)
-    pure1 (MkBang out # MkTransformerBlock attn' n1' n2' ff1 ff2)
+    pure1 (MkBang (Right out) # MkTransformerBlock attn' n1' n2' ff1 ff2)
 
 ||| Construct a pre-norm `TransformerBlock` inside an `Init` derivation.
 ||| Nests `attn.*` (per-head projections), `norm1`/`norm2`, and the
@@ -106,6 +110,7 @@ transformerBlock = do
   -- the directly-created ff1/ff2 need weakening on the NoGrad branch.
   case sgrad {g} of
     SWithGrad => pure (MkTransformerBlock a n1 n2 ff1 ff2)
-    SNoGrad   => do ff1' <- liftIO (weakenGrad ff1)
-                    ff2' <- liftIO (weakenGrad ff2)
-                    pure (MkTransformerBlock a n1 n2 ff1' ff2')
+    SNoGrad   => liftIO $ Prelude.do
+      ff1' <- weakenGrad ff1
+      ff2' <- weakenGrad ff2
+      pure (MkTransformerBlock a n1 n2 ff1' ff2')

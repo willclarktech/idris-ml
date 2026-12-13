@@ -16,3 +16,5 @@ import public Ml.Tensor.Linear
 import public Ml.Tensor.Ops
 import public Ml.Tensor.Optimizer
 import public Ml.Tensor.Quant
+
+%default total

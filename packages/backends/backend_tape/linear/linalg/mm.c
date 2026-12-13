@@ -9,6 +9,8 @@
 #include <stdlib.h>
 #ifdef __APPLE__
 #include <Accelerate/Accelerate.h> // IWYU pragma: keep — umbrella; provides cblas_* + Cblas*
+#elif defined(TAPE_HAVE_CBLAS)
+#include <cblas.h>
 #endif
 #include "../../tape.h"
 #include "../../arena.h"
@@ -30,7 +32,7 @@ TensorHandle tensor_mm(TensorHandle ha, TensorHandle hb) {
 	if (m == 0 || n == 0 || k == 0) return tape_zero_tensor(shape, 2, a->dtype_tag, rg);
 	if (a->dtype_tag == DT_F32) {
 		float* data = arena_alloc((size_t)m * k * sizeof(float));
-#ifdef __APPLE__
+#ifdef TAPE_HAVE_CBLAS
 		// NOLINTNEXTLINE(misc-include-cleaner): BLAS symbols via Accelerate umbrella
 		cblas_sgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, m, k, n, 1.0f, (const float*)a->data,
 		            n, (const float*)b->data, k, 0.0f, data, k);
@@ -49,7 +51,7 @@ TensorHandle tensor_mm(TensorHandle ha, TensorHandle hb) {
 		return r;
 	}
 	double* data = calloc((size_t)m * k, sizeof(double));
-#ifdef __APPLE__
+#ifdef TAPE_HAVE_CBLAS
 	// NOLINTNEXTLINE(misc-include-cleaner): BLAS symbols via Accelerate umbrella
 	cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, m, k, n, 1.0, a->data, n, b->data, k,
 	            0.0, data, k);
@@ -86,7 +88,7 @@ static void tape_backward_mm(TapeEntry* e) {
 					tape_grad_add_d(a, i * nn + j, s);
 				}
 		} else {
-#ifdef __APPLE__
+#ifdef TAPE_HAVE_CBLAS
 			// NOLINTNEXTLINE(misc-include-cleaner): BLAS symbols via Accelerate umbrella
 			cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, mm, nn, kk, 1.0, r->grad, kk,
 			            b->data, kk, 1.0, a->grad, nn);
@@ -112,7 +114,7 @@ static void tape_backward_mm(TapeEntry* e) {
 					tape_grad_add_d(b, j * kk + p, s);
 				}
 		} else {
-#ifdef __APPLE__
+#ifdef TAPE_HAVE_CBLAS
 			cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, nn, kk, mm, 1.0, a->data, nn,
 			            r->grad, kk, 1.0, b->grad, kk);
 #else

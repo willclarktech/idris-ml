@@ -734,7 +734,7 @@ extern "C" double native_train_step(OptimizerHandle opt, int clip_mode, double c
 	return loss_val;
 }
 
-/* GradScaler-aware variant (A3 of #410). The caller has pre-multiplied
+/* GradScaler-aware variant (type-safe mixed precision, step A3). The caller has pre-multiplied
    the loss by `scale` so backward produces grads at the scaled
    magnitude. This op runs zero_grad + backward, then walks the prefix-
    filtered param set, divides each .grad() by scale in-place via

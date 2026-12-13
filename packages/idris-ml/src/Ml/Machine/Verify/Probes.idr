@@ -11,6 +11,8 @@ module Ml.Machine.Verify.Probes
 
 import Data.IORef
 
+%default total
+
 %foreign "C:idrisml_probe_os,libidrisml"
 prim__probeOS : PrimIO Int
 

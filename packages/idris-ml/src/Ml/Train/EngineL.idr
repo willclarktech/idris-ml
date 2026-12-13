@@ -31,6 +31,8 @@ import Ml.Train.Engine
 import Ml.Util
 import Ml.Util.Log
 
+%default total
+
 ||| Per-epoch generation bracket for the linear loop: the `L IO` analogue of
 ||| `Train.Engine.withEpoch`. Brackets `primEpochBegin`/`primEpochEnd` (+ the
 ||| mlx GC+drain) around a linear `act` that threads the model — `result` is
@@ -84,52 +86,62 @@ divergedL t0 ep m loss = do
 
 -- The linear recursive driver: the `L IO` analogue of `epochLoopGo`. The
 -- model `m` is threaded through `perEpoch` and each recursive call; it is
--- never handed to metrics. The result bangs `(epochsDone, loss)` and carries
--- the model out linearly.
+-- never handed to metrics. The result bangs `(epochsDone, loss)`, or the
+-- error of the epoch that stopped the run, and carries the model out
+-- linearly. `remaining` is the number of epochs left before `totalEpochs`.
 epochLoopGoL :
   {0 ex : Executor} -> UserExecutorTraining ex => UserExecutorTransfer ex =>
-  {0 m : Type} -> {0 s : Type} ->
-  (totalEpochs : Nat) -> (logEvery : Nat) -> MetricsFnL ->
+  {0 e : Type} -> {0 m : Type} -> {0 s : Type} ->
+  (remaining : Nat) -> (logEvery : Nat) -> MetricsFnL ->
   Maybe CheckpointPolicy -> IORef Double -> (nanIsDivergence : Bool) ->
   EarlyStopStep s -> (esTerminal : s -> Double -> Double) ->
-  (perEpoch : (1 _ : m) -> Nat -> L IO {use = 1} (LPair (!* Double) m)) -> Clock Monotonic ->
-  s -> (lastLoss : Double) -> Nat -> (1 _ : m) ->
-  L IO {use = 1} (LPair (!* (Nat, Double)) m)
-epochLoopGoL totalEpochs logEvery metrics checkpoint bestRef nanIsDivergence
+  (perEpoch : (1 _ : m) -> Nat -> L IO {use = 1} (LPair (!* (Either e Double)) m)) ->
+  Clock Monotonic -> s -> (lastLoss : Double) -> Nat -> (1 _ : m) ->
+  L IO {use = 1} (LPair (!* (Either e (Nat, Double))) m)
+epochLoopGoL Z logEvery metrics checkpoint bestRef nanIsDivergence
              esStep esTerminal perEpoch t0 st lastLoss ep m =
-  if ep >= totalEpochs then pure1 (MkBang (ep, esTerminal st lastLoss) # m)
-  else do
-    (MkBang loss # m') <- withEpochL {ex} $ do
-      (MkBang loss # m') <- perEpoch m ep
-      liftIO1 (when (shouldLog logEvery ep) $ logEpochL {ex} metrics t0 ep loss)
-      pure1 (MkBang loss # m')
-    if nanIsDivergence && isDiverged loss
-      then divergedL t0 ep m' loss
-      else do
-        liftIO1 (postEpoch {ex} checkpoint bestRef ep loss)
-        dec <- liftIO1 (esStep t0 ep loss st)
-        case dec of
-          EsHalt     => pure1 (MkBang (S ep, loss) # m')
-          EsKeep st' => epochLoopGoL {ex} totalEpochs logEvery metrics checkpoint bestRef
-                                     nanIsDivergence esStep esTerminal perEpoch t0
-                                     st' loss (S ep) m'
+  pure1 (MkBang (Right (ep, esTerminal st lastLoss)) # m)
+epochLoopGoL (S remaining) logEvery metrics checkpoint bestRef nanIsDivergence
+             esStep esTerminal perEpoch t0 st lastLoss ep m = do
+  (MkBang outcome # m') <- withEpochL {ex} $ do
+    (MkBang outcome # m') <- perEpoch m ep
+    liftIO1 (for_ outcome $ \loss =>
+               when (shouldLog logEvery ep) $ logEpochL {ex} metrics t0 ep loss)
+    pure1 (MkBang outcome # m')
+  case outcome of
+    Left err   => pure1 (MkBang (Left err) # m')
+    Right loss =>
+      if nanIsDivergence && isDiverged loss
+        then do
+          (MkBang done # m'') <- divergedL t0 ep m' loss
+          pure1 (MkBang (Right done) # m'')
+        else do
+          liftIO1 (postEpoch {ex} checkpoint bestRef ep loss)
+          dec <- liftIO1 (esStep t0 ep loss st)
+          case dec of
+            EsHalt     => pure1 (MkBang (Right (S ep, loss)) # m')
+            EsKeep st' => epochLoopGoL {ex} remaining logEvery metrics checkpoint bestRef
+                                       nanIsDivergence esStep esTerminal perEpoch t0
+                                       st' loss (S ep) m'
 
 ||| The unified linear epoch loop — the `L IO` analogue of
 ||| `Train.Engine.runEpochLoop`, driving the linear `fit`. Same
 ||| responsibilities (terminator, generation bracket, NaN branch,
 ||| checkpointing, early stop) with the model threaded as a single-owner
-||| linear resource end to end.
+||| linear resource end to end. An epoch that returns `Left` ends the loop
+||| there: no logging, checkpoint or early-stop step runs for it, and the
+||| error comes back beside the model.
 export
 runEpochLoopL :
   {0 ex : Executor} -> UserExecutorTraining ex => UserExecutorTransfer ex =>
-  {0 m : Type} -> {0 s : Type} ->
+  {0 e : Type} -> {0 m : Type} -> {0 s : Type} ->
   (totalEpochs : Nat) -> (logEvery : Nat) -> MetricsFnL ->
   Maybe CheckpointPolicy -> (bestRef : IORef Double) -> (nanIsDivergence : Bool) ->
   EarlyStopStep s -> (esInit : s) -> (esTerminal : s -> Double -> Double) ->
-  (perEpoch : (1 _ : m) -> Nat -> L IO {use = 1} (LPair (!* Double) m)) ->
+  (perEpoch : (1 _ : m) -> Nat -> L IO {use = 1} (LPair (!* (Either e Double)) m)) ->
   Clock Monotonic -> (startEp : Nat) -> (1 m0 : m) ->
-  L IO {use = 1} (LPair (!* (Nat, Double)) m)
+  L IO {use = 1} (LPair (!* (Either e (Nat, Double))) m)
 runEpochLoopL totalEpochs logEvery metrics checkpoint bestRef nanIsDivergence
               esStep esInit esTerminal perEpoch t0 startEp m0 =
-  epochLoopGoL {ex} totalEpochs logEvery metrics checkpoint bestRef nanIsDivergence
-               esStep esTerminal perEpoch t0 esInit 0.0 startEp m0
+  epochLoopGoL {ex} (minus totalEpochs startEp) logEvery metrics checkpoint bestRef
+               nanIsDivergence esStep esTerminal perEpoch t0 esInit 0.0 startEp m0

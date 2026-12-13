@@ -34,6 +34,8 @@ import Ml.Tensor
 
 import Transformers.Bert
 
+%default total
+
 %language ElabReflection
 
 ----------------------------------------------------------------------

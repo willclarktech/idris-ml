@@ -13,6 +13,7 @@
 module Example.Gpt
 
 import Control.Linear.LIO
+import Control.Monad.Either
 import Data.Linear.Notation
 import Data.List
 import Data.String
@@ -176,7 +177,7 @@ gptForwardL : Embedding VocabSize DModel ExampleExecutor ExampleDType WithGrad -
               TMat VocabSize DModel ExampleExecutor ExampleDType WithGrad ->
               (1 _ : Seq DModel DModel ExampleExecutor ExampleDType WithGrad) ->
               Tensor [SeqLen] ExampleExecutor ExampleDType WithGrad ->
-              L IO {use = 1} (LPair (!* (Tensor [SeqLen, VocabSize] ExampleExecutor ExampleDType WithGrad))
+              L IO {use = 1} (LPair (!* (Either ReplayError (Tensor [SeqLen, VocabSize] ExampleExecutor ExampleDType WithGrad)))
                                     (Seq DModel DModel ExampleExecutor ExampleDType WithGrad))
 gptForwardL emb pe headW body tokens = do
   embFlat <- liftIO1 (embeddingForward {ex=ExampleExecutor} {seqLen=SeqLen} {embedDim=DModel}
@@ -187,11 +188,12 @@ gptForwardL emb pe headW body tokens = do
     the (Tensor [SeqLen, DModel] ExampleExecutor ExampleDType WithGrad)
         (MkTensor (primReshape2d {ex=ExampleExecutor} embFlat.tensorPtr sI dI) Nothing)))
   h0 <- liftIO1 (tadd emb2d pe)
-  (MkBang hN # body') <- forwardSeq {b=SeqLen} body h0
+  (MkBang (Right hN) # body') <- forwardSeq {b=SeqLen} body h0
+    | (MkBang (Left err) # body') => pure1 (MkBang (Left err) # body')
   out <- liftIO1 (ioRerun (\_ =>
     MkTensor (primMm {ex=ExampleExecutor} hN.tensorPtr
                      (primTranspose2d {ex=ExampleExecutor} headW.tensorPtr)) Nothing))
-  pure1 (MkBang out # body')
+  pure1 (MkBang (Right out) # body')
 
 ----------------------------------------------------------------------
 -- Data generation
@@ -215,7 +217,7 @@ GptSample : Type
 GptSample = ( Tensor [SeqLen] ExampleExecutor ExampleDType WithGrad
             , Tensor [SeqLen, VocabSize] ExampleExecutor ExampleDType WithGrad )
 
-gptSample : Rng -> (corpus : List Int) -> (corpusLen : Nat) -> IO GptSample
+gptSample : Rng -> (corpus : List Int) -> (corpusLen : Nat) -> Draw GptSample
 gptSample rng corpus corpusLen = do
   let maxStart = minus corpusLen (SeqLen + 1)
   startN <- rng.natRange 0 maxStart
@@ -231,7 +233,7 @@ gptSample rng corpus corpusLen = do
       tgt2d      = primReshape2d {ex=ExampleExecutor} tgtFlat sI vI
   pure ( MkTensor inT Nothing, MkTensor tgt2d Nothing )
 
-gptBatch : Rng -> (corpus : List Int) -> (corpusLen : Nat) -> (n : Nat) -> IO (Vect n GptSample)
+gptBatch : Rng -> (corpus : List Int) -> (corpusLen : Nat) -> (n : Nat) -> Draw (Vect n GptSample)
 gptBatch _ _ _ Z                    = pure []
 gptBatch rng corpus corpusLen (S k) = do
   s    <- gptSample rng corpus corpusLen
@@ -258,25 +260,27 @@ lmLoss logits targets = ioRerun (\_ =>
 -- per-sample losses, mean-reduce, rebuild with the final body.
 partial
 batchLossL : (1 _ : Model) -> Vect BatchSize GptSample ->
-             L IO {use = 1} (LPair (!* (Tensor [] ExampleExecutor ExampleDType WithGrad)) Model)
+             L IO {use = 1} (LPair (!* (Either ReplayError (Tensor [] ExampleExecutor ExampleDType WithGrad))) Model)
 batchLossL (MkGptModel emb body headW pe) batch = do
-  (MkBang losses # body') <- foldSamples emb headW pe body (toList batch) []
-  loss <- liftIO1 $ do
+  (MkBang (Right losses) # body') <- foldSamples emb headW pe body (toList batch) []
+    | (MkBang (Left err) # body') => pure1 (MkBang (Left err) # MkGptModel emb body' headW pe)
+  loss <- liftIO1 $ Prelude.do
             zero   <- tconstScalar {ex=ExampleExecutor} {dt=ExampleDType} 0.0
             summed <- foldlM (\acc, l => tadd acc l) zero losses
             tmulScalar summed (1.0 / cast {to=Double} BatchSize)
-  pure1 (MkBang loss # MkGptModel emb body' headW pe)
+  pure1 (MkBang (Right loss) # MkGptModel emb body' headW pe)
   where
     foldSamples : Embedding VocabSize DModel ExampleExecutor ExampleDType WithGrad ->
                   TMat VocabSize DModel ExampleExecutor ExampleDType WithGrad ->
                   Tensor [SeqLen, DModel] ExampleExecutor ExampleDType WithGrad ->
                   (1 _ : Seq DModel DModel ExampleExecutor ExampleDType WithGrad) ->
                   List GptSample -> List (Tensor [] ExampleExecutor ExampleDType WithGrad) ->
-                  L IO {use = 1} (LPair (!* (List (Tensor [] ExampleExecutor ExampleDType WithGrad)))
+                  L IO {use = 1} (LPair (!* (Either ReplayError (List (Tensor [] ExampleExecutor ExampleDType WithGrad))))
                                         (Seq DModel DModel ExampleExecutor ExampleDType WithGrad))
-    foldSamples _ _  _ body []                acc    = pure1 (MkBang (reverse acc) # body)
+    foldSamples _ _  _ body []                acc    = pure1 (MkBang (Right (reverse acc)) # body)
     foldSamples e hw p body ((ids, tgt) :: rest) acc = do
-      (MkBang logits # body') <- gptForwardL e p hw body ids
+      (MkBang (Right logits) # body') <- gptForwardL e p hw body ids
+        | (MkBang (Left err) # body') => pure1 (MkBang (Left err) # body')
       l <- liftIO1 (lmLoss logits tgt)
       foldSamples e hw p body' rest (l :: acc)
 
@@ -292,13 +296,13 @@ generateTextL : Embedding VocabSize DModel ExampleExecutor ExampleDType WithGrad
                 TMat VocabSize DModel ExampleExecutor ExampleDType WithGrad ->
                 (1 _ : Seq DModel DModel ExampleExecutor ExampleDType WithGrad) ->
                 String -> Nat -> Double ->
-                L IO {use = 1} (LPair (!* String) (Seq DModel DModel ExampleExecutor ExampleDType WithGrad))
+                L IO {use = 1} (LPair (!* (Either ReplayError String)) (Seq DModel DModel ExampleExecutor ExampleDType WithGrad))
 generateTextL emb pe headW body seed genLen temperature = do
   let seedIdxs = map charToIdx (unpack seed)
       padLen  = minus SeqLen (length seedIdxs)
       context = replicate padLen (the Int 1) ++ Data.List.take SeqLen seedIdxs
   (MkBang chars # body') <- go body context genLen []
-  pure1 (MkBang (seed ++ pack chars) # body')
+  pure1 (MkBang (map (\cs => seed ++ pack cs) chars) # body')
   where
     vocabIdxs : List Nat
     vocabIdxs = [ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9
@@ -325,13 +329,14 @@ generateTextL emb pe headW body seed genLen temperature = do
 
     go : (1 _ : Seq DModel DModel ExampleExecutor ExampleDType WithGrad) ->
          List Int -> Nat -> List Char ->
-         L IO {use = 1} (LPair (!* (List Char)) (Seq DModel DModel ExampleExecutor ExampleDType WithGrad))
-    go body _ Z acc       = pure1 (MkBang (reverse acc) # body)
+         L IO {use = 1} (LPair (!* (Either ReplayError (List Char))) (Seq DModel DModel ExampleExecutor ExampleDType WithGrad))
+    go body _ Z acc       = pure1 (MkBang (Right (reverse acc)) # body)
     go body ctx (S k) acc = do
       let sI = cast {to=Int} SeqLen
           inT = dtCreate1d {ex=ExampleExecutor} {t=ExampleDType} sI (packDoubleBuf (prim__allocDoubles sI) 0 ctx) 0 (deviceStreamTag {ex=ExampleExecutor})
           inV = the (Tensor [SeqLen] ExampleExecutor ExampleDType WithGrad) (MkTensor inT Nothing)
-      (MkBang logits # body') <- gptForwardL emb pe headW body inV
+      (MkBang (Right logits) # body') <- gptForwardL emb pe headW body inV
+        | (MkBang (Left err) # body') => pure1 (MkBang (Left err) # body')
       let unnorm = sampleAt logits (minus SeqLen 1)
           totSum  = foldl (+) 0.0 unnorm
           probs   = map (/ totSum) unnorm
@@ -351,11 +356,11 @@ evalBPCL : Embedding VocabSize DModel ExampleExecutor ExampleDType WithGrad ->
            TMat VocabSize DModel ExampleExecutor ExampleDType WithGrad ->
            (1 _ : Seq DModel DModel ExampleExecutor ExampleDType WithGrad) ->
            (corpus : List Int) -> (corpusLen : Nat) -> (nSamples : Nat) ->
-           L IO {use = 1} (LPair (!* Double) (Seq DModel DModel ExampleExecutor ExampleDType WithGrad))
+           L IO {use = 1} (LPair (!* (Either ReplayError Double)) (Seq DModel DModel ExampleExecutor ExampleDType WithGrad))
 evalBPCL emb pe headW body corpus corpusLen nSamples = go body nSamples 0.0
   where
     singleBPC : (1 _ : Seq DModel DModel ExampleExecutor ExampleDType WithGrad) -> Nat ->
-                L IO {use = 1} (LPair (!* Double) (Seq DModel DModel ExampleExecutor ExampleDType WithGrad))
+                L IO {use = 1} (LPair (!* (Either ReplayError Double)) (Seq DModel DModel ExampleExecutor ExampleDType WithGrad))
     singleBPC body start = do
       let window = listSlice corpus start (SeqLen + 1)
           inputToks  = Data.List.take SeqLen window
@@ -368,19 +373,21 @@ evalBPCL emb pe headW body corpus corpusLen nSamples = go body nSamples 0.0
           tgt2d      = primReshape2d {ex=ExampleExecutor} tgtFlat sI vI
           inV        = the (Tensor [SeqLen] ExampleExecutor ExampleDType WithGrad) (MkTensor inT Nothing)
           tgtV       = the (Tensor [SeqLen, VocabSize] ExampleExecutor ExampleDType WithGrad) (MkTensor tgt2d Nothing)
-      (MkBang logits # body') <- gptForwardL emb pe headW body inV
-      bpc <- liftIO1 $ do
+      (MkBang (Right logits) # body') <- gptForwardL emb pe headW body inV
+        | (MkBang (Left err) # body') => pure1 (MkBang (Left err) # body')
+      bpc <- liftIO1 $ Prelude.do
                lossT <- lmLoss logits tgtV
                pure (primItem {ex=ExampleExecutor} lossT.tensorPtr / log 2.0)
-      pure1 (MkBang bpc # body')
+      pure1 (MkBang (Right bpc) # body')
 
     go : (1 _ : Seq DModel DModel ExampleExecutor ExampleDType WithGrad) -> Nat -> Double ->
-         L IO {use = 1} (LPair (!* Double) (Seq DModel DModel ExampleExecutor ExampleDType WithGrad))
-    go body Z acc     = pure1 (MkBang acc # body)
+         L IO {use = 1} (LPair (!* (Either ReplayError Double)) (Seq DModel DModel ExampleExecutor ExampleDType WithGrad))
+    go body Z acc     = pure1 (MkBang (Right acc) # body)
     go body (S k) acc = do
       let maxStart = minus corpusLen (SeqLen + 1)
           pos = div (k * maxStart) nSamples
-      (MkBang bpc # body') <- singleBPC body pos
+      (MkBang (Right bpc) # body') <- singleBPC body pos
+        | (MkBang (Left err) # body') => pure1 (MkBang (Left err) # body')
       go body' k (acc + bpc / cast {to=Double} (natToInteger nSamples))
 
 ----------------------------------------------------------------------
@@ -452,6 +459,10 @@ specs = [ Arg "--corpus" (\v, c => { corpus := v } c)
 -- Final eval + generation (consumes the trained linear model)
 ----------------------------------------------------------------------
 
+-- Discard the (linear) model: its body is the one linear field.
+discardModel : (1 _ : Model) -> L IO ()
+discardModel (MkGptModel _ body _ _) = discard body
+
 -- Consume the trained (linear) model: match `MkGptModel …` to bind the fields
 -- at ω (discharging the single-owner obligation), then run the IO bpc eval +
 -- generation + RESULT report on the rebuilt record.
@@ -461,14 +472,19 @@ specs = [ Arg "--corpus" (\v, c => { corpus := v } c)
 -- (no no-grad bracket).
 partial
 finalReportL : Config -> (valIdx : List Int) -> (valLen : Nat) ->
-               (trainIdx : List Int) -> (trainLen : Nat) -> Nat -> (1 _ : Model) -> L IO ()
+               (trainIdx : List Int) -> (trainLen : Nat) -> Nat -> (1 _ : Model) ->
+               L IO (Either ReplayError ())
 finalReportL cfg valIndices valLen trainIndices trainLen epochsDone (MkGptModel emb body headW pe) = do
-  (MkBang valBpc # body1)   <- evalBPCL emb pe headW body  valIndices   valLen   50
-  (MkBang trainBpc # body2) <- evalBPCL emb pe headW body1 trainIndices trainLen 50
-  (MkBang sample1 # body3)  <- withNoGradL {ex=ExampleExecutor} (generateTextL emb pe headW body2 "to be or " 200 1.0)
-  (MkBang sample2 # body4)  <- withNoGradL {ex=ExampleExecutor} (generateTextL emb pe headW body3 "the " 200 1.0)
+  (MkBang (Right valBpc) # body1)   <- evalBPCL emb pe headW body  valIndices   valLen   50
+    | (MkBang (Left err) # body1) => do discard body1; pure (Left err)
+  (MkBang (Right trainBpc) # body2) <- evalBPCL emb pe headW body1 trainIndices trainLen 50
+    | (MkBang (Left err) # body2) => do discard body2; pure (Left err)
+  (MkBang (Right sample1) # body3)  <- withNoGradL {ex=ExampleExecutor} (generateTextL emb pe headW body2 "to be or " 200 1.0)
+    | (MkBang (Left err) # body3) => do discard body3; pure (Left err)
+  (MkBang (Right sample2) # body4)  <- withNoGradL {ex=ExampleExecutor} (generateTextL emb pe headW body3 "the " 200 1.0)
+    | (MkBang (Left err) # body4) => do discard body4; pure (Left err)
   discard body4
-  liftIO1 $ do
+  liftIO1 $ Prelude.do
     putStrLn ""
     putStrLn $ "Final val_bpc: " ++ show valBpc
             ++ "  (train_bpc: " ++ show trainBpc ++ ")"
@@ -483,6 +499,7 @@ finalReportL cfg valIndices valLen trainIndices trainLen epochsDone (MkGptModel 
     putStrLn $ formatResult [(metricKey, show valBpc),
                               ("epochs", show epochsDone),
                               ("seed", show cfg.seed)]
+  pure (Right ())
 
 partial
 main : IO ()
@@ -550,10 +567,15 @@ main = do
       -- final eval + generation via finalReportL (consumes the trained handle).
       rng <- case cfg.replay of
                "" => liveRng
-               p  => (.rng) <$> loadReplay p
+               p  => do Right replay <- loadReplay p
+                          | Left err => die (show err)
+                        pure replay.rng
       Control.Linear.LIO.run $ do
         model <- runInitL mkModelInit
-        (MkBang (epochsDone, _) # trained) <-
-          fitSupervised {ex=ExampleExecutor} opt batchLossL
-                         (generate (gptBatch rng trainIndices trainLen BatchSize)) trainCfg model
-        finalReportL cfg valIndices valLen trainIndices trainLen epochsDone trained
+        (MkBang (Right (epochsDone, _)) # trained) <-
+          fit {ex=ExampleExecutor} (stopOnLeft (supervisedStep opt batchLossL)) opt
+              (generate (runEitherT (gptBatch rng trainIndices trainLen BatchSize))) trainCfg model
+          | (MkBang (Left err) # trained) => do discardModel trained; liftIO1 (die (show err))
+        Right () <- finalReportL cfg valIndices valLen trainIndices trainLen epochsDone trained
+          | Left err => liftIO1 (die (show err))
+        pure ()

@@ -9,6 +9,8 @@ import public Ml.Executor.Tape.Core
 import Ml.Hardware
 import Ml.Preset
 
+%default total
+
 ----------------------------------------------------------------------
 -- Linear-slice FFI bindings (tape-suffixed)
 ----------------------------------------------------------------------

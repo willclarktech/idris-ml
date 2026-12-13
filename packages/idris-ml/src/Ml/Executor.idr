@@ -32,3 +32,5 @@ import public Ml.Executor.Mlx
 import public Ml.Executor.Tape
 import public Ml.Executor.Torch
 import public Ml.HwConfig
+
+%default total

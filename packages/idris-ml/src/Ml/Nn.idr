@@ -30,3 +30,5 @@ import public Ml.Nn.RmsNorm
 import public Ml.Nn.Seq
 import public Ml.Nn.SwiGLU
 import public Ml.Nn.Transformer
+
+%default total

@@ -30,6 +30,8 @@ import Libraries.Text.Bounded
 import Parser.Lexer.Source
 import Parser.Source
 
+%default total
+
 tokShow : WithBounds Token -> String
 tokShow t = show t.val
 

@@ -9,7 +9,7 @@
  *   - tensor_create_ternary_from_hf_packed_2d : HF chunk-packed layout.
  *   - tensor_absmean_per_row_2d : per-row mean(|W|) (the torch impl is
  *     real libtorch at::mean — distinct from the tape impl that crashes
- *     on valid 2D input per TODO.md; verified torch-side here).
+ *     on valid 2D input; verified torch-side here).
  *   - tensor_ternary_quant_with_scale_2d : round/clamp/zero-row-mask,
  *     verified via a subsequent forward.
  *

@@ -12,6 +12,7 @@
 module Example.Transformer
 
 import Control.Linear.LIO
+import Control.Monad.Either
 import Data.Linear.Notation
 import Data.List
 import Data.Vect
@@ -132,7 +133,7 @@ tfmForwardL : Embedding VocabSize DModel ExampleExecutor ExampleDType WithGrad -
               TMat VocabSize DModel ExampleExecutor ExampleDType WithGrad ->
               (1 _ : Seq DModel DModel ExampleExecutor ExampleDType WithGrad) ->
               Tensor [SeqLen] ExampleExecutor ExampleDType WithGrad ->
-              L IO {use = 1} (LPair (!* (Tensor [SeqLen, VocabSize] ExampleExecutor ExampleDType WithGrad))
+              L IO {use = 1} (LPair (!* (Either ReplayError (Tensor [SeqLen, VocabSize] ExampleExecutor ExampleDType WithGrad)))
                                     (Seq DModel DModel ExampleExecutor ExampleDType WithGrad))
 tfmForwardL emb pe headW body tokens = do
   embFlat <- liftIO1 (embeddingForward {ex=ExampleExecutor} {seqLen=SeqLen} {embedDim=DModel}
@@ -143,11 +144,12 @@ tfmForwardL emb pe headW body tokens = do
     the (Tensor [SeqLen, DModel] ExampleExecutor ExampleDType WithGrad)
         (MkTensor (primReshape2d {ex=ExampleExecutor} embFlat.tensorPtr sI dI) Nothing)))
   h0 <- liftIO1 (tadd emb2d pe)
-  (MkBang hN # body') <- forwardSeq {b=SeqLen} body h0
+  (MkBang (Right hN) # body') <- forwardSeq {b=SeqLen} body h0
+    | (MkBang (Left err) # body') => pure1 (MkBang (Left err) # body')
   out <- liftIO1 (ioRerun (\_ =>
     MkTensor (primMm {ex=ExampleExecutor} hN.tensorPtr
                      (primTranspose2d {ex=ExampleExecutor} headW.tensorPtr)) Nothing))
-  pure1 (MkBang out # body')
+  pure1 (MkBang (Right out) # body')
 
 ----------------------------------------------------------------------
 -- Data generation (sorting task)
@@ -170,7 +172,7 @@ TfmSample : Type
 TfmSample = ( Tensor [SeqLen] ExampleExecutor ExampleDType WithGrad
             , Tensor [SeqLen, VocabSize] ExampleExecutor ExampleDType WithGrad )
 
-sortingSample : Rng -> IO TfmSample
+sortingSample : Rng -> Draw TfmSample
 sortingSample rng = do
   tokens <- sequence (replicate InputLen (rng.natRange 0 (minus VocabSize 3)))
   let sorted = Data.List.sort tokens
@@ -185,7 +187,7 @@ sortingSample rng = do
       tgt2d      = primReshape2d {ex=ExampleExecutor} tgtFlat sI vI
   pure (MkTensor inT Nothing, MkTensor tgt2d Nothing)
 
-sortingBatch : Rng -> (n : Nat) -> IO (Vect n TfmSample)
+sortingBatch : Rng -> (n : Nat) -> Draw (Vect n TfmSample)
 sortingBatch _   Z     = pure []
 sortingBatch rng (S k) = do
   s    <- sortingSample rng
@@ -219,36 +221,35 @@ tfmLoss logits targets = ioRerun (\_ =>
 -- (ω) per-sample losses, mean-reduce, rebuild the model with the final body.
 partial
 batchLossL : (1 _ : Model) -> Vect BatchSize TfmSample ->
-             L IO {use = 1} (LPair (!* (Tensor [] ExampleExecutor ExampleDType WithGrad)) Model)
+             L IO {use = 1} (LPair (!* (Either ReplayError (Tensor [] ExampleExecutor ExampleDType WithGrad))) Model)
 batchLossL (MkTfmModel emb body headW pe) batch = do
-  (MkBang losses # body') <- foldSamples emb headW pe body (toList batch) []
-  loss <- liftIO1 $ do
+  (MkBang (Right losses) # body') <- foldSamples emb headW pe body (toList batch) []
+    | (MkBang (Left err) # body') => pure1 (MkBang (Left err) # MkTfmModel emb body' headW pe)
+  loss <- liftIO1 $ Prelude.do
             zero   <- tconstScalar {ex=ExampleExecutor} {dt=ExampleDType} 0.0
             summed <- foldlM (\acc, l => tadd acc l) zero losses
             tmulScalar summed (1.0 / cast {to=Double} BatchSize)
-  pure1 (MkBang loss # MkTfmModel emb body' headW pe)
+  pure1 (MkBang (Right loss) # MkTfmModel emb body' headW pe)
   where
     foldSamples : Embedding VocabSize DModel ExampleExecutor ExampleDType WithGrad ->
                   TMat VocabSize DModel ExampleExecutor ExampleDType WithGrad ->
                   Tensor [SeqLen, DModel] ExampleExecutor ExampleDType WithGrad ->
                   (1 _ : Seq DModel DModel ExampleExecutor ExampleDType WithGrad) ->
                   List TfmSample -> List (Tensor [] ExampleExecutor ExampleDType WithGrad) ->
-                  L IO {use = 1} (LPair (!* (List (Tensor [] ExampleExecutor ExampleDType WithGrad)))
+                  L IO {use = 1} (LPair (!* (Either ReplayError (List (Tensor [] ExampleExecutor ExampleDType WithGrad))))
                                         (Seq DModel DModel ExampleExecutor ExampleDType WithGrad))
-    foldSamples _ _  _ body []                acc    = pure1 (MkBang (reverse acc) # body)
+    foldSamples _ _  _ body []                acc    = pure1 (MkBang (Right (reverse acc)) # body)
     foldSamples e hw p body ((ids, tgt) :: rest) acc = do
-      (MkBang logits # body') <- tfmForwardL e p hw body ids
+      (MkBang (Right logits) # body') <- tfmForwardL e p hw body ids
+        | (MkBang (Left err) # body') => pure1 (MkBang (Left err) # body')
       l <- liftIO1 (tfmLoss logits tgt)
       foldSamples e hw p body' rest (l :: acc)
 
--- One fused linear training step (loss + optimizer step), for lrFind.
+-- One fused linear training step (loss + optimizer step) on a drawn batch; a
+-- batch the replay could not draw ends training there.
 partial
-stepL : Optimizer ExampleExecutor -> (1 _ : Model) -> Vect BatchSize TfmSample ->
-        L IO {use = 1} (LPair (!* Double) Model)
-stepL opt m b = do
-  (MkBang loss # m') <- batchLossL m b
-  d <- liftIO1 (trainStep opt loss)
-  pure1 (MkBang d # m')
+stepL : Optimizer ExampleExecutor -> EpochStep ReplayError Model (Either ReplayError (Vect BatchSize TfmSample))
+stepL opt = stopOnLeft (supervisedStep opt batchLossL)
 
 ----------------------------------------------------------------------
 -- Helpers (decoding / accuracy)
@@ -315,15 +316,18 @@ specs = [ Arg "--lr" (\v, c => { lr := cast v } c)
 
 -- Consume the trained (linear) model: match `MkTfmModel …` (body linear, rest
 -- ω), thread the body through one eval forward (tfmForwardL), discard it, then
--- decode + RESULT-report from the (ω) logits.
+-- decode + RESULT-report from the (ω) logits. An eval sample the replay could
+-- not draw is returned instead, before anything is reported.
 partial
-evalReportL : Rng -> List Nat -> Config -> Nat -> (1 _ : Model) -> L IO ()
+evalReportL : Rng -> List Nat -> Config -> Nat -> (1 _ : Model) -> L IO (Either ReplayError ())
 evalReportL rng positions cfg epochsDone (MkTfmModel emb body headW pe) = do
-  inIdsTgt <- liftIO1 (sortingSample rng)
+  Right inIdsTgt <- liftIO1 (runEitherT (sortingSample rng))
+    | Left err => do discard body; pure (Left err)
   let (inIds, tgt) = inIdsTgt
-  (MkBang predV # body') <- tfmForwardL emb pe headW body inIds
+  (MkBang (Right predV) # body') <- tfmForwardL emb pe headW body inIds
+    | (MkBang (Left err) # body') => do discard body'; pure (Left err)
   discard body'
-  liftIO1 $ do
+  liftIO1 $ Prelude.do
     putStrLn ""
     putStrLn "Evaluation:"
     let inputDecoded  = map (\p => cast {to=Nat} (cast {to=Integer} (primItem1d {ex=ExampleExecutor} inIds.tensorPtr (cast p)))) positions
@@ -345,6 +349,7 @@ evalReportL rng positions cfg epochsDone (MkTfmModel emb body headW pe) = do
     putStrLn $ formatResult [("epochs", show epochsDone),
                               ("sort_acc", show sortCorrect ++ "/" ++ show sortTotal),
                               ("seed", show cfg.seed)]
+  pure (Right ())
 
 -- Discard the (linear) model: its body is a linear field → discard; the ω
 -- embed/headW/pe drop freely.
@@ -362,34 +367,39 @@ lrFindCfg = { numIters := 100 } defaultLrFindConfig
 -- explicit `(1 _ : LPair ...)` signature so the bind continuation is linear
 -- (the inline do-notation `<-` doesn't get recognised as linear for `lrFind`).
 partial
-finishLrFind : (1 _ : LPair (!* LrFindResult) Model) -> L IO ()
-finishLrFind (MkBang _ # m') = do
+finishLrFind : (1 _ : LPair (!* (Either ReplayError LrFindResult)) Model) -> L IO (Either ReplayError ())
+finishLrFind (MkBang (Left err) # m') = do
   discardModel m'
-  liftIO1 $ do
+  pure (Left err)
+finishLrFind (MkBang (Right _) # m') = do
+  discardModel m'
+  liftIO1 $ Prelude.do
     putStrLn ""
     putStrLn "Done — re-run without --lr-find at the recommended LR."
+  pure (Right ())
 
 partial
-runLrFind : Rng -> Config -> Optimizer ExampleExecutor -> IO ()
+runLrFind : Rng -> Config -> Optimizer ExampleExecutor -> IO (Either ReplayError ())
 runLrFind rng cfg opt = Control.Linear.LIO.run $ do
   -- lrFind on the linear surface (lrFind): the model is threaded through
   -- the sweep by stepL, then discarded.
   model <- runInitL mkModelInit
   (LIO.(>>=))
-    (lrFind {ex = ExampleExecutor} {model = Model} {dp = Vect BatchSize TfmSample} lrFindCfg
-       (stepL opt) (sortingBatch rng BatchSize) opt model)
+    (lrFind {ex = ExampleExecutor} {model = Model} {dp = Either ReplayError (Vect BatchSize TfmSample)} lrFindCfg
+       (stepL opt) (runEitherT (sortingBatch rng BatchSize)) opt model)
     finishLrFind
 
 partial
 runTrain : Rng -> List Nat -> Config -> Optimizer ExampleExecutor ->
-           TrainConfig Model -> IO ()
+           TrainConfig Model -> IO (Either ReplayError ())
 runTrain rng positions cfg opt trainCfg = Control.Linear.LIO.run $ do
   -- Linear surface end to end: model born linear (runInitL), threaded
   -- through fitSupervised (batchLossL consumes-and-returns it each step),
   -- final eval via evalReportL (which consumes the trained handle).
   model <- runInitL mkModelInit
-  (MkBang (epochsDone, _) # trained) <-
-    fitSupervised {ex=ExampleExecutor} opt batchLossL (generate (sortingBatch rng BatchSize)) trainCfg model
+  (MkBang (Right (epochsDone, _)) # trained) <-
+    fit {ex=ExampleExecutor} (stepL opt) opt (generate (runEitherT (sortingBatch rng BatchSize))) trainCfg model
+    | (MkBang (Left err) # trained) => do discardModel trained; pure (Left err)
   evalReportL rng positions cfg epochsDone trained
 
 partial
@@ -428,5 +438,8 @@ main = do
 
   rng <- case cfg.replay of
            "" => liveRng
-           p  => (.rng) <$> loadReplay p
-  if cfg.lrFind then runLrFind rng cfg opt else runTrain rng positions cfg opt trainCfg
+           p  => do Right replay <- loadReplay p
+                      | Left err => die (show err)
+                    pure replay.rng
+  outcome <- if cfg.lrFind then runLrFind rng cfg opt else runTrain rng positions cfg opt trainCfg
+  either (die . show) pure outcome

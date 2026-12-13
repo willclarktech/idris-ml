@@ -72,7 +72,7 @@ runningStatPtrs (MkBatchNorm _ _ m v _ _ _) = (m.tensorPtr, v.tensorPtr)
 ||| BUFFERS (PyTorch state_dict names) — the optimizer skips them, but
 ||| save/load persists the trained statistics. (PyTorch's
 ||| `num_batches_tracked` isn't tracked here; momentum is fixed.)
-export partial
+export
 batchNorm : KnownGrad g => {0 ex : Executor} -> Backend ex dt => {channels, spatialDim : Nat} ->
             Init (BatchNorm (channels * spatialDim) (channels * spatialDim) ex dt g)
 batchNorm = do
@@ -84,6 +84,7 @@ batchNorm = do
   -- Only gamma/beta carry `g`; the running-stat buffers are always NoGrad.
   case sgrad {g} of
     SWithGrad => pure (MkBatchNorm {channels} {spatialDim} gamma beta mean var True 0.1 1.0e-5)
-    SNoGrad   => do gamma' <- liftIO (weakenGrad gamma)
-                    beta'  <- liftIO (weakenGrad beta)
-                    pure (MkBatchNorm {channels} {spatialDim} gamma' beta' mean var True 0.1 1.0e-5)
+    SNoGrad   => liftIO $ Prelude.do
+      gamma' <- weakenGrad gamma
+      beta'  <- weakenGrad beta
+      pure (MkBatchNorm {channels} {spatialDim} gamma' beta' mean var True 0.1 1.0e-5)

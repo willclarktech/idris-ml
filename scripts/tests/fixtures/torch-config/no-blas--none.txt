@@ -1,0 +1,4 @@
+PyTorch built with:
+  - GCC 11.2
+  - C++ Version: 201703
+  - Build settings: BUILD_TYPE=Release, USE_CUDA=OFF

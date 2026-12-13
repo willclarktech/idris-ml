@@ -34,3 +34,5 @@ import public Ml.Schedule
 import public Ml.Tensor
 import public Ml.Train
 import public Ml.Util
+
+%default total

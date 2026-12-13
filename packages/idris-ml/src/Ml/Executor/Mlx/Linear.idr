@@ -9,6 +9,8 @@ import public Ml.Executor.Mlx.Core
 import Ml.Hardware
 import Ml.Preset
 
+%default total
+
 ----------------------------------------------------------------------
 -- Linear-slice FFI bindings (mlx-suffixed, streamed)
 ----------------------------------------------------------------------

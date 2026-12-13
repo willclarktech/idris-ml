@@ -27,3 +27,5 @@ module Ml.HwExecutors
 import public Ml.Executor
 import public Ml.Tensor
 
+%default total
+

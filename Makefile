@@ -132,10 +132,21 @@ check-notebook: install-core
 # `check-examples` wall-clock (~20-60 min cold; warm is faster).
 # For a quicker preflight that skips the per-example elaboration, use
 # `check` (libraries only, a few minutes).
-check-all: check check-examples
+check-all: check check-examples lint-idris-total check-changelog
+
+# A change under packages/ adds a knope change file under .changeset/ (see AGENTS.md).
+check-changelog:
+	@if ! git diff --name-only origin/main... -- packages/ | grep --quiet .; then \
+		echo "check-changelog: no change under packages/, no change file needed"; \
+	elif git diff --name-only --diff-filter=A origin/main... -- .changeset/ | grep --quiet '\.md$$'; then \
+		echo "check-changelog: change file present"; \
+	else \
+		echo "check-changelog: packages/ changed but no change file was added under .changeset/; run 'knope document-change'" >&2; \
+		exit 1; \
+	fi
 
 # Verify everything: check-all + run all tests
 all: check-all test-all
 
-.PHONY: all check-all test-all check-notebook \
+.PHONY: all check-all check-changelog test-all check-notebook \
         clean clean-set clean-all clean-models clean-datasets clean-venvs

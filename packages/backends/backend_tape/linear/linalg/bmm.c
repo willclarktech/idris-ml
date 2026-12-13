@@ -8,6 +8,8 @@
 #include <stdlib.h>
 #ifdef __APPLE__
 #include <Accelerate/Accelerate.h> // IWYU pragma: keep — umbrella; provides cblas_* + Cblas*
+#elif defined(TAPE_HAVE_CBLAS)
+#include <cblas.h>
 #endif
 #include "../../tape.h"
 #include "../../arena.h"
@@ -29,7 +31,7 @@ TensorHandle tensor_bmm(TensorHandle ha, TensorHandle hb) {
 	if (a->dtype_tag == DT_F32) {
 		float* data = arena_alloc((size_t)B * m * k * sizeof(float));
 		for (int bi = 0; bi < B; bi++) {
-#ifdef __APPLE__
+#ifdef TAPE_HAVE_CBLAS
 			// NOLINTNEXTLINE(misc-include-cleaner): BLAS symbols via Accelerate umbrella
 			cblas_sgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, m, k, n, 1.0f,
 			            ((const float*)a->data) + (size_t)bi * m * n, n, (const float*)b->data, k,
@@ -51,7 +53,7 @@ TensorHandle tensor_bmm(TensorHandle ha, TensorHandle hb) {
 	}
 	double* data = calloc((size_t)B * m * k, sizeof(double));
 	for (int bi = 0; bi < B; bi++) {
-#ifdef __APPLE__
+#ifdef TAPE_HAVE_CBLAS
 		// NOLINTNEXTLINE(misc-include-cleaner): BLAS symbols via Accelerate umbrella
 		cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, m, k, n, 1.0,
 		            ((double*)a->data) + (size_t)bi * m * n, n, b->data, k, 0.0,
@@ -77,6 +79,9 @@ static void tape_backward_bmm(TapeEntry* e) {
 	Tensor* a = e->arg1;
 	Tensor* b = e->arg2;
 	int BB = a->shape[0], mm = a->shape[1], nn = a->shape[2], kk = b->shape[1];
+#ifdef TAPE_HAVE_CBLAS
+	int batch_rows = BB * mm;
+#endif
 	int is_f32 = (a->dtype_tag == DT_F32);
 	ensure_grad(r);
 	if (a && a->requires_grad) {
@@ -92,10 +97,10 @@ static void tape_backward_bmm(TapeEntry* e) {
 						tape_grad_add_d(a, bi * mm * nn + i * nn + j, s);
 					}
 		} else
-#ifdef __APPLE__
+#ifdef TAPE_HAVE_CBLAS
 			// NOLINTNEXTLINE(misc-include-cleaner): BLAS symbols via Accelerate umbrella
-			cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, BB * mm, nn, kk, 1.0, r->grad, kk,
-			            b->data, kk, 1.0, a->grad, nn);
+			cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, batch_rows, nn, kk, 1.0, r->grad,
+			            kk, b->data, kk, 1.0, a->grad, nn);
 #else
 			for (int bi = 0; bi < BB; bi++)
 				for (int i = 0; i < mm; i++)
@@ -121,9 +126,9 @@ static void tape_backward_bmm(TapeEntry* e) {
 						tape_grad_add_d(b, j * kk + p, s);
 					}
 		} else
-#ifdef __APPLE__
-			cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, nn, kk, BB * mm, 1.0, a->data, nn,
-			            r->grad, kk, 1.0, b->grad, kk);
+#ifdef TAPE_HAVE_CBLAS
+			cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, nn, kk, batch_rows, 1.0, a->data,
+			            nn, r->grad, kk, 1.0, b->grad, kk);
 #else
 			for (int bi = 0; bi < BB; bi++)
 				for (int j = 0; j < nn; j++)

@@ -12,6 +12,8 @@
 #include <stdlib.h>
 #ifdef __APPLE__
 #include <Accelerate/Accelerate.h> // IWYU pragma: keep — umbrella; provides cblas_*+vDSP_*+Cblas*
+#elif defined(TAPE_HAVE_CBLAS)
+#include <cblas.h>
 #endif
 #include "../../tape.h"
 #include "../../arena.h"
@@ -52,7 +54,7 @@ TensorHandle tensor_linear_2d(TensorHandle hW, TensorHandle hX, TensorHandle hbi
 
 	if (W->dtype_tag == DT_F32) {
 		float* out_data = arena_alloc((size_t)BB * oo * sizeof(float));
-#ifdef __APPLE__
+#ifdef TAPE_HAVE_CBLAS
 		// NOLINTNEXTLINE(misc-include-cleaner): BLAS symbols via Accelerate umbrella
 		cblas_sgemm(CblasRowMajor, CblasNoTrans, CblasTrans, BB, oo, ii, 1.0f,
 		            (const float*)X->data, ii, (const float*)W->data, ii, 0.0f, out_data, oo);
@@ -97,7 +99,7 @@ TensorHandle tensor_linear_2d(TensorHandle hW, TensorHandle hX, TensorHandle hbi
 	}
 
 	double* out_data = malloc((size_t)BB * oo * sizeof(double));
-#ifdef __APPLE__
+#ifdef TAPE_HAVE_CBLAS
 	// NOLINTNEXTLINE(misc-include-cleaner): BLAS symbols via Accelerate umbrella
 	cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, BB, oo, ii, 1.0, X->data, ii, W->data, ii,
 	            0.0, out_data, oo);
@@ -160,7 +162,7 @@ static void tape_backward_linear_2d(TapeEntry* e) {
 					tape_grad_add_d(a, oo * i2 + jj, s);
 				}
 		} else {
-#ifdef __APPLE__
+#ifdef TAPE_HAVE_CBLAS
 			cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, o2, i2, B2, 1.0, r->grad, o2,
 			            x_vals_2, i2, 1.0, a->grad, i2);
 #else
@@ -185,7 +187,7 @@ static void tape_backward_linear_2d(TapeEntry* e) {
 					tape_grad_add_d(b, bb * i2 + jj, s);
 				}
 		} else {
-#ifdef __APPLE__
+#ifdef TAPE_HAVE_CBLAS
 			cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, B2, i2, o2, 1.0, r->grad, o2,
 			            a->data, i2, 1.0, b->grad, i2);
 #else

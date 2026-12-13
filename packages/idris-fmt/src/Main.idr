@@ -16,6 +16,8 @@ import Format.Ipkg
 import Format.Render
 import Format.Roundtrip
 
+%default total
+
 ||| What to do with each input file. (Prefixed to dodge name clashes
 ||| with the idris2 compiler API, which is in scope via Format.*.)
 data FmtMode = FStdout | FWrite | FCheck | FParse

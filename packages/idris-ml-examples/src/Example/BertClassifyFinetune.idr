@@ -231,13 +231,13 @@ sumScalars op acc (x :: xs) = do
 -- example's forward, accumulate the (ω) losses, mean-reduce, return the rebuilt
 -- model. `fitSupervised` owns the fused step.
 batchLossL : (1 _ : Model) -> Vect BatchSize FtExample
-          -> L IO {use = 1} (LPair (!* (Tensor [] ExampleExecutor ExampleDType WithGrad)) Model)
+          -> L IO {use = 1} (LPair (!* (Either Void (Tensor [] ExampleExecutor ExampleDType WithGrad))) Model)
 batchLossL model batch = do
   (MkBang losses # model') <- foldExamples model (toList batch) []
   loss <- liftIO1 (do zero   <- tconstScalar {ex=ExampleExecutor} {dt=ExampleDType} 0.0
                       summed <- sumScalars tadd zero losses
                       tmulScalar summed (1.0 / cast {to=Double} BatchSize))
-  pure1 (MkBang loss # model')
+  pure1 (MkBang (Right loss) # model')
   where
     foldExamples : (1 _ : Model) -> List FtExample ->
                    List (Tensor [] ExampleExecutor ExampleDType WithGrad) ->
@@ -335,6 +335,6 @@ main = do
                  !(namesMatching {ex=ExampleExecutor} (isPrefixOf "bert.")))
     let trainCfg = patienceConfig cfg.epochs cfg.patience
         stream   = generate (genBatch BatchSize)
-    (MkBang (epochsDone, finalLoss) # trained) <-
-      fitSupervised {ex=ExampleExecutor} opt batchLossL stream trainCfg model
+    result <- fitSupervised {ex=ExampleExecutor} opt batchLossL stream trainCfg model
+    let (MkBang (epochsDone, finalLoss) # trained) = infallible result
     heldOutReportL cfg finalLoss epochsDone trained

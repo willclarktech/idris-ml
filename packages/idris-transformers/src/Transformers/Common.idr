@@ -19,6 +19,8 @@ import Data.Vect
 import Ml.Executor
 import Ml.Tensor
 
+%default total
+
 ----------------------------------------------------------------------
 -- 2D RMSNorm (fused C primitive)
 ----------------------------------------------------------------------

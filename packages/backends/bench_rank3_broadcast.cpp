@@ -1,5 +1,5 @@
 // bench_rank3_broadcast.cpp — minimal libtorch rank-3 broadcast mul
-// microbenchmark for #402. Bypasses our FFI wrapper entirely: links
+// microbenchmark for the rank-3 broadcast investigation. Bypasses our FFI wrapper entirely: links
 // directly against libtorch and measures torch::mul wall on shapes
 // that mirror applyRopeAllHeads's hot inner ops.
 //

@@ -4,6 +4,8 @@ import Data.Vect
 
 import Gym.Env
 
+%default total
+
 ----------------------------------------------------------------------
 -- Pendulum-v1 (Gymnasium-compatible constants)
 ----------------------------------------------------------------------

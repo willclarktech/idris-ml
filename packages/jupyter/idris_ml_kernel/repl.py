@@ -155,6 +155,22 @@ class Idris2REPL:
                 # dependency (Transformers.* fails to load without it).
                 "-p",
                 "elab-util",
+                # parser-json and the packages it builds on: Ml.Checkpoint
+                # reads JSON through it, and `-p` does not follow depends.
+                "-p",
+                "parser-json",
+                "-p",
+                "parser",
+                "-p",
+                "ilex-core",
+                "-p",
+                "bytestring",
+                "-p",
+                "array",
+                "-p",
+                "algebra",
+                "-p",
+                "ref1",
                 "-p",
                 "idris-transformers",
                 "--no-banner",

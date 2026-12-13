@@ -7,6 +7,8 @@ import Ml.Executor.Core.Kind
 import Ml.Executor.Core.Training
 import Ml.Executor.Core.Transfer
 
+%default total
+
 ||| Legacy training aggregate. Holds the full pre-split surface for
 ||| backwards compatibility with all `UserExecutorTraining ex =>`
 ||| callsites. Per-backend instances are one-liner `UserExecutorTraining

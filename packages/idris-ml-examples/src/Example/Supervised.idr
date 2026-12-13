@@ -91,11 +91,13 @@ buildStream = do
 -- rebuilt model so `fitSupervised` can thread it through the epoch.
 nllLossDefaultL : (1 _ : Linear 2 3 Ex F WithGrad) ->
                   (Tensor [5, 2] Ex F NoGrad, Tensor [5, 3] Ex F NoGrad) ->
-                  L IO {use = 1} (LPair (!* (Tensor [] Ex F WithGrad)) (Linear 2 3 Ex F WithGrad))
+                  L IO {use = 1} (LPair (!* (Either ReplayError (Tensor [] Ex F WithGrad)))
+                                        (Linear 2 3 Ex F WithGrad))
 nllLossDefaultL model (x, tgt) = do
-  (MkBang out # model') <- forward {b=5} model (retypeGrad x)
+  (MkBang (Right out) # model') <- forward {b=5} model (retypeGrad x)
+    | (MkBang (Left err) # model') => pure1 (MkBang (Left err) # model')
   loss <- tnllLossMeanL {b=5} {n=3} out (retypeGrad tgt)
-  pure1 (MkBang loss # model')
+  pure1 (MkBang (Right loss) # model')
 
 -- Mixed-precision loss (linear): `forwardMixed` casts paramDt → computeDt (F)
 -- internally and now consumes-and-threads the model on the `L IO` surface,
@@ -104,12 +106,12 @@ nllLossDefaultL model (x, tgt) = do
 nllLossMixedL : {0 pDt : DType} -> Backend Ex pDt => IsDType pDt =>
                 (1 _ : LinearMixed 2 3 Ex pDt F WithGrad) ->
                 (Tensor [5, 2] Ex F NoGrad, Tensor [5, 3] Ex F NoGrad) ->
-                L IO {use = 1} (LPair (!* (Tensor [] Ex F WithGrad))
+                L IO {use = 1} (LPair (!* (Either Void (Tensor [] Ex F WithGrad)))
                                       (LinearMixed 2 3 Ex pDt F WithGrad))
 nllLossMixedL model (x, tgt) = do
   (MkBang out # model') <- forwardMixed {b=5} model (retypeGrad x)
   loss <- tnllLossMeanL {b=5} {n=3} out (retypeGrad tgt)
-  pure1 (MkBang loss # model')
+  pure1 (MkBang (Right loss) # model')
 
 ----------------------------------------------------------------------
 -- Eval (shared across modes: takes the [5,3] logits)
@@ -156,7 +158,7 @@ reportResult cfg epochsDone finalLoss correct =
 -- (`discard`) — so a stale-alias reuse would be a compile-time error.
 -- `main : IO` re-enters via `run`. (The mixed-precision path below is on the
 -- same linear surface — `ModuleMixed` collapsed onto `L IO` too.)
-runDefault : Config -> Optimizer Ex -> IO ()
+runDefault : Config -> Optimizer Ex -> IO (Either ReplayError ())
 runDefault cfg opt = Control.Linear.LIO.run $ do
   model <- runInitL (linear {i=2} {o=3})
   bs0 <- liftIO1 buildStream
@@ -165,20 +167,23 @@ runDefault cfg opt = Control.Linear.LIO.run $ do
   -- returns `bs0` untouched otherwise. See scripts/check-step-oracle.py.
   bs <- liftIO1 (oracleBatchStream {ex = ExampleExecutor} bs0)
   liftIO1 (putStrLn "")
-  (MkBang (epochsDone, finalLoss) # trained) <-
+  (MkBang (Right (epochsDone, finalLoss)) # trained) <-
     fitSupervised opt nllLossDefaultL bs (simpleConfig cfg.epochs) model
+    | (MkBang (Left err) # trained) => do discard trained; pure (Left err)
   liftIO1 (putStrLn "")
   liftIO1 (putStrLn "Eval:")
   -- Convert to an inference (NoGrad) model: forward is then genuinely
   -- tape-free, and the type witnesses it.
   infer <- eval trained
   ein <- liftIO1 evalInput
-  (MkBang predB # infer') <- forward {b=5} infer ein
+  (MkBang (Right predB) # infer') <- forward {b=5} infer ein
+    | (MkBang (Left err) # infer') => do discard infer'; pure (Left err)
   discard infer'
   liftIO1 $ do
     correct <- evalPredictions predB
     putStrLn ""
     reportResult cfg epochsDone finalLoss correct
+  pure (Right ())
 
 -- Mixed-precision run, polymorphic over the master dtype. The caller pins
 -- paramDt by the `mkModel` action's result type (Idris can't dispatch types
@@ -193,8 +198,8 @@ runMixedGeneric cfg opt mkModel modeLabel = Control.Linear.LIO.run $ do
   bs <- liftIO1 buildStream
   liftIO1 (putStrLn modeLabel)
   liftIO1 (putStrLn "")
-  (MkBang (epochsDone, finalLoss) # trained) <-
-    fitSupervisedMixed opt gs nllLossMixedL bs (simpleConfig cfg.epochs) model
+  result <- fitSupervisedMixed opt gs nllLossMixedL bs (simpleConfig cfg.epochs) model
+  let (MkBang (epochsDone, finalLoss) # trained) = infallible result
   liftIO1 (putStrLn "")
   liftIO1 (putStrLn "Eval:")
   -- Lift the input to WithGrad so the trained model forwards (predictions read
@@ -242,4 +247,4 @@ main = do
     then case cfg.paramDtype of
       "f32" => runMixedF32Master cfg opt
       _     => runMixedNative cfg opt
-    else runDefault cfg opt
+    else runDefault cfg opt >>= either (die . show) pure

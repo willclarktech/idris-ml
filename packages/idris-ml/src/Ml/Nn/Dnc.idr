@@ -10,6 +10,7 @@ module Ml.Nn.Dnc
 
 import Control.Linear.LIO
 import Data.Linear
+import Data.Nat
 import Data.Vect
 
 import Ml.Compat.Random
@@ -20,6 +21,8 @@ import Ml.Nn.Lstm
 import Ml.Nn.Module
 import Ml.Nn.Recurrent
 import Ml.Tensor
+
+%default total
 
 ----------------------------------------------------------------------
 -- Shapes (type level)
@@ -71,10 +74,11 @@ catReadOutsAndInput : {0 ex : Executor} -> UserExecutorTraining ex => {k : Nat} 
 catReadOutsAndInput [] inp           = inp
 catReadOutsAndInput (ro :: rest) inp = primCat2 {ex} ro (catReadOutsAndInput {ex} rest inp)
 
-partial
-catReadOuts : {0 ex : Executor} -> UserExecutorTraining ex => {k : Nat} -> Vect k AnyPtr -> AnyPtr
-catReadOuts []       = idris_crash "Dnc: catReadOuts r=0"
-catReadOuts (h :: t) = catRest h t
+-- The output head's input: the controller's hidden state followed by every
+-- read-out, [h + r * m].
+catHiddenReadOuts : {0 ex : Executor} -> UserExecutorTraining ex => {k : Nat} -> AnyPtr -> Vect k AnyPtr -> AnyPtr
+catHiddenReadOuts hidden []       = hidden
+catHiddenReadOuts hidden (h :: t) = primCat2 {ex} hidden (catRest h t)
   where
     catRest : AnyPtr -> {k' : Nat} -> Vect k' AnyPtr -> AnyPtr
     catRest acc []           = acc
@@ -91,13 +95,15 @@ buildNonDiagMask : {0 ex : Executor} -> Backend ex dt => (n : Nat) -> AnyPtr
 buildNonDiagMask n =
   let nI = cast {to=Int} n
       numElems = nI * nI
-      buf'     = fillOffDiag (prim__allocDoubles numElems) 0 nI numElems
+      buf'     = fillOffDiag (prim__allocDoubles numElems) 0 nI (cast numElems)
   in dtCreateState2d {ex} {t=dt} nI nI buf' (deviceStreamTag {ex})
   where
-    fillOffDiag : AnyPtr -> Int -> Int -> Int -> AnyPtr
-    fillOffDiag b idx nn numE = if idx >= numE then b else
+    -- `remaining` counts the elements left to fill from `idx`.
+    fillOffDiag : AnyPtr -> Int -> Int -> (remaining : Nat) -> AnyPtr
+    fillOffDiag b _ _ Z = b
+    fillOffDiag b idx nn (S remaining) =
       let val = if (idx `div` nn) == (idx `mod` nn) then 0.0 else 1.0
-      in fillOffDiag (prim__setDouble b idx val) (idx + 1) nn numE
+      in fillOffDiag (prim__setDouble b idx val) (idx + 1) nn remaining
 
 dncZeroDiag : {0 ex : Executor} -> UserExecutorTraining ex => AnyPtr -> AnyPtr -> AnyPtr
 dncZeroDiag maskPtr matT = primMul {ex} matT maskPtr
@@ -168,13 +174,10 @@ record Dnc (r : Nat) (n : Nat) (m : Nat) (h : Nat) (i : Nat) (o : Nat) (0 ex : E
 -- the LSTM controller through ω fields; the memory dynamics are unchanged from
 -- the legacy Layer.Dnc. Kept as a top-level helper (not an interface method)
 -- so the linear `Recurrent` instance can delegate to it at the IO boundary.
--- partial: catReadOuts crashes on r=0 (a DNC needs ≥1 read head); the legacy
--- DNC was wholesale %default partial for the same reason.
-partial
 dncStepIO : {0 ex : Executor} -> Backend ex dt => {r, n, m, h : Nat} -> {i, o : Nat} ->
             Dnc r n m h i o ex dt WithGrad -> Tensor [i] ex dt WithGrad ->
             IO (Dnc r n m h i o ex dt WithGrad, Tensor [o] ex dt WithGrad)
-dncStepIO {i} {o} st input = assert_total $ do
+dncStepIO {i} {o} st input = do
     let nI = cast {to=Int} n
         mI         = cast {to=Int} m
         initMemPtr = primReshape2d {ex} (primSigmoid {ex} st.memInitT.tensorPtr) nI mI
@@ -238,7 +241,7 @@ dncStepIO {i} {o} st input = assert_total $ do
         (newRwTs, newRoTs) = dncReadHeads {ex} 0 rwTsPtrs newLinkT newLinkTransT newMemT
                                readKeysFlatT readBetasRawT readModesFlatT mI
         outputT = primLinear {ex} st.outputFc.weightT.tensorPtr
-                    (primCat2 {ex} hiddenV.tensorPtr (catReadOuts {ex} newRoTs)) st.outputFc.biasT.tensorPtr
+                    (catHiddenReadOuts {ex} hiddenV.tensorPtr newRoTs) st.outputFc.biasT.tensorPtr
     pure ( { controller := updCtrl
            , memT := Just (MkTensor newMemT Nothing), usageT := Just (MkTensor newUsageT Nothing)
            , writeWtT := Just (MkTensor newWriteWT Nothing), precedenceT := Just (MkTensor newPrecT Nothing)
@@ -301,8 +304,10 @@ public export
 ||| reference inits (LSTM default; head FCs xavier-1.4 + bias N(0,0.01);
 ||| output head LeCun-ish; memory-init xavier-normal; fixed Kaiming
 ||| read-outs; precomputed 1−I mask). Nests under `<scope>.dnc_<n>.…`.
-export partial
-dnc : KnownGrad g => {0 ex : Executor} -> Backend ex dt => {r, n, m, h, i, o : Nat} -> Init (Dnc r n m h i o ex dt g)
+||| `NonZero r`: a DNC reads its memory through at least one read head.
+export
+dnc : KnownGrad g => {0 ex : Executor} -> Backend ex dt => {r, n, m, h, i, o : Nat} ->
+      {auto 0 readHeads : NonZero r} -> Init (Dnc r n m h i o ex dt g)
 dnc = scopedChild "dnc" $ do
   let xavStd : (a, b : Nat) -> Double
       xavStd a b = 1.4 * sqrt (2.0 / cast {to=Double} (a + b))
@@ -346,8 +351,9 @@ dnc = scopedChild "dnc" $ do
     SWithGrad => pure (MkDnc ctrl wkFc wbFc eFc aFc fgFc agFc wgFc rkFc rbFc rmFc oFc
                              memInit iros (buildNonDiagMask {ex} {dt} n)
                              Nothing Nothing Nothing Nothing Nothing Nothing Nothing)
-    SNoGrad   => do memInit' <- liftIO (weakenGrad memInit)
-                    iros'    <- liftIO (weakenGrad iros)
-                    pure (MkDnc ctrl wkFc wbFc eFc aFc fgFc agFc wgFc rkFc rbFc rmFc oFc
-                                memInit' iros' (buildNonDiagMask {ex} {dt} n)
-                                Nothing Nothing Nothing Nothing Nothing Nothing Nothing)
+    SNoGrad   => liftIO $ Prelude.do
+      memInit' <- weakenGrad memInit
+      iros'    <- weakenGrad iros
+      pure (MkDnc ctrl wkFc wbFc eFc aFc fgFc agFc wgFc rkFc rbFc rmFc oFc
+                  memInit' iros' (buildNonDiagMask {ex} {dt} n)
+                  Nothing Nothing Nothing Nothing Nothing Nothing Nothing)

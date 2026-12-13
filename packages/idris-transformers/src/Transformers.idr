@@ -20,3 +20,5 @@
 ||| -> IO (Either LoadError (cfg ** Model cfg ex dt g))` — point it at a
 ||| local HF model dir and the dims come from its `config.json`.
 module Transformers
+
+%default total

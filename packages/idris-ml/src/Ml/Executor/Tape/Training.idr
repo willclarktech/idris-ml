@@ -9,6 +9,8 @@ import public Ml.Executor.Tape.Nn
 import Ml.Hardware
 import Ml.Preset
 
+%default total
+
 public export
 UserExecutorAutograd TapeExecutor where
   -- >>> GENERATED FROM ffi_manifest.py — gen-executor-instances.py >>>

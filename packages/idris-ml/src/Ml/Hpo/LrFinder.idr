@@ -27,6 +27,8 @@ import Ml.Executor
 import Ml.Tensor
 import Ml.Util
 
+%default total
+
 ----------------------------------------------------------------------
 -- Configuration
 ----------------------------------------------------------------------
@@ -177,63 +179,66 @@ isFallbackCurve curve =
 ||| Stdout output: one line per iteration as
 |||   `iter\t<i>\tlr\t<lr>\tloss\t<loss>\tsmoothed\t<smoothed>`
 ||| followed by a final `RECOMMENDED_LR=<value>` line.
+|||
+||| An iteration whose `epochFn` returns `Left` ends the sweep there, and
+||| the error comes back in place of the result.
 export
 lrFind : {0 ex : Executor} -> UserExecutorTraining ex =>
-         {0 model : Type} -> {0 dp : Type} ->
+         {0 e : Type} -> {0 model : Type} -> {0 dp : Type} ->
          LrFindConfig ->
-         (epochFn : (1 _ : model) -> dp -> L IO {use = 1} (LPair (!* Double) model)) ->
+         (epochFn : (1 _ : model) -> dp -> L IO {use = 1} (LPair (!* (Either e Double)) model)) ->
          (dataSrc : IO dp) ->
          NativeOptimizer ex ->
          (1 _ : model) ->
-         L IO {use = 1} (LPair (!* LrFindResult) model)
-lrFind {model} cfg epochFn dataSrc opt model0 = do
+         L IO {use = 1} (LPair (!* (Either e LrFindResult)) model)
+lrFind {e} {model} cfg epochFn dataSrc opt model0 = do
   liftIO1 $ putStrLn $ "lr_find: sweeping LR from " ++ show cfg.lrMin
                      ++ " to " ++ show cfg.lrMax
                      ++ " over " ++ show cfg.numIters ++ " iters"
   tStart <- liftIO1 (clockTime Monotonic)
-  (MkBang result # mFin) <- go 0 model0 0.0 (1.0 / 0.0) []
+  (MkBang outcome # mFin) <- go cfg.numIters 0 model0 0.0 (1.0 / 0.0) []
   tEnd <- liftIO1 (clockTime Monotonic)
-  liftIO1 $ do
+  liftIO1 $ for_ outcome $ \result => do
     putStrLn $ "lr_find done in " ++ formatElapsed tStart tEnd
     let curveFallback = isFallbackCurve (points result)
         recBelowMin = recommendedLr result <= cfg.lrMin
     when (curveFallback || recBelowMin) $
       putStrLn "WARNING: fallback recommendation — no usefully-descending region in the swept curve (recommendation at or below lrMin)."
     putStrLn $ "RECOMMENDED_LR=" ++ show (recommendedLr result)
-  pure1 (MkBang result # mFin)
+  pure1 (MkBang outcome # mFin)
   where
-    go : Nat -> (1 _ : model) -> Double -> Double -> List (Double, Double) ->
-         L IO {use = 1} (LPair (!* LrFindResult) model)
-    go i m prevSmoothed minSmoothed accRev =
-      if i >= cfg.numIters
-        then
-          let pts = reverse accRev
+    -- `remaining` counts the iterations left before `cfg.numIters`.
+    go : (remaining : Nat) -> Nat -> (1 _ : model) -> Double -> Double -> List (Double, Double) ->
+         L IO {use = 1} (LPair (!* (Either e LrFindResult)) model)
+    go Z _ m _ _ accRev =
+      let pts = reverse accRev
+          rec = recommendFromCurve cfg.recommendDiv pts
+      in pure1 (MkBang (Right (MkLrFindResult pts rec)) # m)
+    go (S remaining) i m prevSmoothed minSmoothed accRev = do
+      let lr = sweepLr cfg.lrMin cfg.lrMax cfg.numIters i
+      liftIO1 (setLearningRate opt lr)
+      d <- liftIO1 dataSrc
+      (MkBang (Right loss) # m') <- epochFn m d
+        | (MkBang (Left err) # m') => pure1 (MkBang (Left err) # m')
+      let beta      = cfg.smoothBeta
+          avg       = beta * prevSmoothed + (1.0 - beta) * loss
+          iD        = cast {to=Double} (cast {to=Integer} i)
+          corrected = avg / (1.0 - Prelude.pow beta (iD + 1.0))
+          minS'     = if corrected < minSmoothed then corrected else minSmoothed
+          point     = (lr, corrected)
+          accRev'   = point :: accRev
+      liftIO1 $ putStrLn $ "  iter\t" ++ show i ++ "\tlr\t" ++ show lr
+                         ++ "\tloss\t" ++ show loss
+                         ++ "\tsmoothed\t" ++ show corrected
+      let diverged = hasDiverged cfg.divergeFactor minS' corrected && i > 0
+      if diverged
+        then do
+          liftIO1 $ putStrLn $ "  (diverged at iter " ++ show i
+                             ++ ", smoothed=" ++ show corrected
+                             ++ " > min=" ++ show minS'
+                             ++ " + " ++ show (cfg.divergeFactor - 1.0)
+                             ++ "*|min|)"
+          let pts = reverse accRev'
               rec = recommendFromCurve cfg.recommendDiv pts
-          in pure1 (MkBang (MkLrFindResult pts rec) # m)
-        else do
-          let lr = sweepLr cfg.lrMin cfg.lrMax cfg.numIters i
-          liftIO1 (setLearningRate opt lr)
-          d <- liftIO1 dataSrc
-          (MkBang loss # m') <- epochFn m d
-          let beta      = cfg.smoothBeta
-              avg       = beta * prevSmoothed + (1.0 - beta) * loss
-              iD        = cast {to=Double} (cast {to=Integer} i)
-              corrected = avg / (1.0 - Prelude.pow beta (iD + 1.0))
-              minS'     = if corrected < minSmoothed then corrected else minSmoothed
-              point     = (lr, corrected)
-              accRev'   = point :: accRev
-          liftIO1 $ putStrLn $ "  iter\t" ++ show i ++ "\tlr\t" ++ show lr
-                             ++ "\tloss\t" ++ show loss
-                             ++ "\tsmoothed\t" ++ show corrected
-          let diverged = hasDiverged cfg.divergeFactor minS' corrected && i > 0
-          if diverged
-            then do
-              liftIO1 $ putStrLn $ "  (diverged at iter " ++ show i
-                                 ++ ", smoothed=" ++ show corrected
-                                 ++ " > min=" ++ show minS'
-                                 ++ " + " ++ show (cfg.divergeFactor - 1.0)
-                                 ++ "*|min|)"
-              let pts = reverse accRev'
-                  rec = recommendFromCurve cfg.recommendDiv pts
-              pure1 (MkBang (MkLrFindResult pts rec) # m')
-            else go (i + 1) m' avg minS' accRev'
+          pure1 (MkBang (Right (MkLrFindResult pts rec)) # m')
+        else go remaining (i + 1) m' avg minS' accRev'

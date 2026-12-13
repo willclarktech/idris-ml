@@ -16,3 +16,5 @@ import public Ml.Executor.Core.Compute
 import public Ml.Executor.Core.Kind
 import public Ml.Executor.Core.Training
 import public Ml.Executor.Core.Transfer
+
+%default total

@@ -18,20 +18,44 @@ tape_CC := cc
 # version); the framework flag is link-time.
 tape_CFLAGS := -DACCELERATE_NEW_LAPACK
 tape_LDFLAGS_Darwin := -framework Accelerate
-# Linux BLAS: prefer pkg-config (the nix dev shell ships openblas.pc) so
-# the include + lib paths are explicit — the coverage lane's raw clang
-# bypasses the nix cc wrapper's NIX_CFLAGS_COMPILE / NIX_LDFLAGS and so
-# can't find cblas.h or libopenblas implicitly. Fall back to -lblas for
-# plain apt environments without pkg-config/openblas.pc. Empty on macOS
-# (no openblas.pc — Darwin uses the Accelerate framework above), so
-# tape_CFLAGS is unchanged there.
-TAPE_BLAS_PC_LIBS := $(shell pkg-config --libs openblas 2>/dev/null)
-ifneq ($(strip $(TAPE_BLAS_PC_LIBS)),)
+# TAPE_HAVE_CBLAS gates every cblas_* call in tape; without it the
+# kernels run plain C loops. macOS always has it (Accelerate). On Linux,
+# TAPE_CBLAS (config.mk) picks: `auto` defines it when a CBLAS is found
+# here, `0` forces the C loops so the fallback stays tested.
+#
+# Linux lookup order: pkg-config's openblas.pc first (the nix dev shell
+# ships it) so the include + lib paths are explicit — the coverage
+# lane's raw clang bypasses the nix cc wrapper's NIX_CFLAGS_COMPILE /
+# NIX_LDFLAGS and so can't find cblas.h or libopenblas implicitly. Then
+# a compile-and-link probe of <cblas.h> against -lopenblas, -lcblas and
+# -lblas for plain distro environments without openblas.pc.
+TAPE_CBLAS_PROBE = $(shell printf '\043include <cblas.h>\nint main(void) { double x = 0; cblas_dscal(1, 2.0, &x, 1); return 0; }\n' | $(tape_CC) -x c - -o /dev/null $(1) >/dev/null 2>&1 && echo '$(1)')
+ifeq ($(UNAME),Darwin)
+tape_CFLAGS += -DTAPE_HAVE_CBLAS
+else ifneq ($(TAPE_CBLAS),0)
+TAPE_BLAS_LIBS := $(shell pkg-config --libs openblas 2>/dev/null)
+ifneq ($(strip $(TAPE_BLAS_LIBS)),)
 tape_CFLAGS += $(shell pkg-config --cflags openblas 2>/dev/null)
-tape_LDFLAGS_Linux := -lm $(TAPE_BLAS_PC_LIBS)
 else
-tape_LDFLAGS_Linux := -lm -lblas
+TAPE_BLAS_LIBS := $(firstword $(foreach lib,-lopenblas -lcblas -lblas,$(call TAPE_CBLAS_PROBE,$(lib))))
 endif
+ifneq ($(strip $(TAPE_BLAS_LIBS)),)
+tape_CFLAGS += -DTAPE_HAVE_CBLAS
+endif
+endif
+# The BLAS path the matrix kernels take, recorded on perf-log rows.
+ifeq ($(UNAME),Darwin)
+TAPE_BLAS_PATH := accelerate
+else ifeq ($(filter -DTAPE_HAVE_CBLAS,$(tape_CFLAGS)),)
+TAPE_BLAS_PATH := none
+else ifneq ($(findstring -lopenblas,$(TAPE_BLAS_LIBS)),)
+TAPE_BLAS_PATH := openblas
+else ifneq ($(findstring -lcblas,$(TAPE_BLAS_LIBS)),)
+TAPE_BLAS_PATH := cblas
+else
+TAPE_BLAS_PATH := blas
+endif
+tape_LDFLAGS_Linux := -lm $(TAPE_BLAS_LIBS)
 
 # libtorch detection — only when torch is in BACKEND_LIST.
 ifneq ($(filter torch,$(BACKEND_LIST)),)
@@ -147,13 +171,11 @@ mlx_LDFLAGS_Linux :=
 # Final dylib path — one file, all listed backends in it, primary aliases.
 LIB := $(BUILD)/libidrisml.$(LIB_EXT)
 
-# Primary backend's rename header. Drives the shared-source rename:
-# `safetensors.c` is compiled once with this header so its internal
-# tensor calls resolve to the primary's suffixed defs (and it exports
-# the primary's suffixed `param_save_<p>` symbols, which the
-# corresponding device instance methods call). cJSON.c, shared_utils.c,
-# and idx.c are pure-C with no tensor surface, so they compile without
-# it.
+# Primary backend's rename header, for the C tools and tests that link
+# against the dylib by the primary's names (bench_ops, the Criterion
+# suite). The dylib's own shared sources don't use it: `safetensors.c`
+# is compiled once per backend with that backend's header (see
+# SAFETENSORS_OBJS below).
 #
 # The former link-time unified-name alias machinery
 # (`-Wl,-alias_list` on macOS / `-Wl,--defsym=` on Linux) was deleted
@@ -372,14 +394,16 @@ $(CJSON_H): | $(CJSON_DIR)
 vendor-deps: $(CJSON_C) $(CJSON_H)
 .PHONY: vendor-deps
 
-# Shared C sources (serialization, JSON, MNIST data) compiled with the
-# PRIMARY backend's rename header so their cross-TU references match
-# the primary's suffixed defs (other backends' suffixed defs are
-# reachable but not by these shared TUs). cJSON and shared_utils.c
-# are pure-C (no tensor surface) so they stay backend-agnostic — no
-# rename header. shared_utils.c hosts the `index_array_*` +
-# `get_rss_mb` symbols (intentionally unified — they don't dispatch
-# per backend).
+# Shared C sources (serialization, JSON, MNIST data). `safetensors.c`
+# compiles once per backend in BACKEND_LIST, each with that backend's
+# rename header, so every backend's `param_save_<b>` / `param_load_<b>`
+# / `optimizer_save_<b>` reaches its own registry and tensor ops.
+# Everything else is pure C with no tensor surface and compiles once
+# with no rename header: cJSON, `safetensors_raw.c` (the unified
+# `safetensors_read_raw_bytes`, kept out of safetensors.c so the
+# per-backend copies don't define it twice), and shared_utils.c (the
+# `index_array_*` + `get_rss_mb` symbols, intentionally unified — they
+# don't dispatch per backend).
 # IDRISML_LOG: build-time level ceiling for the C/Idris log scheme.
 # Accepted: silent | error | warn | info | debug | trace. Default info.
 # Levels above this are #if-elided at compile time; the runtime env var
@@ -401,15 +425,19 @@ else
   IDRISML_LOG_CFLAG := -DIDRISML_LOG_LEVEL=IDRISML_LEVEL_INFO
 endif
 
-SHARED_OBJ := $(BUILD)/safetensors_$(PRIMARY).o $(BUILD)/cJSON.o $(BUILD)/shared_utils.o $(BUILD)/idx.o $(BUILD)/log.o $(BUILD)/probes.o
+SAFETENSORS_OBJS := $(foreach b,$(BACKEND_LIST),$(BUILD)/safetensors_$(b).o)
+SHARED_OBJ := $(SAFETENSORS_OBJS) $(BUILD)/safetensors_raw.o $(BUILD)/cJSON.o $(BUILD)/shared_utils.o $(BUILD)/idx.o $(BUILD)/log.o $(BUILD)/probes.o
 
 # Overridable so the coverage path can force clang on Linux (EXTRA_CFLAGS
 # carries clang-only instrumentation flags there) — same contract as the
 # per-backend tape_CC/torch_CC/mlx_CC and TEST_CC in mk/tests.mk.
 SHARED_CC := cc
 
-$(BUILD)/safetensors_$(PRIMARY).o: $(BACKENDS_DIR)/safetensors.c $(BACKENDS_DIR)/backend.h $(CJSON_H) $(BACKEND_RENAME_H) $(BUILD)/.backends-cache-stamp | $(BUILD)
-	$(SHARED_CC) -O2 -fPIC $(EXTRA_CFLAGS) $(IDRISML_LOG_CFLAG) -include $(BACKEND_RENAME_H) -I$(CJSON_DIR) -c -o $@ $<
+$(SAFETENSORS_OBJS): $(BUILD)/safetensors_%.o: $(BACKENDS_DIR)/safetensors.c $(BACKENDS_DIR)/backend.h $(CJSON_H) $(BACKENDS_DIR)/rename_%.h $(BUILD)/.backends-cache-stamp | $(BUILD)
+	$(SHARED_CC) -O2 -fPIC $(EXTRA_CFLAGS) $(IDRISML_LOG_CFLAG) -include $(BACKENDS_DIR)/rename_$*.h -I$(CJSON_DIR) -c -o $@ $<
+
+$(BUILD)/safetensors_raw.o: $(BACKENDS_DIR)/safetensors_raw.c $(BACKENDS_DIR)/backend.h $(CJSON_H) $(BUILD)/.backends-cache-stamp | $(BUILD)
+	$(SHARED_CC) -O2 -fPIC $(EXTRA_CFLAGS) -I$(CJSON_DIR) -c -o $@ $<
 
 $(BUILD)/cJSON.o: $(CJSON_C) $(CJSON_H) $(BUILD)/.backends-cache-stamp | $(BUILD)
 	$(SHARED_CC) -O2 -fPIC $(EXTRA_CFLAGS) -c -o $@ $<
@@ -500,8 +528,8 @@ $(BUILD)/.backends-cache-stamp: $(BUILD)/.backends-src-sha | $(BUILD)
 $(BUILD):
 	mkdir -p $(BUILD)
 
-# Final link: all listed backends' .o + shared objects (primary's
-# suffix). One dylib, no symlink. Every symbol is reached by its
+# Final link: all listed backends' .o + shared objects (safetensors
+# once per backend). One dylib, no symlink. Every symbol is reached by its
 # suffixed name from the per-instance UserExecutor methods — no aliases.
 $(LIB): $(BACKEND_OBJS) $(SHARED_OBJ) $(BUILD)/.backend-stamp $(BUILD)/.backends-cache-stamp | $(BUILD)
 	$(LINK_CC) -O2 -shared $(EXTRA_LDFLAGS) -o $@ $(BACKEND_OBJS) $(SHARED_OBJ) $(BACKEND_LDFLAGS)

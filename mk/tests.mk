@@ -5,7 +5,7 @@
 
 # Criterion-driven test suite (per-test process isolation + JUnit XML).
 # Today only ships a smoke test (test_criterion_smoke.c) verifying the
-# framework links and runs. Phase 1 (per /Users/admin/.claude/plans/modular-petting-minsky.md)
+# framework links and runs. Phase 1
 # migrates the per-op suites into packages/backends/test/<backend>/...,
 # which this target will discover and link.
 #
@@ -21,7 +21,8 @@
         bench-rank3-broadcast bench-rank3-broadcast-wrapped print-torch \
         check-examples test-unit test-unit-idris test test-integration \
         test-e2e test-coverage test-unit-idris-ml \
-        test-unit-multi-backend test-unit-gym test-unit-args \
+        test-unit-multi-backend test-unit-multi-backend-linux \
+        test-unit-gym test-unit-args \
         test-unit-random \
         test-unit-idris-transformers bench-gym test-unit-examples \
         test-unit-fmt
@@ -94,6 +95,24 @@ TEST_RUN_ENV := $(if $(ASAN),LSAN_OPTIONS=suppressions=$(abspath $(LSAN_SUPP)))
 test-unit-c: $(CRITERION_TEST_SRCS) $(BACKEND_RENAME_H) backend | $(BUILD)
 	$(TEST_CC) -o $(BUILD)/test_criterion_smoke $(EXTRA_CFLAGS) -include $(BACKEND_RENAME_H) $(TEST_C_INCLUDES) $(CRITERION_TEST_SRCS) -DBACKEND_$(shell echo $(PRIMARY) | tr a-z A-Z) $(CRITERION_CFLAGS) -L$(BUILD) -lidrisml -Wl,-rpath,$(BUILD) $(EXTRA_LDFLAGS) $(CRITERION_LDFLAGS) $(BACKEND_LDFLAGS) -lm
 	$(TEST_RUN_ENV) ./$(BUILD)/test_criterion_smoke $(CRITERION_FLAGS) --xml=$(BUILD)/test-criterion-$(PRIMARY).xml
+	$(TAPE_BLAS_PATHS_CHECK)
+
+# Tape on Linux has two matrix-kernel paths: CBLAS when one is found at
+# build time, plain C loops otherwise (backends.mk). A tape run of the C
+# suite checks which one the library links, then reruns the suite on the
+# loops (TAPE_CBLAS=0, its own build tree), so the fallback is held to the
+# same tests as the BLAS path (`tape_blas_parity` pins the tolerance).
+# macOS has only the Accelerate path; an ASan run covers the default one.
+TAPE_LIB_IMPORTS_CBLAS = nm --dynamic --undefined-only $(LIB) | grep --quiet 'cblas_dgemm'
+ifeq ($(UNAME)-$(PRIMARY)-$(ASAN),Linux-tape-)
+ifeq ($(TAPE_CBLAS),0)
+TAPE_BLAS_PATHS_CHECK = ! $(TAPE_LIB_IMPORTS_CBLAS)
+else ifneq ($(filter -DTAPE_HAVE_CBLAS,$(tape_CFLAGS)),)
+TAPE_BLAS_PATHS_CHECK = $(TAPE_LIB_IMPORTS_CBLAS) && $(MAKE) TAPE_CBLAS=0 test-unit-c
+else
+TAPE_BLAS_PATHS_CHECK = @echo "test-unit-c: no CBLAS found at build time; tape ran its C-loop path only"
+endif
+endif
 
 test-unit-c-tape:
 	$(MAKE) BACKEND=tape test-unit-c
@@ -342,7 +361,7 @@ test-coverage-reach-gap: reach-dump
 # own recipes rather than folding into test-unit-c.
 # (test_safetensors.c was converted to Criterion under Test(safetensors, ...)
 # and folded into the auto-discovered suite.)
-# #402 rank-3 broadcast microbenchmark. Links directly against libtorch
+# Rank-3 broadcast microbenchmark. Links directly against libtorch
 # (no libidrisml / no FFI) to baseline what torch::mul takes on a
 # strided rank-3 broadcast — the hot pattern in applyRopeAllHeads.
 # Comparing this number against our wrapper's per-op cost (~10-26 ms/op
@@ -359,7 +378,7 @@ bench-rank3-broadcast: $(BACKENDS_DIR)/bench_rank3_broadcast.cpp | $(BUILD)
 	@echo "--- bench_rank3_broadcast: device=mps ---"
 	./$(BUILD)/bench_rank3_broadcast mps
 
-# #402 wrapper-direct rank-3 broadcast microbenchmark. Links libidrisml
+# Wrapper-direct rank-3 broadcast microbenchmark. Links libidrisml
 # and calls tensor_mul_torch in the same tight loop as
 # bench_rank3_broadcast.cpp. The delta between the two numbers is the
 # C-side wrapper cost (from_tensor's new + intermediates push + counter
@@ -408,8 +427,9 @@ check-examples: install
 # Canonical aggregator: every unit-layer leaf across the active
 # backend. Split by language: `test-unit-idris` covers every
 # Idris-side package suite, `test-unit-c` is the Criterion C suite.
-# `test-unit-multi-backend` is intentionally NOT here — it forces
-# BACKEND=tape,torch,mlx which isn't always feasible on the active
+# `test-unit-multi-backend` and `test-unit-multi-backend-linux` are
+# intentionally NOT here — they force BACKEND=tape,torch,mlx and
+# BACKEND=tape,torch, which aren't always feasible on the active
 # build set. Wall-clock on a warm tape build: ~3-5 min.
 # Run locally pre-commit: `make test` (alias of `test-unit`).
 test-unit: test-unit-idris test-unit-c
@@ -513,10 +533,10 @@ test-unit-idris-ml: backend $(TESTCONFIG_IDR) $(HWCONFIG_IDR) $(HWDEVICES_IDR) $
 	cp $(LIB) packages/idris-ml/build/exec/test_app/
 	./packages/idris-ml/build/exec/test
 
-# Multi-backend Idris tests — adds Test.Transfer (cross-backend
+# Multi-backend Idris tests — adds Test.TransferMlx (cross-backend
 # `toExecutor` smoke + roundtrip) to the unit-test list. Forces
 # BACKEND=torch,tape,mlx so tape / torch / mlx C symbols are all
-# linked into one dylib — Test.Transfer references all three by
+# linked into one dylib — Test.TransferMlx references all three by
 # name through `UserExecutorTransfer` instance dispatch and would
 # crash at FFI resolution under any single-backend build. Torch
 # primary so the F32-hop's tcastUnsafe (a RuntimeDType op routed
@@ -541,6 +561,19 @@ _test-unit-multi-backend-build: $(TESTCONFIG_IDR) $(HWCONFIG_IDR) $(HWDEVICES_ID
 	cd packages/idris-ml && pack --no-prompt build idris-ml-tests-multi.ipkg
 	cp $(LIB) packages/idris-ml/build/exec/test-multi_app/
 	./packages/idris-ml/build/exec/test-multi
+
+# The cross-backend suites' tape and torch cases, without mlx, so a
+# Linux box can run them: Test.Transfer (tape <-> torch both ways),
+# Test.MultiExecutorRegistry and Test.MultiCheckpoint. BACKEND=tape,torch
+# is the order a Linux user builds; no case needs torch as primary.
+test-unit-multi-backend-linux:
+	$(MAKE) BACKEND=tape,torch install
+	$(MAKE) BACKEND=tape,torch _test-unit-multi-backend-linux-build
+
+_test-unit-multi-backend-linux-build: $(TESTCONFIG_IDR) $(HWCONFIG_IDR) $(HWDEVICES_IDR)
+	cd packages/idris-ml && pack --no-prompt build idris-ml-tests-multi-linux.ipkg
+	cp $(LIB) packages/idris-ml/build/exec/test-multi-linux_app/
+	./packages/idris-ml/build/exec/test-multi-linux
 
 # Idris tests for idris-gym package (pure Idris, no backend required).
 # Tests ipkg shares sourcedir with the library ipkg (colocated under

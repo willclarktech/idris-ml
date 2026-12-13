@@ -151,3 +151,9 @@ The backends, the PyTorch oracle, the formatter, and the test harnesses are
 
 [CONTRIBUTING.md](CONTRIBUTING.md) covers the build environment, the test gates, and the
 conventions. Architecture and design rationale live in [docs/develop/](docs/develop/README.md).
+
+## License
+
+[Apache-2.0](LICENSE)
+
+The copyright notice is in [NOTICE](NOTICE).

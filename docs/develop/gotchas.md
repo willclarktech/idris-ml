@@ -200,7 +200,7 @@ Idris 2 represents `Nat` as Peano numbers at the type level — `2304` becomes `
 - Avoid identity layers at conv output dimensions (which can be thousands)
 - For batch norm specifically, consider fusing it into the conv layer (conv-bn fusion) rather than making it a separate network layer
 
-**Root cause:** Idris 2 lacks opaque/machine-backed type-level naturals (like GHC's `TypeLits`). This is the single largest practical limitation for type-safe tensor shapes at scale. See the Idris 2 issue tracker for discussion.
+**Root cause:** Idris 2 lacks opaque/machine-backed type-level naturals (like GHC's `TypeLits`). This is the single largest practical limitation for type-safe tensor shapes at scale. This is an open question upstream in Idris 2.
 
 **Update (2026-07-27 audit — the thresholds above no longer reproduce standalone).** On the pack toolchain (`0.8.0-b2d2cf40d`, nightly-260604) against the current `Nn` surface, all of these elaborate in under a second: `Dropout 512/2304/9216`, `Dropout (4 * 576)`, a `Seq` chain with existential hidden dim 2304 (`linear {i=8} {o=2304}` → `dropout` → `linear {i=2304} {o=8}`), and even a raw `Tensor [4 * o]` signature with a free variable. The original observations were on the V1 `Layer` surface + an earlier toolchain, and no specific upstream fix was identified — so treat the hazard as *unconfirmed on the current stack* rather than gone. The *pattern-compilation* sibling below is NOT fixed — it still reproduces on the same nightly.
 
@@ -341,7 +341,7 @@ Idris 2 compiles zero-argument `%noinline` definitions as constants evaluated on
 
 ### `PrimIO Bits64` FFI returns corrupt state in tight loops — use `PrimIO Int`
 
-The `primPerfOpCount` FFI (introduced commit `e9763d0` for the #393 op-submission counter) originally declared `PrimIO Bits64`. The C side returns `long`, which is `int64_t` on macOS — fits both `Bits64` and `Int`. Calling the typeclass-routed `perfOpCount {ex=ExampleExecutor}` in a tight loop (once per decode step in HfLlama's `genLoop`) reliably crashed tape F32 inference with `Exception: invalid memory reference` / `Illegal instruction: 4` after ~8 iterations (#401). Switching the FFI declaration to `PrimIO Int` (and the `Tensor.idr` wrapper to `IO Int`) eliminated the crash — same C function, same workload, full 13-step decode. The exact failure mode of Idris-2's chez codegen for `unsigned-64` returns in a typeclass-dispatched `PrimIO` is unresolved (the other documented hypotheses — typeclass dispatch, FFI marshalling — weren't independently isolated), but the working code uses `Int`. Lesson: for FFI counters / sizes / handle indices returning values that fit in `Int64`, default to `PrimIO Int` not `PrimIO Bits64`. Reserve `Bits64` for cases where the unsigned semantics genuinely matter and the call frequency is low.
+The `primPerfOpCount` FFI (introduced commit `e9763d0` for the op-submission counter) originally declared `PrimIO Bits64`. The C side returns `long`, which is `int64_t` on macOS — fits both `Bits64` and `Int`. Calling the typeclass-routed `perfOpCount {ex=ExampleExecutor}` in a tight loop (once per decode step in HfLlama's `genLoop`) reliably crashed tape F32 inference with `Exception: invalid memory reference` / `Illegal instruction: 4` after ~8 iterations. Switching the FFI declaration to `PrimIO Int` (and the `Tensor.idr` wrapper to `IO Int`) eliminated the crash — same C function, same workload, full 13-step decode. The exact failure mode of Idris-2's chez codegen for `unsigned-64` returns in a typeclass-dispatched `PrimIO` is unresolved (the other documented hypotheses — typeclass dispatch, FFI marshalling — weren't independently isolated), but the working code uses `Int`. Lesson: for FFI counters / sizes / handle indices returning values that fit in `Int64`, default to `PrimIO Int` not `PrimIO Bits64`. Reserve `Bits64` for cases where the unsigned semantics genuinely matter and the call frequency is low.
 
 ### Wrapped-handle ABI — new Tensor FFIs must use the wrap-on-return template
 
@@ -393,7 +393,7 @@ makeVec4 (a, b, c, d) = do
   pure (MkTensor ptr Nothing)
 ```
 
-`primIO` binds the result through the `%World` token, which threads through the rest of the IO chain and prevents the let-hoisting. Now each call to the function re-runs the alloc, fill, create, free sequence cleanly. The fix lives in `packages/idris-ml/src/Test/Transfer.idr` and `packages/idris-ml-examples/src/Example/Transfer.idr`; the symptom is a libsystem_malloc abort on the *second* invocation of any code that follows this `let`-chain-with-side-effects pattern. Related: `feedback_typeclass_zero_arg_method_eval.md`, "Zero-arg FFI CSE trap" above.
+`primIO` binds the result through the `%World` token, which threads through the rest of the IO chain and prevents the let-hoisting. Now each call to the function re-runs the alloc, fill, create, free sequence cleanly. The fix lives in `packages/idris-ml/src/Test/Transfer.idr` and `packages/idris-ml-examples/src/Example/Transfer.idr`; the symptom is a libsystem_malloc abort on the *second* invocation of any code that follows this `let`-chain-with-side-effects pattern. Related: "Zero-arg FFI CSE trap" above.
 
 ### FFI side-effect threading
 
@@ -877,7 +877,7 @@ then run `make rename-headers` to regenerate the per-backend rename
 headers. The `make test-integration-lint-rename-headers` CI gate
 catches drift — run it after every backend.h addition.
 
-This bit during the #410 A3 work when `native_train_step_scaled`
+This bit when `native_train_step_scaled`
 was declared in `backend.h` but `rename-headers` wasn't regenerated;
 `primNativeTrainStepScaled` linked against `native_train_step_scaled_tape`
 which didn't exist as an exported symbol until the rename macro was
@@ -905,7 +905,7 @@ on torch and mlx the linker fails with `Undefined symbol:
 _native_train_step_scaled` because the symbol exists only in tape's
 dylib.
 
-This bit during #410 A3 — the initial `native_train_step_scaled`
+This bit once: the initial `native_train_step_scaled`
 landed only in the shared file and gated the test with `#ifdef
 BACKEND_TAPE`. Three commits later, torch's
 `backend_torch/training/optimizer.cpp` and mlx's
@@ -941,7 +941,7 @@ value + registers it with `idris-tensor-guardian`. `make
 check-ffi-wrap-template` enforces this and fails CI if it would change
 anything.
 
-Surfaced 2026-05-30 wiring `tensor_sdpa_2d` for #399 Commit B — the
+Surfaced 2026-05-30 wiring `tensor_sdpa_2d`: the
 C function received the wrapped vector and crashed on the first
 `q->shape[0]` access. Added to MANIFEST, regenerated the wraps, and
 the symbol resolved correctly on the next build.
@@ -1384,7 +1384,7 @@ user-space. From inside the VM: `sudo reboot`. From the Tart host:
 
 After reboot, the mlx-gpu baseline returns (3-12× slower than CPU
 stream at this codebase's example scales, per
-`project_mlx_gpu_environment.md`).
+the mlx survey).
 
 Trigger pattern observed 2026-05-18: rnn / lstm / gru / transformer
 mlx-gpu sweeps completed cleanly; the hang fired during an
@@ -1757,4 +1757,9 @@ that references `TapeExecutor`-typed Idris code.
 The Transfer suite is therefore excluded from `Main.idr`'s default
 `tests` list and wired into `Test/MainMulti.idr` instead, built via
 `idris-ml-tests-multi.ipkg` and run by `make test-unit-multi-backend`
-(mk/tests.mk) under `BACKEND=torch,tape,mlx`.
+(mk/tests.mk) under `BACKEND=torch,tape,mlx`. A module that names
+`MlxExecutor` does not compile without mlx linked, so the cases that
+need mlx or Metal live in `Test.TransferMlx` / `Test.MultiCheckpointMlx`,
+and `make test-unit-multi-backend-linux` runs the tape and torch cases
+under `BACKEND=tape,torch` (`Test/MainMultiLinux.idr`,
+`idris-ml-tests-multi-linux.ipkg`).

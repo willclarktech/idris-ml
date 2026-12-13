@@ -290,6 +290,15 @@ heldOutAccuracyL model adapters items = withNoGradL {ex=ExampleExecutor} $ do
       (MkBang p # adapters') <- predictClassL model adapters ex
       go adapters' rest (S n) (if p == label then S hits else hits)
 
+loadOrExit : String -> IO (List TokenizedExample)
+loadOrExit path = do
+  res <- loadHfDataset path
+  case res of
+    Right examples => pure examples
+    Left err => do
+      putStrLn $ "ERROR: " ++ show err ++ " — run `make data-sst2` to regenerate."
+      exitFailure
+
 capAt : Nat -> List a -> List a
 capAt 0 xs = xs
 capAt n xs = take n xs
@@ -319,8 +328,8 @@ main = do
   when (cfg.saveAdapter /= "") $
     putStrLn $ "Adapter save dir: " ++ cfg.saveAdapter
 
-  rawTrain <- loadHfDataset trainTsvPath
-  rawDev   <- loadHfDataset devTsvPath
+  rawTrain <- loadOrExit trainTsvPath
+  rawDev   <- loadOrExit devTsvPath
   let trainItems = capAt cfg.maxTrain rawTrain
   let devItems   = capAt cfg.maxDev rawDev
   let nTrain     = length trainItems

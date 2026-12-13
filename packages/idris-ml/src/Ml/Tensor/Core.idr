@@ -11,6 +11,8 @@ import Ml.GradMode
 import Ml.Tensor.Handle
 import Ml.Tensor.Internal
 
+%default total
+
 ----------------------------------------------------------------------
 -- Per-dtype creation primitives + RuntimeDType F32 / F64 instances
 --
@@ -55,7 +57,7 @@ import Ml.Tensor.Internal
 --   17 BF16                            (family 4: BF; lanes for BF8/32/64 reserved)
 --   (family 5: TF — TF8/16/32/64 — all reserved)
 --   24 Binary, 25 Ternary              (family 6: sub-byte quant — named
---                                       lanes, not arithmetic; B1 of #411)
+--                                       lanes, not arithmetic; BitNet b1.58)
 --   (family 7: 4-bit-and-up quant — NF4/MX/FP4 — all reserved)
 
 public export
@@ -98,7 +100,7 @@ public export
 RuntimeDType BF16 where
   dtypeTag = 17
 
--- Sub-byte quantization dtypes (#411 BitNet). The C-side dispatch
+-- Sub-byte quantization dtypes (BitNet b1.58). The C-side dispatch
 -- table only routes these through pack/unpack and (eventually)
 -- BitLinear forward; ordinary create/cast paths abort if reached
 -- with these tags until B3's per-backend kernels land.

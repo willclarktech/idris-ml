@@ -38,7 +38,7 @@ make check-fmt    # fail if anything is unformatted (the test-integration-lint-f
 ```
 
 `make fmt` / `make check-fmt` are the cross-language umbrellas; the Idris arm is this tool. See
-the formatter conventions in [CLAUDE.md](../../CLAUDE.md) ("Formatters").
+the formatter conventions in [AGENTS.md](../../AGENTS.md) ("Formatters").
 
 ## The round-trip oracle
 

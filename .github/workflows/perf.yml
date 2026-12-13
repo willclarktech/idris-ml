@@ -17,9 +17,8 @@ name: perf
 # enforcing perf-regression gates (op_bench + run, both fail the job
 # on a regression once a cell has enough history).
 #
-# Trigger is push-to-main, not a nightly cron: day-to-day work happens
-# on the private mirror (CI disabled) and this public repo only moves
-# when a reviewed publication push lands (~weekly). A cron would
+# Trigger is push-to-main, not a nightly cron: main only moves when a /
+# reviewed publication push lands (~weekly). A cron would
 # re-measure identical code daily; one snapshot per publication push
 # is the natural perf-regression granularity. `workflow_dispatch`
 # stays for ad-hoc runs from the Actions UI.
@@ -43,6 +42,7 @@ jobs:
   # either artifact must still trigger it.
   changes:
     name: changes
+    if: ${{ vars.CI_PAUSED != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -73,7 +73,7 @@ jobs:
     # Run on any code change; always on a manual dispatch. paths-filter
     # leaves `code` empty on an ambiguous base (first/force push) → the
     # `!= 'false'` test fails safe = run, matching test.yml's bias.
-    if: ${{ (needs.changes.outputs.code != 'false' || github.event_name == 'workflow_dispatch') && !cancelled() }}
+    if: ${{ (needs.changes.outputs.code != 'false' || github.event_name == 'workflow_dispatch') && !cancelled() && vars.CI_PAUSED != 'true' }}
     runs-on: ubuntu-latest
     defaults:
       run:

@@ -69,6 +69,7 @@ loraLinear rank alpha base = do
   -- `base` already arrives at the requested `g`; weaken the adapters to match.
   case sgrad {g} of
     SWithGrad => pure (MkLoraLinear {rank} base a b alpha)
-    SNoGrad   => do a' <- liftIO (weakenGrad a)
-                    b' <- liftIO (weakenGrad b)
-                    pure (MkLoraLinear {rank} base a' b' alpha)
+    SNoGrad   => liftIO $ Prelude.do
+      a' <- weakenGrad a
+      b' <- weakenGrad b
+      pure (MkLoraLinear {rank} base a' b' alpha)

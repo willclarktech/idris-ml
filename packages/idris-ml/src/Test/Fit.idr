@@ -1,6 +1,8 @@
 module Test.Fit
 
 import Control.Linear.LIO
+import Control.Monad.Either
+import Data.IORef
 import Data.Linear.Notation
 import Data.Vect
 
@@ -9,7 +11,10 @@ import Ml.Dataset
 import Ml.Executor
 import Ml.Fit
 import Ml.GradScaler
+import Ml.Nn.Dropout
+import Ml.Nn.Module
 import Ml.Optimizer
+import Ml.Rng
 import Ml.Tensor
 import Ml.Train
 import Test.Harness
@@ -40,8 +45,8 @@ fitSupervisedConverges = do
   w <- mkW "fit_sup_w" 2.0
   opt <- sgd {ex=TestExecutor} 0.1 defaultOpts
   Control.Linear.LIO.run (do
-    (MkBang _ # ()) <- fitSupervised {ex=TestExecutor} opt
-      (\(), () => do loss <- liftIO1 (tmul w w); pure1 (MkBang loss # ()))
+    (MkBang _ # ()) <- fitSupervised {ex=TestExecutor} {e=Void} opt
+      (\(), () => do loss <- liftIO1 (tmul w w); pure1 (MkBang (Right loss) # ()))
       units (simpleConfig 5) ()
     let v = tensorItem w
     liftIO1 (check ("fitSupervised converges (w 2.0 -> " ++ show v ++ ")") (v < 1.0)))
@@ -49,13 +54,13 @@ fitSupervisedConverges = do
 -- Recurrent/two-phase are Step folds, not driver variants: a Step that
 -- folds two "timesteps" into one loss. loss = 2w², grad = 4w, lr 0.05 →
 -- w *= 0.8 each epoch; after 5, w = 0.8^5 = 0.328 < 1.0.
-recStep : Tensor [] TestExecutor TestDType WithGrad -> Optimizer TestExecutor -> EpochStep () ()
+recStep : Tensor [] TestExecutor TestDType WithGrad -> Optimizer TestExecutor -> EpochStep Void () ()
 recStep w opt () () = do
   l1 <- liftIO1 (tmul w w)
   l2 <- liftIO1 (tmul w w)
   summed <- liftIO1 (tadd l1 l2)
   d <- liftIO1 (trainStep opt summed)
-  pure1 (MkBang d # ())
+  pure1 (MkBang (Right d) # ())
 
 recurrentFoldConverges : IO Bool
 recurrentFoldConverges = do
@@ -75,8 +80,8 @@ fitMixedTrains = do
   opt <- sgd {ex=TestExecutor} 0.1 defaultOpts
   gs <- gradScaler {ex=TestExecutor} {dt=TestDType} 1.0 2.0 0.5 1000
   Control.Linear.LIO.run (do
-    (MkBang _ # ()) <- fitSupervisedMixed {ex=TestExecutor} opt gs
-      (\(), () => do loss <- liftIO1 (tmul w w); pure1 (MkBang loss # ()))
+    (MkBang _ # ()) <- fitSupervisedMixed {ex=TestExecutor} {e=Void} opt gs
+      (\(), () => do loss <- liftIO1 (tmul w w); pure1 (MkBang (Right loss) # ()))
       units (simpleConfig 5) ()
     let v = tensorItem w
     liftIO1 (check ("fitSupervisedMixed trains (w 2.0 -> " ++ show v ++ ")") (v < 1.0)))
@@ -91,8 +96,8 @@ fitFullPassMultiStep = do
   opt <- sgd {ex=TestExecutor} 0.1 defaultOpts
   let s3 = the (DataStream ()) (MkDataStream (pure ()) (Just 3))
   Control.Linear.LIO.run (do
-    (MkBang _ # ()) <- fitSupervised {ex=TestExecutor} opt
-      (\(), () => do loss <- liftIO1 (tmul w w); pure1 (MkBang loss # ()))
+    (MkBang _ # ()) <- fitSupervised {ex=TestExecutor} {e=Void} opt
+      (\(), () => do loss <- liftIO1 (tmul w w); pure1 (MkBang (Right loss) # ()))
       s3 (simpleConfig 1) ()
     let v = tensorItem w
     -- Tolerance 1e-6, not 1e-9: mlx's F64 accumulation lands at 1.02399993
@@ -109,11 +114,76 @@ fitFullPassMultiStep = do
 fitCustomThreadsModel : IO Bool
 fitCustomThreadsModel =
   Control.Linear.LIO.run (do
-    (MkBang (epochs, _) # MkLBox vFin) <- fitCustom {ex=TestExecutor} {m=LBox} {batch=()}
-      (\(MkLBox v), () => pure1 (MkBang (v * 0.5) # MkLBox (v * 0.5))) units (simpleConfig 5) (MkLBox 2.0)
+    (MkBang (Right (epochs, _)) # MkLBox vFin) <- fitCustom {ex=TestExecutor} {e=Void} {m=LBox} {batch=()}
+      (\(MkLBox v), () => pure1 (MkBang (Right (v * 0.5)) # MkLBox (v * 0.5))) units (simpleConfig 5) (MkLBox 2.0)
+      | (MkBang (Left v) # MkLBox _) => liftIO1 (absurd v)
     liftIO1 (check ("fitCustom threads pure model (2.0 -> " ++ show vFin ++ " ~ 0.0625, "
            ++ show epochs ++ " epochs)")
           (abs (vFin - 0.0625) < 1.0e-12 && epochs == 5)))
+
+-- A replay fixture one draw short: each step draws one uniform and halves
+-- the model by it, and the fixture holds two. The third step's draw fails,
+-- so `fit` stops there with the fixture's `RanOut UniformDraws`: no later
+-- step runs, the model is the one the two served steps left, and no epoch
+-- after the failure is counted.
+fitStopsAtShortReplay : IO Bool
+fitStopsAtShortReplay = do
+  rng   <- replayRng "two uniforms" [0.5, 0.25] [] []
+  steps <- newIORef (the Nat 0)
+  let step : EpochStep ReplayError LBox ()
+      step (MkLBox v) () = do
+        Right u <- liftIO1 (runEitherT rng.uniform)
+          | Left err => pure1 (MkBang (Left err) # MkLBox v)
+        liftIO1 (modifyIORef steps S)
+        pure1 (MkBang (Right (v * u)) # MkLBox (v * u))
+  Control.Linear.LIO.run (do
+    (MkBang outcome # MkLBox vFin) <- fitCustom {ex=TestExecutor} step units (simpleConfig 5) (MkLBox 8.0)
+    ran <- liftIO1 (readIORef steps)
+    let name = "fit stops at the draw past a short fixture (ran " ++ show ran
+               ++ " steps, model " ++ show vFin ++ ")"
+    case outcome of
+      Left (MkReplayError "two uniforms" (RanOut UniformDraws)) =>
+        liftIO1 (check name (ran == 2 && vFin == 1.0))
+      Left err          => liftIO1 (check (name ++ ": " ++ show err) False)
+      Right (epochs, _) => liftIO1 (check (name ++ ": finished " ++ show epochs ++ " epochs") False))
+
+-- A dropout model whose recorded mask source holds two masks, trained for
+-- five epochs of one step each. The third step's forward pass cannot draw
+-- its mask, so `fitSupervised` stops there with the source's `RanOut
+-- MaskDraws`: the loss function ran three times, the optimizer stepped
+-- twice, and the error comes back beside the model rather than ending the
+-- process.
+fitStopsAtShortMaskSource : IO Bool
+fitStopsAtShortMaskSource = do
+  p     <- param {ex=TestExecutor} {dt=TestDType} {dims=[1, 2]} "fit_dropout_p" (FromVect [1.0, 2.0])
+  msrc  <- recordedMasks "two masks" [[True, True], [True, False]]
+  calls <- newIORef (the Nat 0)
+  opt   <- sgd {ex=TestExecutor} 0.1 defaultOpts
+  let lossFn : (1 _ : Dropout 2 2 TestExecutor TestDType WithGrad) -> () ->
+               L IO {use = 1} (LPair (!* (Either ReplayError (Tensor [] TestExecutor TestDType WithGrad)))
+                                     (Dropout 2 2 TestExecutor TestDType WithGrad))
+      lossFn m () = do
+        liftIO1 (modifyIORef calls S)
+        (MkBang (Right y) # m') <- forward {b=1} m p
+          | (MkBang (Left err) # m') => pure1 (MkBang (Left err) # m')
+        -- Fresh per step: the backend frees non-grad inputs after each
+        -- optimizer step.
+        loss <- liftIO1 (do ones <- tensor {dims=[2]} (Const 1.0)
+                            zs   <- tensor {dims=[1]} Zeros
+                            rows <- tmv y (retypeGrad ones)
+                            tmseLoss rows (retypeGrad zs))
+        pure1 (MkBang (Right loss) # m')
+  Control.Linear.LIO.run (do
+    (MkBang outcome # m') <- fitSupervised {ex=TestExecutor} opt lossFn units (simpleConfig 5)
+                                           (dropoutWith msrc 0.5)
+    discard m'
+    ran <- liftIO1 (readIORef calls)
+    let name = "fitSupervised stops at the forward pass past a short mask source (ran "
+               ++ show ran ++ " forward passes)"
+    case outcome of
+      Left (MkReplayError "two masks" (RanOut MaskDraws)) => liftIO1 (check name (ran == 3))
+      Left err          => liftIO1 (check (name ++ ": " ++ show err) False)
+      Right (epochs, _) => liftIO1 (check (name ++ ": finished " ++ show epochs ++ " epochs") False))
 
 -- P1 regression: in-memory training data across epochs. `fromVect` of
 -- device tensors caches one fixed handle per index; the backend frees
@@ -156,4 +226,5 @@ export
 tests : List (IO Bool)
 tests = [ fitSupervisedConverges
         , recurrentFoldConverges, fitMixedTrains, fitFullPassMultiStep
-        , fitCustomThreadsModel, fromVectIOMultiEpochSafe ]
+        , fitCustomThreadsModel, fitStopsAtShortReplay, fitStopsAtShortMaskSource
+        , fromVectIOMultiEpochSafe ]

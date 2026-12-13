@@ -4,6 +4,8 @@ module Ml.Executor.Core.Compute
 
 import Ml.Executor.Core.Kind
 
+%default total
+
 ----------------------------------------------------------------------
 -- UserExecutorCore — lifecycle + arithmetic slice
 ----------------------------------------------------------------------
@@ -269,7 +271,7 @@ interface UserExecutorNN ex => UserExecutorConv (0 ex : Executor) where
 ||| Opt-in fused-op surface. See module-level docs above.
 public export
 interface UserExecutorNN ex => UserExecutorOptimizations (0 ex : Executor) where
-  ||| TODO #399 Commit B — fused scaled-dot-product attention.
+  ||| Fused scaled-dot-product attention.
   ||| Q : [seq, numHeads * headDim] (flat layout, axis-1 = nH*hd)
   ||| K : [seq, numKvHeads * headDim]
   ||| V : [seq, numKvHeads * headDim]

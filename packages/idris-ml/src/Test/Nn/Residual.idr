@@ -8,6 +8,7 @@ import Ml.Executor
 import Ml.Nn.Activation
 import Ml.Nn.Module
 import Ml.Nn.Residual
+import Ml.Rng
 import Ml.Tensor
 import Test.Harness
 
@@ -24,10 +25,11 @@ residualAddsSkip = do
   x   <- tensor {ex=TestExecutor} {dt=TestDType} {dims=[2, 2]} (FromVect [-1.0, 2.0, -3.0, 4.0])
   let blk = the (Residual 2 2 TestExecutor TestDType NoGrad)
               (residual (the (Activation 2 2 TestExecutor TestDType NoGrad) reluA))
-  out <- Control.Linear.LIO.run (do
+  Right out <- Control.Linear.LIO.run (do
            (MkBang o # m') <- forward {b=2} blk x
            discard m'
            pure o)
+    | Left err => check ("residualAddsSkip: forward failed: " ++ show err) False
   check ("Residual computes x + relu(x) (got " ++ show (read4 out) ++ ")")
         (read4 out == [-1.0, 4.0, -3.0, 8.0])
 

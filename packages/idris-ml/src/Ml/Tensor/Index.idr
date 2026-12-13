@@ -8,6 +8,8 @@ import Ml.Executor
 import Ml.GradMode
 import Ml.Tensor.Core
 
+%default total
+
 ----------------------------------------------------------------------
 -- Type-safe integral index API — argsort / gather / scatterAdd
 --

@@ -22,7 +22,7 @@ import Test.Config
 
 -- Build a Tensor [n] from a Vect of doubles (mirrors Test.Bert).
 -- `ioRerun` defers the C-side allocation per the pure-typed-FFI
--- reorder gotcha (feedback_pure_typed_ffi_reorders.md).
+-- reorder gotcha..
 mkIdsTensor : {n : Nat} -> Vect n Double -> IO (Tensor [n] TestExecutor TestDType WithGrad)
 mkIdsTensor xs = do
   raw <- ioRerun (\_ => bulkToTensor {ex=TestExecutor} {dt=TestDType}

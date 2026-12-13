@@ -62,6 +62,7 @@ import Data.Vect
 import Language.Reflection
 import Language.Reflection.Util
 
+import JSON.Parser
 import Ml.Backend
 import Ml.Checkpoint
 import Ml.Compat.Random
@@ -76,7 +77,8 @@ import Ml.Sampler
 import Ml.Tensor
 
 import Transformers.Common
-import Transformers.Config
+
+%default total
 
 %language ElabReflection
 
@@ -182,6 +184,8 @@ hfBitnetParamNames cfg pfx =
 --
 -- Host-buffer helper (one private copy per Transformers.* module per CONVENTIONS
 -- rule 4 — no cross-imports between Transformers.* modules).
+-- Not total: loops forever on a negative count.
+covering
 fillBytesZero : AnyPtr -> Int -> Int -> AnyPtr
 fillBytesZero buf _ 0   = buf
 fillBytesZero buf off n =
@@ -234,8 +238,7 @@ makeBitLinearHf weightName weightScaleName = do
   -- {0,0,0,0} ternary slots → all-zero weight.
   --
   -- `prim__allocBytes` returns AnyPtr (pure-typed), so a `let bytesPtr
-  -- = prim__allocBytes …` reorders across sibling let-bindings via the
-  -- gotcha in [[feedback_pure_typed_ffi_reorders]]. Wrap in `ioRerun`
+  -- = prim__allocBytes …` reorders across sibling let-bindings: the pure-typed FFI reorder gotcha. Wrap in `ioRerun`
   -- to force the allocation to fire at the right point in the IO
   -- sequence. Caught when adjacent `makeBitNetRmsNorm` calls in
   -- `makeBlock` (input_layernorm, post_attention_layernorm) stopped
@@ -499,7 +502,6 @@ hfBitnetModel pfx = do
 -- tBitlinearFwdHfQuant for the BitLinears)
 ----------------------------------------------------------------------
 
-%default partial
 
 ||| BitNet uses plain RoPE (no NTK / Llama-3 scaling). `factor=1.0`
 ||| in the LlamaRopeScaling record is the no-op short-circuit in
@@ -558,20 +560,20 @@ bitlinearHfProcessRow weightTPtr scaleVal biasTPtr rmsTPtr xPtr iI oI r =
   in primReshape2d {ex} rowOut 1 oI
 
 ||| Row-folding helper for `applyBitLinearHf2d`. Lifted to top-level
-||| (see `bitlinearHfProcessRow`).
+||| (see `bitlinearHfProcessRow`). `remaining` counts the rows left to fold
+||| from `r`.
 private
 bitlinearHfFoldRows : {0 ex : Executor} -> UserExecutorLinear ex
                    => UserExecutorQuant ex =>
                    (weightTPtr : AnyPtr) -> (scaleVal : Double) ->
                    (biasTPtr : AnyPtr) -> (rmsTPtr : AnyPtr) ->
                    (xPtr : AnyPtr) -> (iI : Int) -> (oI : Int) ->
-                   (seqLenI : Int) -> (r : Int) -> (acc : AnyPtr) -> AnyPtr
-bitlinearHfFoldRows weightTPtr scaleVal biasTPtr rmsTPtr xPtr iI oI seqLenI r acc =
-  if r >= seqLenI
-    then acc
-    else bitlinearHfFoldRows {ex} weightTPtr scaleVal biasTPtr rmsTPtr xPtr iI oI seqLenI (r + 1)
-           (primCat2 {ex} acc
-             (bitlinearHfProcessRow {ex} weightTPtr scaleVal biasTPtr rmsTPtr xPtr iI oI r))
+                   (remaining : Nat) -> (r : Int) -> (acc : AnyPtr) -> AnyPtr
+bitlinearHfFoldRows _ _ _ _ _ _ _ Z _ acc = acc
+bitlinearHfFoldRows weightTPtr scaleVal biasTPtr rmsTPtr xPtr iI oI (S remaining) r acc =
+  bitlinearHfFoldRows {ex} weightTPtr scaleVal biasTPtr rmsTPtr xPtr iI oI remaining (r + 1)
+    (primCat2 {ex} acc
+      (bitlinearHfProcessRow {ex} weightTPtr scaleVal biasTPtr rmsTPtr xPtr iI oI r))
 
 applyBitLinearHf2d : {0 ex : Executor} -> UserExecutorTraining ex => UserExecutorCore ex
                   => UserExecutorQuant ex => RuntimeDType dt
@@ -604,7 +606,7 @@ applyBitLinearHf2d {seqLen} {i} {o} bl x = do
   ioRerun (\_ =>
     let out = if seqLen == 0
                 then xPtr  -- impossible at well-typed call sites
-                else bitlinearHfFoldRows {ex} wTPtr scaleVal biasPtr rmsPtr xPtr iI oI seqLenI 1
+                else bitlinearHfFoldRows {ex} wTPtr scaleVal biasPtr rmsPtr xPtr iI oI (cast (seqLenI - 1)) 1
                        (bitlinearHfProcessRow {ex} wTPtr scaleVal biasPtr rmsPtr xPtr iI oI 0)
     in MkTensor out Nothing)
 
@@ -787,7 +789,6 @@ hfBitnetForwardLm {numHeads} {numKvHeads} {headDim} {intermediate} eps model tab
 -- This pass returns a new model state with the ternary weights
 -- overwritten; the float params are mutated in place by the C side.
 
-%default partial
 
 ||| Load one HF-packed-uint8 ternary BitLinear weight by name. The
 ||| on-disk layout is `[(out+3)/4, in]` uint8 = `((out+3)/4) * in`
@@ -935,7 +936,7 @@ BitNetModel cfg ex dt g =
 export
 readBitNetConfig : String -> IO (Either LoadError BitNetConfig)
 readBitNetConfig path = do
-  Right j <- readConfigFile path
+  Right j <- readJsonFile path
     | Left e => pure (Left e)
   pure $ do
     vocabSize    <- natField    j "vocab_size"

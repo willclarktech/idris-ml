@@ -2,7 +2,7 @@
 
 NTM-specific design decisions for the Neural Turing Machine implementation. For general autograd, optimizer, and infrastructure decisions, see [design-decisions.md](design-decisions.md).
 
-> **Note:** V1 internals referenced below (`Variable d`, `forwardVarTensor`, `applyVarTensor`, `Memory.idr`) are pre-Path-C names. The NTM design — head parameters, addressing pipeline, two-phase training, simplex projection — is unchanged post-migration; the names map to V2 as `Tensor [...] ex` / `forwardVar` / `applyVar`, with the NTM-specific addressing fused into `prim__ntmReadHead` and `prim__ntmInterpWrite` (still on the tech-debt list per `TODO.md`). See [path-c-migration.md](path-c-migration.md).
+> **Note:** V1 internals referenced below (`Variable d`, `forwardVarTensor`, `applyVarTensor`, `Memory.idr`) are pre-Path-C names. The NTM design — head parameters, addressing pipeline, two-phase training, simplex projection — is unchanged post-migration; the names map to V2 as `Tensor [...] ex` / `forwardVar` / `applyVar`, with the NTM-specific addressing fused into `prim__ntmReadHead` and `prim__ntmInterpWrite` (still on the tech-debt list). See [path-c-migration.md](path-c-migration.md).
 
 ## NTM head parameters: gamma sharpening
 
@@ -235,6 +235,12 @@ Key implications:
 - **Tape size is 5x expected**: the NTM's scalar head computations (read head, write head, memory addressing) generate far more intermediate tape entries than the controller's BLAS-backed matvec ops. Reducing tape entries per scalar op or batching head computations into C would have the largest impact.
 
 Build and run: `idris2 --source-dir src -p contrib -o profile src/Example/Profile.idr && ./build/exec/profile`
+
+## Papers
+
+- [Neural Turing Machines (Graves, Wayne, Danihelka 2014)](https://arxiv.org/abs/1410.5401): the original NTM paper
+- [Implementing Neural Turing Machines (Collier & Beel 2018)](https://isg.beel.org/blog/2018/08/01/a-stable-neural-turing-machine-ntm-implementation-source-code-and-pre-print/): stability findings (constant memory init 1e-6 converges 3.5x faster, tanh memory bounding, grad clip norm 50)
+- [Hybrid computing using a neural network with dynamic external memory (Graves et al. 2016)](https://www.nature.com/articles/nature20101): the DNC paper (temporal link matrix, usage-based allocation, multi-head reads)
 
 ## Reference implementations
 

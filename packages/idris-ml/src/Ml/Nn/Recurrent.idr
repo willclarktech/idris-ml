@@ -44,6 +44,9 @@ interface Params l => Recurrent (l : Nat -> Nat -> (0 _ : Executor) -> (0 _ : DT
 ||| Vanilla RNN cell. Weights are `WithGrad` params; `prevOutT` is the
 ||| carried hidden state (a `WithGrad` activation, `Nothing` until the
 ||| first step); `activation` is any unary tensor fn (typically `ttanh`).
+||| Its grad mode is an explicit erased argument: with an implicit one,
+||| every rebuild of the record re-abstracts the field in a fresh closure,
+||| and step `n` walks `n` of them to reach the function.
 public export
 record Rnn (i : Nat) (o : Nat) (0 ex : Executor) (0 dt : DType) (0 g : GradMode) where
   constructor MkRnn
@@ -51,7 +54,7 @@ record Rnn (i : Nat) (o : Nat) (0 ex : Executor) (0 dt : DType) (0 g : GradMode)
   rwT        : TMat o o ex dt g
   ihB        : TVec o ex dt g
   hhB        : TVec o ex dt g
-  activation : {0 g' : GradMode} -> TVec o ex dt g' -> IO (TVec o ex dt g')
+  activation : (0 g' : GradMode) -> TVec o ex dt g' -> IO (TVec o ex dt g')
   prevOutT   : Maybe (TVec o ex dt g)
 
 ||| Params for `Rnn`. Fields bind at ω, so the weight tensors feed both the
@@ -78,7 +81,7 @@ Recurrent Rnn where
     inner    <- tlinearL iw input ib
     combined <- tlinearL rw p inner
     preact   <- taddL combined hb
-    out      <- liftIO1 (act preact)
+    out      <- liftIO1 (act WithGrad preact)
     pure1 (MkBang out # MkRnn iw rw ib hb act (Just out))
   recurReset (MkRnn iw rw ib hb act _) = MkRnn iw rw ib hb act Nothing
 
@@ -106,7 +109,8 @@ rnn activation = do
   ib <- liftIO $ tparam1dConst  {ex} {dt} {n=o}       (name ++ ".bias_ih")   0.0
   hb <- liftIO $ tparam1dConst  {ex} {dt} {n=o}       (name ++ ".bias_hh")   0.0
   case sgrad {g} of
-    SWithGrad => pure (MkRnn iw rw ib hb activation Nothing)
-    SNoGrad   => do iw' <- liftIO (weakenGrad iw); rw' <- liftIO (weakenGrad rw)
-                    ib' <- liftIO (weakenGrad ib); hb' <- liftIO (weakenGrad hb)
-                    pure (MkRnn iw' rw' ib' hb' activation Nothing)
+    SWithGrad => pure (MkRnn iw rw ib hb (\g' => activation {g'}) Nothing)
+    SNoGrad   => liftIO $ Prelude.do
+      iw' <- weakenGrad iw; rw' <- weakenGrad rw
+      ib' <- weakenGrad ib; hb' <- weakenGrad hb
+      pure (MkRnn iw' rw' ib' hb' (\g' => activation {g'}) Nothing)

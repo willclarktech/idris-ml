@@ -28,7 +28,7 @@
         test-integration-typegate-linear-model \
         test-integration-typegate-seq-shape \
         test-integration-lint-prim-ratchet \
-        test-integration-lint-env-reset-literals
+        test-integration-lint-env-reset-literals lint-idris-total
 
 rename-headers:
 	@python3 scripts/codegen/gen-rename-headers.py
@@ -50,6 +50,14 @@ test-integration-lint-prim-ratchet:
 # init check can see this; the constructor names can.
 test-integration-lint-env-reset-literals:
 	@python3 scripts/check-env-reset-literals.py
+
+# Gate: every library module (each packages/*/src except idris-ml-examples,
+# Test.* and an ipkg's executable main) declares `%default total`, no other
+# `%default`, and no `partial`. Without the line a module defaults to
+# `covering` unnoticed. The script's fixture tests run first.
+lint-idris-total:
+	@python3 scripts/tests/test_check_library_totality.py
+	@python3 scripts/check-library-totality.py
 
 test-integration-lint-rename-headers:
 	@python3 scripts/codegen/gen-rename-headers.py --check
@@ -84,7 +92,7 @@ test-integration-lint-ffi-wrap-template:
 # Lint: flag %foreign declarations whose Idris type is non-IO but whose
 # C body has side effects (allocate, mutate, log, append to tape).
 # Catches the bug class fixed by the IO refactor (commits leading up to
-# e337512) — see the audit doc + `feedback_typeclass_zero_arg_method_eval.md`
+# e337512) — see the audit doc
 # for the underlying mechanism. Known dead surfaces are skip-listed in
 # the script until the dead-code cleanup row lands.
 test-integration-lint-non-io-side-effects:
@@ -285,6 +293,7 @@ lint-c: lint-c-tape lint-c-torch lint-c-mlx
 # -I$(CJSON_DIR) for safetensors.c's cJSON).
 LINT_C_CORE_SRCS := packages/backends/idx.c packages/backends/log.c packages/backends/probes.c \
                     packages/backends/shared_utils.c packages/backends/safetensors.c \
+                    packages/backends/safetensors_raw.c \
                     $(SHARED_TRAINING_SRCS)
 # $(CJSON_H) prereq: safetensors.c (in LINT_C_CORE_SRCS) #includes cJSON.h,
 # which is vendored on demand. The lint job doesn't build the backend, so the
@@ -399,7 +408,7 @@ test-integration-typegate-gradmode: install
 test-integration-typegate-lossy-cast: install
 	@IDRIS2_LOCAL=$(IDRIS2_LOCAL) ./scripts/check-lossy-cast-gate.sh
 
-# Verify the int-overflow lossless-cast gate (F1 of #410, #412)
+# Verify the int-overflow lossless-cast gate (type-safe mixed precision, step F1)
 # refuses I64 → F32 (max int value far exceeds F32 mantissa). Inverts
 # the idris2 exit code (success = compile failed) and matches on the
 # `LTE 64 25` error so unrelated regressions don't pass the gate.

@@ -9,6 +9,8 @@ import public Ml.Executor.Torch.Nn
 import Ml.Hardware
 import Ml.Preset
 
+%default total
+
 public export
 {d : TorchHwDev} -> UserExecutorAutograd (TorchExecutor d) where
   -- >>> GENERATED FROM ffi_manifest.py — gen-executor-instances.py >>>

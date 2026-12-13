@@ -280,7 +280,7 @@ TensorPair* tensor_lstm_gates_pair(TensorHandle combined, TensorHandle prev_cell
 TensorHandle tensor_pair_first(TensorPair* p);
 TensorHandle tensor_pair_second(TensorPair* p);
 
-/* ---------- Quantization (BitNet b1.58 — #411) ---------- */
+/* ---------- Quantization (BitNet b1.58) ---------- */
 
 /* Build a Ternary tensor from a packed-2-bit byte buffer.
  *
@@ -572,14 +572,14 @@ void backend_profile_reset(void);
 void backend_profile_report(void);
 void backend_epoch_begin(void); /* mark start of forward pass for timing */
 
-/* TODO #393 op-submission diagnostic — count per-forward graph nodes
+/* Op-submission diagnostic — count per-forward graph nodes
  * on torch (counts at::Tensor wraps in from_tensor()); no-op stubs on
  * tape and mlx. Use bracketed reset/read at example sites to extract
  * per-forward op counts without instrumenting every kernel wrapper. */
 void tensor_perf_reset(void);
 long tensor_perf_op_count(void);
 
-/* TODO #399 Commit B — fused scaled-dot-product attention.
+/* Fused scaled-dot-product attention.
  * Replaces the Idris-side per-head attention math (matmul/scale/
  * mask/softmax/matmul) with a single fused libtorch op (on torch:
  * `at::scaled_dot_product_attention`, MPSGraph-fused on MPS) or

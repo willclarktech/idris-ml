@@ -56,7 +56,7 @@ int* tensor_alloc_ints(int n);
 void tensor_free_ints(int* buf);
 int* tensor_write_int_return(int* buf, int off, int val);
 
-/* Byte buffer helpers (#411 B2 — packed-ternary input to
+/* Byte buffer helpers (BitNet b1.58, step B2: packed-ternary input to
  * tensor_create_ternary_packed_2d). Mirrors the int helpers above but
  * for unsigned 8-bit values. */
 uint8_t* tensor_alloc_bytes(int n);
@@ -83,7 +83,7 @@ uint16_t double_to_bf16_bits(double d);
 double f16_bits_to_double(uint16_t h);
 uint16_t double_to_f16_bits(double d);
 
-/* Ternary {-1, 0, +1} packing (#411 BitNet).
+/* Ternary {-1, 0, +1} packing (BitNet b1.58).
  *
  * Storage: 2 bits per element, 4 elements per byte. Encoding chosen as
  * 2-bit two's complement so a sign-extending fetch of a slot yields

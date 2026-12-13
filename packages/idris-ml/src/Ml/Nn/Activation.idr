@@ -49,7 +49,7 @@ Module Activation where
            AGelu          => tgeluL x
            ASilu          => tsiluL x
            (ALeakyRelu s) => tleakyReluL s x
-    pure1 (MkBang y # MkActivation k)
+    pure1 (MkBang (Right y) # MkActivation k)
 
 -- Constructors (no Init needed — stateless, registers nothing).
 public export

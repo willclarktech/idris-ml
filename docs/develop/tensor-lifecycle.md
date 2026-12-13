@@ -57,7 +57,7 @@ When refcount hits 0, the Tensor is freed; its backing storage
 (e.g. mlx `mx::array` → Metal MTLBuffer) is reclaimed.
 
 **Why per-backend dispatch matters**: with the legacy unified-symbol
-design (pre-2026-05-19), the drain always called the link-time-
+design, the drain always called the link-time-
 aliased unified `tensor_release_handle` — which resolves to *one*
 backend's release (the primary). In multi-backend builds that meant
 mlx-allocated tensors had their refcount maintained by mlx's
@@ -173,7 +173,7 @@ Rules:
   initialized the guardian.
 
 The generated form additionally caches each `foreign-procedure` in a
-top-level value (symbol cache, added 2026-05-27) — the templates above
+top-level value (symbol cache) — the templates above
 show the wrap/unwrap/retain/guardian structure; `gen_scheme_wrapper` in
 `scripts/codegen/ffi_manifest/` is the canonical emitter.
 
@@ -345,9 +345,8 @@ covered by the guardian → drain → `tensor_release_handle` chain, so
 | tape    | no-op (`(void)h`) | Arena owns lifetimes; `tape_reset` clears the whole arena. |
 | torch   | no-op (`(void)h`) | `at::Tensor` `shared_ptr` handles lifetime; small documented leak for test-only paths. |
 
-The mlx behavior here was tightened on 2026-05-18 (`<commit>`) after
-test_backend.c surfaced an intermittent Bus error on tape_reset.
-The pre-existing code force-deleted intermediates, leaving dangling
+The mlx behavior here fixes an intermittent Bus error on tape_reset
+that test_backend.c surfaced. The pre-existing code force-deleted intermediates, leaving dangling
 `Tensor*` pointers in tape entries; the next `tape_reset` walked
 them and crashed. The new behavior drops one refcount and lets the
 sweep at `tape_reset` do the deletion when the count actually hits 0
@@ -391,7 +390,7 @@ double analytic_y = param_grad_item_at(1, 0);
 ```
 
 Applied across `test_mm_backward`, `test_bmm_backward`, and
-`test_layer_norm_2d_backward` on 2026-05-18. The pattern is the same
+`test_layer_norm_2d_backward`. The pattern is the same
 on every backend; mlx just surfaces the latent bug visibly.
 
 ## Appendix: history of attempts
@@ -482,5 +481,5 @@ Rolled out in phases:
   drain)
 
 Outstanding follow-ups: `is_state` gate retirement +
-`tensor_create_managed_state_*` collapse (task #87); rnn epoch-count
-hang (task #86); ntm-copy mid-run UAF at ~450 epochs (task #88).
+`tensor_create_managed_state_*` collapse; rnn epoch-count
+hang; ntm-copy mid-run UAF at ~450 epochs.

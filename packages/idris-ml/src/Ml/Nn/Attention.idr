@@ -68,15 +68,18 @@ attentionDiscard : {0 dModel, numHeads, headDim : Nat} -> {0 ex : Executor} -> {
 attentionDiscard (MkAttention _ _ _ _) = pure ()
 
 -- Strict upper triangle = 1.0 (future positions to mask); calloc zeroes
--- the rest. (Int-indexed recursion → partial.)
-partial
+-- the rest.
+-- Not total: the recursion raises the Int counters `i` and `j` towards `n`,
+-- a decrease size-change checking cannot see.
+covering
 writeCausalMask : AnyPtr -> Int -> Int -> Int -> AnyPtr
 writeCausalMask buf i j n =
   if i >= n then buf
   else if j >= n then writeCausalMask buf (i + 1) (i + 2) n
   else writeCausalMask (prim__setDouble buf (i * n + j) 1.0) i (j + 1) n
 
-partial
+-- Not total: calls `writeCausalMask`.
+covering
 buildCausalMask : {0 ex : Executor} -> Backend ex dt => (seqLen : Nat) -> AnyPtr
 buildCausalMask seqLen =
   let sI = cast {to=Int} seqLen
@@ -104,7 +107,9 @@ runHeads (q :: qs) (k :: ks) (v :: vs) (op :: ops) normed mask scale acc =
 ||| weights bind at ω (read-only in the forward), so the body sequences the
 ||| computation via `ioRerunL` and rebuilds the unchanged attention beside the
 ||| banged output.
-export partial
+export
+-- Not total: calls `buildCausalMask`.
+covering
 attentionForward : {0 ex : Executor} -> Backend ex dt => {0 g : GradMode} ->
                    {dModel, numHeads, headDim, seqLen : Nat} ->
                    (1 _ : Attention dModel numHeads headDim ex dt g) ->

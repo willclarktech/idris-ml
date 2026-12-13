@@ -32,6 +32,8 @@ module Ml.Backend
 import Ml.DType.Core
 import Ml.Executor.Core
 
+%default total
+
 public export
 interface (UserExecutorTraining ex,
            RuntimeDType dt,

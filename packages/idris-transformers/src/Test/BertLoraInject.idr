@@ -125,8 +125,7 @@ testInjectBitMatchAtInit = do
 ----------------------------------------------------------------------
 --
 -- Re-register the per-layer query lora_B with a small constant value.
--- Re-registration REPLACES the C-side entry by name (per
--- `feedback_param_registry_dedup`), but the BertLoraAdapters value's
+-- Re-registration REPLACES the C-side entry by name, but the BertLoraAdapters value's
 -- Idris-side Tensor handle still points at the OLD backing — so we
 -- need to construct a fresh adapters value with the new tensors.
 --

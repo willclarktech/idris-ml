@@ -6,7 +6,7 @@
  *     *biased* batch variance, and blends running_mean/running_var via the
  *     momentum EMA.
  *
- * Cross-backend invariant (PyTorch is the oracle, feedback_paired_side_alignment):
+ * Cross-backend invariant (PyTorch is the oracle):
  * the running_var update applies Bessel's n/(n-1) correction to the batch
  * variance — torch delegates to torch::batch_norm which does this; tape + mlx
  * must match. The per-batch normalization stays biased (not asserted here).

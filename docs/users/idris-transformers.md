@@ -80,7 +80,10 @@ the model at those dims, and fills every param from
   fine-tunable one. Same loader, no `eval` flip.
 - **Errors are one channel.** A missing/unparseable `config.json`, a
   missing field, or a weight-load failure all surface as
-  `Checkpoint.LoadError` — `ConfigError` names the offending key.
+  `Checkpoint.LoadError`; a config failure carries the offending key
+  (`JsonFieldMissing "hidden_size"`, `JsonFieldNotNumber "hidden_size"`)
+  or the parser's error with the file's path and the line and column
+  of the failure (`JsonUnparseable`).
 
 Using the loaded model: the forward needs a `hidden = numHeads *
 headDim` proof. Since `numHeads` is read at runtime, recover the split
@@ -96,9 +99,9 @@ case decEq (hidden cfg) (nHeads * hDim) of
   Yes prf => … hfBertMlmForward {numHeads = nHeads} {headDim = hDim} {prf} model … …
 ```
 
-The shared `config.json` plumbing (read + parse + integer-field
-extraction) lives in `Transformers.Config`; each adapter owns only its
-field set, beside its param-name catalog.
+The shared JSON plumbing (`readJsonFile`, `natField`, `doubleField`
+and friends) lives in `Ml.Checkpoint` beside `LoadError`; each adapter
+owns only its field set, beside its param-name catalog.
 
 **All four architectures expose `fromPretrained`** with the same shape —
 `Transformers.Gpt2.fromPretrained` (`(cfg : Gpt2Config ** Gpt2Model cfg
@@ -221,7 +224,7 @@ Short version:
 
 ## Fine-tuning HF-loaded models
 
-As of 2026-06-07 the fine-tuning surface is in. Three primitives
+Three primitives
 work together:
 
 1. **Subset-load** — `load path ({ only := Just pfx } defaultLoadOpts)` in
@@ -270,7 +273,7 @@ PyTorch reference is
 
 ### Real-text dataset support (SST-2 / IMDb / GLUE)
 
-As of 2026-06-07, the real-text fine-tuning path is in. Three
+Three
 primitives layer on the synthetic example above:
 
 1. **Attention mask on the forward** — `hfBertForward`,
@@ -282,7 +285,7 @@ primitives layer on the synthetic example above:
    to the pre-RT1 unmasked path.
 2. **Tokenized dataset loader** —
    [`Transformers/Dataset.idr`](../../packages/idris-transformers/src/Transformers/Dataset.idr)
-   exports `loadHfDataset : String -> IO (List TokenizedExample)`,
+   exports `loadHfDataset : String -> IO (Either DatasetError (List TokenizedExample))`,
    `padToSeqLen : Nat -> Nat -> TokenizedExample -> (Vect seqLen Nat,
    Vect seqLen Double, Nat)`, and `toAttentionMask2d : Vect seqLen
    Double -> Vect (seqLen*seqLen) Double` (1D HF-convention mask →
@@ -318,7 +321,7 @@ matches HF's documented ~80%+, but takes ~hours on Idris tape.
 
 ### GPT-2 LM continued pretraining
 
-As of 2026-06-07 the GPT-2 LM continued-pretraining path ships as a
+The GPT-2 LM continued-pretraining path ships as a
 worked example. See
 [`Example/Gpt2LmFinetune.idr`](../../packages/idris-ml-examples/src/Example/Gpt2LmFinetune.idr).
 
@@ -354,7 +357,7 @@ distilgpt2's pretrained baseline of ~5.5 on this corpus.
 
 ### BERT MLM continued pretraining
 
-As of 2026-06-07 the BERT MLM continued-pretraining path ships as a
+The BERT MLM continued-pretraining path ships as a
 worked example. See
 [`Example/BertMlmFinetune.idr`](../../packages/idris-ml-examples/src/Example/BertMlmFinetune.idr).
 
@@ -392,7 +395,7 @@ positions; `CrossEntropyLoss(ignore_index=-100)` skips them).
 
 (no open follow-ups in the BERT MLM lane)
 
-### LoRA / parameter-efficient fine-tuning (shipped 2026-06-07)
+### LoRA / parameter-efficient fine-tuning
 
 LoRA (Hu et al. 2021) wraps a frozen base `Linear` weight `W : [o, i]`
 with a low-rank trainable update `(α/r)·B·A` where `A : [r, i]` and
@@ -472,7 +475,7 @@ uses HF `peft.LoraConfig` with matching hyperparameters.
 
 ## What's not supported yet
 
-(no open follow-ups in the HF fine-tuning surface as of 2026-06-07)
+(no open follow-ups in the HF fine-tuning surface)
 
 ## Cross-references
 

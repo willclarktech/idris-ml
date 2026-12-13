@@ -3,6 +3,8 @@ module Gym.ToyText.CliffWalking
 import Gym.Env
 import Gym.Rng
 
+%default total
+
 ----------------------------------------------------------------------
 -- CliffWalking-v0 (Gymnasium-compatible)
 --

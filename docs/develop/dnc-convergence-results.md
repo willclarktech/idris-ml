@@ -4,7 +4,7 @@
 > writing; not updated for later renames (Executor spellings 2026-06-06, `Ml.*`
 > module nesting 2026-07-27). Name decoder: [path-c-migration.md](path-c-migration.md).
 
-> **2026-04-29 update**: Both Idris and PyTorch reverted to N=32, batch=1, max-len 10 (copy) / batch=1 (recall). The previous N=128 batch=16 alignment proved untenable on the Idris tape backend (~5 min/epoch vs PyTorch's 276 ms/epoch). See `docs/develop/reference-alignment.md` for the alignment-policy rationale and `TODO.md` for the layer-perf work that would re-enable PyTorch's prior config.
+> **2026-04-29 update**: Both Idris and PyTorch reverted to N=32, batch=1, max-len 10 (copy) / batch=1 (recall). The previous N=128 batch=16 alignment proved untenable on the Idris tape backend (~5 min/epoch vs PyTorch's 276 ms/epoch). See `docs/develop/reference-alignment.md` for the alignment-policy rationale; the layer-perf work that would re-enable PyTorch's prior config is not yet done.
 
 ## PyTorch Reference (Oracle)
 
@@ -43,7 +43,7 @@ The previous PyTorch oracle ran at the larger config:
 - Copy: 2,900 epochs / 13m 21s / 276ms/epoch / 100% short / 100% full
 - Recall: 7,600 epochs / 39m 49s / 314ms/epoch / 100% K=2 / 99.7% K=4 / 99.7% K=6
 
-The convergence quality was higher (full-length copy at 100%, not 81.8%), but at a config the Idris tape backend can't run end-to-end. Re-aligning at N=128 batch=16 is blocked on DNC layer perf work — see `TODO.md`.
+The convergence quality was higher (full-length copy at 100%, not 81.8%), but at a config the Idris tape backend can't run end-to-end. Re-aligning at N=128 batch=16 is blocked on DNC layer perf work, which is not yet done.
 
 ## Idris Implementation
 

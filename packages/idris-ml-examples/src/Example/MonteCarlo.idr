@@ -252,12 +252,13 @@ main = do
   let trainCfg : TrainConfig MCModel
       trainCfg = mkTrainConfig cfg.epochs 5000 NoEarlyStop (const (pure [])) (\_ => pure ())
   Control.Linear.LIO.run $ do
-    (MkBang (epochsDone, _) # (q, n)) <- fitCustom {ex=ExampleExecutor}
+    result <- fitCustom {ex=ExampleExecutor} {e=Void}
       (\(qm, nm), d => do
          let (m', loss) = epochMC cfg (qm, nm) d
-         pure1 (MkBang loss # m'))
+         pure1 (MkBang (Right loss) # m'))
       (generate genInput)
       trainCfg zeroModel
+    let (MkBang (epochsDone, _) # (q, n)) = infallible result
 
     (winRate, avgReward) <- liftIO1 (evalN q 10000 0 0.0 0.0 0.0)
     liftIO1 $ do

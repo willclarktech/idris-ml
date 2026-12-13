@@ -1,0 +1,23 @@
+name: Scorecard supply-chain security
+
+on:
+  branch_protection_rule:
+  schedule:
+    - cron: '15 14 * * 0'
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: read-all
+
+jobs:
+  analysis:
+    if: github.repository == 'willclarktech/idris-ml'
+    uses: willclarktech/baseline/.github/workflows/scorecard.yml@v1.0.0
+    permissions:
+      security-events: write
+      id-token: write

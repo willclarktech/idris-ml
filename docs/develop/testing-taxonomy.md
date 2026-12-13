@@ -48,6 +48,7 @@ are much faster.
 | `test-unit-{idris-ml,gym,args,idris-transformers,examples,fmt}` | per-package (`test-unit-fmt` is the idris-fmt round-trip-oracle + render suite, `mk/fmt.mk`) | shortest |
 | `test-unit-c-{tape,mlx,torch}` | C suite with that backend forced | a minute each |
 | `test-unit-multi-backend` | cross-backend Idris suite (requires BACKEND=tape,torch,mlx) | a few minutes |
+| `test-unit-multi-backend-linux` | its tape and torch cases, no mlx (BACKEND=tape,torch) | a few minutes |
 | `test-integration` | negative-type gates, linters, multi-module probes | ~5 min |
 | `test-e2e` | every example × every available backend at 3–10 epochs; HF roundtrips; jupyter | tens of minutes |
 | `test-convergence` | every example to full default epochs, single seed=42 | hours |
@@ -268,7 +269,7 @@ renamed. In-repo callsites (`scripts/*.sh`, in-Makefile invocations,
 | *(new)* | `test-unit` — aggregator |
 
 (Historical table — the four standalone-main() targets in the last
-rows were subsequently converted to Criterion suites on 2026-06-05
+rows were subsequently converted to Criterion suites
 and their dedicated recipes deleted; their assertions now ride
 `test-unit-c` via the glob discovery.)
 
@@ -415,8 +416,7 @@ is what stays; the row closes without code change.
 
 ## CI workflow consumption
 
-CI jobs mirror the taxonomy one-to-one (the 2026-06-11 detector
-restructure): `.github/workflows/test.yml` has jobs named `lint`,
+CI jobs mirror the taxonomy one-to-one: `.github/workflows/test.yml` has jobs named `lint`,
 `lint-full`, `build`, `test-unit`, `test-integration`,
 `test-e2e-examples`, `test-e2e-transformers`, and `coverage`;
 `.github/workflows/perf.yml` runs `bench-deep`. Each test job's
@@ -450,7 +450,7 @@ reminds you.
 
 ## Why this is the contract
 
-Every contributor friction point from TODO row 10 collapses to a
+Every contributor friction point below collapses to a
 single rule above:
 
 - "What's the right gate for this change?" — pick the layer.

@@ -67,5 +67,6 @@ rmsNorm = do
   weight <- liftIO $ tparam1dConst {ex} {dt} {n} (name ++ ".weight") 1.0
   case sgrad {g} of
     SWithGrad => pure (MkRmsNorm weight)
-    SNoGrad   => do weight' <- liftIO (weakenGrad weight)
-                    pure (MkRmsNorm weight')
+    SNoGrad   => liftIO $ Prelude.do
+      weight' <- weakenGrad weight
+      pure (MkRmsNorm weight')

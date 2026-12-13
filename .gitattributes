@@ -1,0 +1,18 @@
+# Files a tool writes, not a person. GitHub collapses them in a pull request diff
+# and leaves them out of language statistics.
+
+# Written by `nix flake lock` / `nix flake update`.
+/flake.lock linguist-generated=true
+
+# Written by `uv lock`.
+/packages/pytorch/uv.lock linguist-generated=true
+
+# Written by `make rename-headers` (scripts/codegen/gen-rename-headers.py).
+/packages/backends/rename_*.h linguist-generated=true
+
+# Release entries written by `knope release`, from the change files in .changeset/.
+/CHANGELOG.md linguist-generated=true
+
+# A human-written file is edited by its author only.
+/HUMANS.md human-written
+/AI_POLICY.md human-written

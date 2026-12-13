@@ -9,6 +9,8 @@ import public Ml.Executor.Mlx.Nn
 import Ml.Hardware
 import Ml.Preset
 
+%default total
+
 public export
 {s : MlxStream} -> UserExecutorAutograd (MlxExecutor s) where
   -- >>> GENERATED FROM ffi_manifest.py — gen-executor-instances.py >>>

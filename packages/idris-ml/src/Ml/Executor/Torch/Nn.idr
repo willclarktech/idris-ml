@@ -9,6 +9,8 @@ import public Ml.Executor.Torch.Linear
 import Ml.Hardware
 import Ml.Preset
 
+%default total
+
 ----------------------------------------------------------------------
 -- NN-slice FFI bindings (torch-suffixed)
 ----------------------------------------------------------------------

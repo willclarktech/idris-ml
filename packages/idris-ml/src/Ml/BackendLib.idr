@@ -19,6 +19,8 @@ module Ml.BackendLib
 
 import Ml.Executor.Core
 
+%default total
+
 public export 0 BackendLib : Type
 BackendLib = Type
 

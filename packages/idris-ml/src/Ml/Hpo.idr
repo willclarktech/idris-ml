@@ -17,3 +17,5 @@
 module Ml.Hpo
 
 import public Ml.Hpo.LrFinder
+
+%default total

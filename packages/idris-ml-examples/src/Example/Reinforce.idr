@@ -1,6 +1,7 @@
 module Example.Reinforce
 
 import Control.Linear.LIO
+import Control.Monad.Either
 import Data.IORef
 import Data.Linear.Notation
 import Data.List
@@ -48,25 +49,29 @@ public export
 StepRec : Type
 StepRec = (AnyPtr, Double, Double)
 
+||| One episode's steps, or the draw a replay could not serve; the episode
+||| stops at that draw.
 export
 rolloutEpL : Rng -> (1 _ : Policy) -> CPState -> Nat ->
-             List StepRec -> L IO {use = 1} (LPair (!* (List StepRec)) Policy)
-rolloutEpL _   pol _ Z acc      = pure1 (MkBang (reverse acc) # pol)
+             List StepRec -> L IO {use = 1} (LPair (!* (Either ReplayError (List StepRec))) Policy)
+rolloutEpL _   pol _ Z acc      = pure1 (MkBang (Right (reverse acc)) # pol)
 rolloutEpL rng pol st (S k) acc = do
   stateV <- liftIO1 (ioRerun (\_ =>
     the (Tensor [1, 4] Ex F WithGrad) (MkTensor (bulkToTensor2d {ex=Ex} {dt=F} [observe st]) Nothing)))
-  (MkBang predV # pol') <- forwardSeq {b=1} pol stateV
+  (MkBang (Right predV) # pol') <- forwardSeq {b=1} pol stateV
+    | (MkBang (Left err) # pol') => pure1 (MkBang (Left err) # pol')
   let logProbsT = primLogSoftmax2d {ex=Ex} predV.tensorPtr
       lp0 = primItem2d {ex=Ex} logProbsT 0 0
       lp1 = primItem2d {ex=Ex} logProbsT 0 1
-  action <- liftIO1 (rng.choice [exp lp0, exp lp1])
+  Right action <- liftIO1 (runEitherT (rng.choice [exp lp0, exp lp1]))
+    | Left err => pure1 (MkBang (Left err) # pol')
   let rowPtr   = primSelect {ex=Ex} logProbsT 0 0
       selLP    = primSelect {ex=Ex} rowPtr 0 (cast {to=Int} action)
       selLPVal = if action == 0 then lp0 else lp1
   case cpStep st action of
     (reward, st', outcome, _) =>
       let acc' = (selLP, selLPVal, reward) :: acc
-      in if done outcome then pure1 (MkBang (reverse acc') # pol')
+      in if done outcome then pure1 (MkBang (Right (reverse acc')) # pol')
          else rolloutEpL rng pol' st' k acc'
 
 ||| Run N parallel episodes with one batched policy forward per
@@ -78,24 +83,24 @@ rolloutEpL rng pol st (S k) acc = do
 ||| forward (so the [N, 4] shape stays constant timestep-to-timestep,
 ||| keeping the tape graph stable for `mx::compile`-style fusers) but
 ||| no further StepRec is appended for that env. Loop exits early if
-||| all envs terminate.
+||| all envs terminate, and stops at a draw a replay could not serve.
 export
 rolloutEpBatchedL : {n : Nat} ->
                     Rng ->
                     (1 _ : Policy) ->
                     VecEnv n CPState ->
                     Nat ->
-                    L IO {use = 1} (LPair (!* (Vect n (List StepRec))) Policy)
+                    L IO {use = 1} (LPair (!* (Either ReplayError (Vect n (List StepRec)))) Policy)
 rolloutEpBatchedL rng pol (MkVecEnv states0) maxSteps = do
   (MkBang result # pol') <- go pol maxSteps states0 (replicate n False) (replicate n [])
-  pure1 (MkBang (map reverse result) # pol')
+  pure1 (MkBang (map (map reverse) result) # pol')
   where
     -- Per-env action selection + env step, given the batched log-prob
     -- tensor and this env's integer index. Frozen (done) envs pass
     -- through without drawing.
     perEnv : Tensor [n, 2] Ex F WithGrad -> Int ->
              CPState -> Bool -> List StepRec ->
-             IO (CPState, Bool, List StepRec)
+             Draw (CPState, Bool, List StepRec)
     perEnv _         _ st True  acc = pure (st, True, acc)
     perEnv logProbsV i st False acc = do
       let logProbsT = logProbsV.tensorPtr
@@ -112,7 +117,7 @@ rolloutEpBatchedL rng pol (MkVecEnv states0) maxSteps = do
     -- Walk the parallel Vects together, threading the row index.
     stepAllEnvs : Tensor [n, 2] Ex F WithGrad -> Int ->
                   Vect k CPState -> Vect k Bool -> Vect k (List StepRec) ->
-                  IO (Vect k CPState, Vect k Bool, Vect k (List StepRec))
+                  Draw (Vect k CPState, Vect k Bool, Vect k (List StepRec))
     stepAllEnvs _         _ []          []        []            = pure ([], [], [])
     stepAllEnvs logProbsV i (st :: sts) (d :: ds) (acc :: accs) = do
       (st', d', acc') <- perEnv logProbsV i st d acc
@@ -122,19 +127,21 @@ rolloutEpBatchedL rng pol (MkVecEnv states0) maxSteps = do
     -- Recursive loop, threading the linear policy. Accumulators REVERSED.
     go : (1 _ : Policy) -> Nat ->
          Vect n CPState -> Vect n Bool -> Vect n (List StepRec) ->
-         L IO {use = 1} (LPair (!* (Vect n (List StepRec))) Policy)
-    go pol Z _ _ accs           = pure1 (MkBang accs # pol)
+         L IO {use = 1} (LPair (!* (Either ReplayError (Vect n (List StepRec)))) Policy)
+    go pol Z _ _ accs           = pure1 (MkBang (Right accs) # pol)
     go pol (S k) sts dones accs =
-      if all id (toList dones) then pure1 (MkBang accs # pol)
+      if all id (toList dones) then pure1 (MkBang (Right accs) # pol)
       else do
         let obsRows : Vect n (Vector 4 Double)
             obsRows  = map observe sts
         stateV <- liftIO1 (ioRerun (\_ =>
           the (Tensor [n, 4] Ex F WithGrad) (MkTensor (bulkToTensor2d {ex=Ex} {dt=F} obsRows) Nothing)))
-        (MkBang predV # pol') <- forwardSeq {b=n} pol stateV
+        (MkBang (Right predV) # pol') <- forwardSeq {b=n} pol stateV
+          | (MkBang (Left err) # pol') => pure1 (MkBang (Left err) # pol')
         let logProbsV : Tensor [n, 2] Ex F WithGrad
             logProbsV = MkTensor (primLogSoftmax2d {ex=Ex} predV.tensorPtr) Nothing
-        (sts', dones', accs') <- liftIO1 (stepAllEnvs logProbsV 0 sts dones accs)
+        Right (sts', dones', accs') <- liftIO1 (runEitherT (stepAllEnvs logProbsV 0 sts dones accs))
+          | Left err => pure1 (MkBang (Left err) # pol')
         go pol' k sts' dones' accs'
 
 ----------------------------------------------------------------------
@@ -178,18 +185,19 @@ averageLoss (x :: xs) =
 -- then build the REINFORCE loss + baseline from the collected StepRecs.
 computeLossL : Rng -> (nextSource : IO Source) -> (putSource : Source -> IO ()) ->
                Double -> (batchSz : Nat) -> (1 _ : Policy) ->
-               L IO {use = 1} (LPair (!* (Tensor [] Ex F WithGrad, Double)) Policy)
+               L IO {use = 1} (LPair (!* (Either ReplayError (Tensor [] Ex F WithGrad, Double))) Policy)
 computeLossL rng nextSource putSource gamma batchSz pol = do
-  (MkBang episodes # pol') <- foldEps pol batchSz []
+  (MkBang (Right episodes) # pol') <- foldEps pol batchSz []
+    | (MkBang (Left err) # pol') => pure1 (MkBang (Left err) # pol')
   let epReturns  = map sumRewards episodes
       nEp        = cast {to=Double} (natToInteger (List.length epReturns))
       baseline   = foldl (+) 0.0 epReturns / nEp
       stepLosses = concatMap (epStepLosses gamma baseline) episodes
-  pure1 (MkBang (averageLoss stepLosses, baseline) # pol')
+  pure1 (MkBang (Right (averageLoss stepLosses, baseline)) # pol')
   where
     foldEps : (1 _ : Policy) -> Nat -> List (List StepRec) ->
-              L IO {use = 1} (LPair (!* (List (List StepRec))) Policy)
-    foldEps pol Z acc     = pure1 (MkBang (reverse acc) # pol)
+              L IO {use = 1} (LPair (!* (Either ReplayError (List (List StepRec)))) Policy)
+    foldEps pol Z acc     = pure1 (MkBang (Right (reverse acc)) # pol)
     foldEps pol (S k) acc = do
       -- Fresh `reset` draw per episode, as the reference's `env.reset()`
       -- does. `nextSource` is a fresh per-episode Seeded source normally
@@ -198,24 +206,26 @@ computeLossL rng nextSource putSource gamma batchSz pol = do
       src <- liftIO1 nextSource
       let (st0, src') = reset {state=CPState} {action=Nat} {obs=Vect 4 Double} src
       liftIO1 (putSource src')
-      (MkBang ep # pol') <- rolloutEpL rng pol st0 MaxSteps []
+      (MkBang (Right ep) # pol') <- rolloutEpL rng pol st0 MaxSteps []
+        | (MkBang (Left err) # pol') => pure1 (MkBang (Left err) # pol')
       foldEps pol' k (ep :: acc)
 
 computeLossBatchedL : {n : Nat} -> Rng -> (nextSource : IO Source) -> (putSource : Source -> IO ()) ->
                       Double -> (1 _ : Policy) ->
-                      L IO {use = 1} (LPair (!* (Tensor [] Ex F WithGrad, Double)) Policy)
+                      L IO {use = 1} (LPair (!* (Either ReplayError (Tensor [] Ex F WithGrad, Double))) Policy)
 computeLossBatchedL rng nextSource putSource gamma pol = do
   src <- liftIO1 nextSource
   let (initEnvs, src') = the (VecEnv n CPState, Source)
                              (resetAll {state=CPState} {action=Nat} {obs=Vect 4 Double} src)
   liftIO1 (putSource src')
-  (MkBang epsV # pol') <- rolloutEpBatchedL rng pol initEnvs MaxSteps
+  (MkBang (Right epsV) # pol') <- rolloutEpBatchedL rng pol initEnvs MaxSteps
+    | (MkBang (Left err) # pol') => pure1 (MkBang (Left err) # pol')
   let eps   = toList epsV
       epReturns  = map sumRewards eps
       nEp        = cast {to=Double} (natToInteger (List.length epReturns))
       baseline   = foldl (+) 0.0 epReturns / nEp
       stepLosses = concatMap (epStepLosses gamma baseline) eps
-  pure1 (MkBang (averageLoss stepLosses, baseline) # pol')
+  pure1 (MkBang (Right (averageLoss stepLosses, baseline)) # pol')
 
 ----------------------------------------------------------------------
 -- Training
@@ -226,36 +236,39 @@ computeLossBatchedL rng nextSource putSource gamma pol = do
 ----------------------------------------------------------------------
 
 -- Greedy eval, threading the linear policy through each step.
-evalEpL : (1 _ : Policy) -> CPState -> Nat -> Double -> L IO {use = 1} (LPair (!* Double) Policy)
-evalEpL pol _ Z acc      = pure1 (MkBang acc # pol)
+evalEpL : (1 _ : Policy) -> CPState -> Nat -> Double -> L IO {use = 1} (LPair (!* (Either ReplayError Double)) Policy)
+evalEpL pol _ Z acc      = pure1 (MkBang (Right acc) # pol)
 evalEpL pol st (S k) acc = do
   stateV <- liftIO1 (ioRerun (\_ =>
     the (Tensor [1, 4] Ex F WithGrad) (MkTensor (bulkToTensor2d {ex=Ex} {dt=F} [observe st]) Nothing)))
-  (MkBang predV # pol') <- forwardSeq {b=1} pol stateV
+  (MkBang (Right predV) # pol') <- forwardSeq {b=1} pol stateV
+    | (MkBang (Left err) # pol') => pure1 (MkBang (Left err) # pol')
   let logitsT = predV.tensorPtr
       action = if primItem2d {ex=Ex} logitsT 0 0 >= primItem2d {ex=Ex} logitsT 0 1 then the Nat 0 else 1
   case cpStep st action of
     (reward, st', outcome, _) =>
-      if done outcome then pure1 (MkBang (acc + reward) # pol')
+      if done outcome then pure1 (MkBang (Right (acc + reward)) # pol')
       else evalEpL pol' st' k (acc + reward)
 
 -- Each episode starts from a fresh `reset` draw, as the reference's
 -- `env.reset()` does. A fixed start would make every greedy episode the same
 -- trajectory, so the mean over N of them would carry one sample's worth of
 -- information.
-evalNL : (1 _ : Policy) -> Nat -> Double -> L IO {use = 1} (LPair (!* Double) Policy)
-evalNL pol Z acc     = pure1 (MkBang acc # pol)
+evalNL : (1 _ : Policy) -> Nat -> Double -> L IO {use = 1} (LPair (!* (Either ReplayError Double)) Policy)
+evalNL pol Z acc     = pure1 (MkBang (Right acc) # pol)
 evalNL pol (S k) acc = do
   resetSeedI <- liftIO1 randomInt32
   let (st0, _) = reset {state=CPState} {action=Nat} {obs=Vect 4 Double}
                        (Seeded (cast resetSeedI))
-  (MkBang v # pol') <- evalEpL pol st0 MaxSteps 0.0
+  (MkBang (Right v) # pol') <- evalEpL pol st0 MaxSteps 0.0
+    | (MkBang (Left err) # pol') => pure1 (MkBang (Left err) # pol')
   evalNL pol' k (acc + v)
 
 ----------------------------------------------------------------------
 -- Config & Main
 ----------------------------------------------------------------------
 
+export
 record Config where
   constructor MkConfig
   lr      : Double
@@ -267,6 +280,7 @@ record Config where
   batched : Bool  -- use batched policy forward per timestep
   replay  : String
 
+export
 defaultConfig : Config
 defaultConfig = MkConfig 0.001 2000 42 0.99 10 False False ""
 
@@ -291,20 +305,24 @@ mkPolicy = do
   l2 <- linear {i=128} {o=2}
   pure (l1 ~~> tanhA ~~> l2 ~~> Nil)
 
--- Eval + RESULT report; consumes the trained (linear) policy under withNoGradL.
-evalReportL : Config -> Nat -> (1 _ : Policy) -> L IO ()
-evalReportL cfg epochsDone trained = do
+-- Greedy eval; consumes the trained (linear) policy under withNoGradL and
+-- returns the run's results for `main` to report.
+evalL : Config -> Nat -> (1 _ : Policy) -> L IO (Either ReplayError (List (String, String)))
+evalL cfg epochsDone trained = do
   liftIO1 (putStrLn "" >> putStrLn "Eval (100 episodes, greedy):")
   let nEval = the Nat 100
-  (MkBang totalReturn # trained') <- withNoGradL {ex=Ex} (evalNL trained nEval 0.0)
+  (MkBang (Right totalReturn) # trained') <- withNoGradL {ex=Ex} (evalNL trained nEval 0.0)
+    | (MkBang (Left err) # trained') => do discard trained'; pure (Left err)
   discard trained'
-  liftIO1 $ do
-    let avgReturn = totalReturn / cast (natToInteger nEval)
-    putStrLn $ "  avg_return=" ++ show avgReturn
-    putStrLn ""
-    putStrLn $ formatResult [("avg_return", show avgReturn),
-                              ("epochs", show epochsDone),
-                              ("seed", show cfg.seed)]
+  let avgReturn = totalReturn / cast (natToInteger nEval)
+  liftIO1 (putStrLn $ "  avg_return=" ++ show avgReturn)
+  pure (Right [("avg_return", show avgReturn), ("epochs", show epochsDone), ("seed", show cfg.seed)])
+
+-- Evaluate a finished run, or hand back the draw that stopped it.
+finishL : Config -> (1 _ : LPair (!* (Either ReplayError (Nat, Double))) Policy) ->
+          L IO (Either ReplayError (List (String, String)))
+finishL _   (MkBang (Left err) # trained)              = do discard trained; pure (Left err)
+finishL cfg (MkBang (Right (epochsDone, _)) # trained) = evalL cfg epochsDone trained
 
 %default partial
 
@@ -314,57 +332,62 @@ lrFindCfg = { numIters := 100 } defaultLrFindConfig
 -- Terminal linear consumer of the lrFind result. A named function with an
 -- explicit `(1 _ : LPair ...)` signature so the bind continuation is linear
 -- (the inline do-notation `<-` doesn't get recognised as linear for `lrFind`).
-finishLrFind : (1 _ : LPair (!* LrFindResult) Policy) -> L IO ()
-finishLrFind (MkBang _ # m') = do
+finishLrFind : (1 _ : LPair (!* (Either ReplayError LrFindResult)) Policy) ->
+               L IO (Either ReplayError (List (String, String)))
+finishLrFind (MkBang outcome # m') = do
   discard m'
-  liftIO1 $ do
-    putStrLn ""
-    putStrLn "Done — re-run without --lr-find at the recommended LR."
+  pure (map (const []) outcome)
 
-runLrFind : Rng -> IO Source -> (Source -> IO ()) -> Config -> Optimizer Ex -> IO ()
+-- One REINFORCE update: the loss of a batch of episodes, or the draw a
+-- replay could not serve.
+stepWith : ((1 _ : Policy) -> L IO {use = 1} (LPair (!* (Either ReplayError (Tensor [] Ex F WithGrad, Double))) Policy)) ->
+           Optimizer Ex -> (onReturn : Double -> IO ()) -> EpochStep ReplayError Policy ()
+stepWith lossOf opt onReturn m () = do
+  (MkBang (Right (loss, avgRet)) # m') <- lossOf m
+    | (MkBang (Left err) # m') => pure1 (MkBang (Left err) # m')
+  dd <- liftIO1 (do x <- trainStep opt loss; onReturn avgRet; pure x)
+  pure1 (MkBang (Right dd) # m')
+
+runLrFind : Rng -> IO Source -> (Source -> IO ()) -> Config -> Optimizer Ex ->
+            IO (Either ReplayError (List (String, String)))
 runLrFind rng nextSource putSource cfg opt = Control.Linear.LIO.run $ do
   model <- runInitL mkPolicy
   liftIO1 (putStrLn "")
   (LIO.(>>=))
     (lrFind {ex = Ex} {model = Policy} {dp = ()} lrFindCfg
-       (\m, _ => do
-          (MkBang (loss, _) # m') <- computeLossL rng nextSource putSource cfg.gamma cfg.batchSz m
-          dd <- liftIO1 (trainStep opt loss)
-          pure1 (MkBang dd # m'))
+       (stepWith (computeLossL rng nextSource putSource cfg.gamma cfg.batchSz) opt (\_ => pure ()))
        (pure ()) opt model)
     finishLrFind
 
-runTrainBatched : Rng -> IO Source -> (Source -> IO ()) -> Config -> Optimizer Ex -> RLMetricsState -> (n : Nat) -> IO ()
+runTrainBatched : Rng -> IO Source -> (Source -> IO ()) -> Config -> Optimizer Ex -> RLMetricsState -> (n : Nat) ->
+                  IO (Either ReplayError (List (String, String)))
 runTrainBatched rng nextSource putSource cfg opt metrics n = Control.Linear.LIO.run $ do
   model <- runInitL mkPolicy
   liftIO1 (putStrLn "")
-  (MkBang (epochsDone, _) # trained) <-
-    fit {batch = ()}
-         (\m, _ => do
-            (MkBang (loss, avgRet) # m') <- computeLossBatchedL {n} rng nextSource putSource cfg.gamma m
-            dd <- liftIO1 (do x <- trainStep opt loss; recordReturn metrics avgRet; pure x)
-            pure1 (MkBang dd # m'))
-         opt (generate (pure ()))
-         ({ metricsL := readRLMetrics "recent_100" metrics }
-            (simpleConfig {model = Policy} cfg.epochs))
-         model
-  evalReportL cfg epochsDone trained
+  result <- fit {batch = ()}
+              (stepWith (computeLossBatchedL {n} rng nextSource putSource cfg.gamma) opt (recordReturn metrics))
+              opt (generate (pure ()))
+              ({ metricsL := readRLMetrics "recent_100" metrics }
+                 (simpleConfig {model = Policy} cfg.epochs))
+              model
+  finishL cfg result
 
-runTrainSeq : Rng -> IO Source -> (Source -> IO ()) -> Config -> Optimizer Ex -> RLMetricsState -> IO ()
+||| Train on sequential rollouts, then evaluate: the results line's fields, or
+||| the draw a replay could not serve, in which case training stopped there and
+||| nothing was evaluated.
+export
+runTrainSeq : Rng -> IO Source -> (Source -> IO ()) -> Config -> Optimizer Ex -> RLMetricsState ->
+              IO (Either ReplayError (List (String, String)))
 runTrainSeq rng nextSource putSource cfg opt metrics = Control.Linear.LIO.run $ do
   model <- runInitL mkPolicy
   liftIO1 (putStrLn "")
-  (MkBang (epochsDone, _) # trained) <-
-    fit {batch = ()}
-         (\m, _ => do
-            (MkBang (loss, avgRet) # m') <- computeLossL rng nextSource putSource cfg.gamma cfg.batchSz m
-            dd <- liftIO1 (do x <- trainStep opt loss; recordReturn metrics avgRet; pure x)
-            pure1 (MkBang dd # m'))
-         opt (generate (pure ()))
-         ({ metricsL := readRLMetrics "recent_100" metrics }
-            (simpleConfig {model = Policy} cfg.epochs))
-         model
-  evalReportL cfg epochsDone trained
+  result <- fit {batch = ()}
+              (stepWith (computeLossL rng nextSource putSource cfg.gamma cfg.batchSz) opt (recordReturn metrics))
+              opt (generate (pure ()))
+              ({ metricsL := readRLMetrics "recent_100" metrics }
+                 (simpleConfig {model = Policy} cfg.epochs))
+              model
+  finishL cfg result
 
 main : IO ()
 main = do
@@ -397,15 +420,23 @@ main = do
   let mkLive : IO (Rng, IO Source, Source -> IO ())
       mkLive = do rng <- liveRng
                   pure (rng, (\i => Seeded (cast i)) <$> randomInt32, \_ => pure ())
-      mkReplay : String -> IO (Rng, IO Source, Source -> IO ())
-      mkReplay pth = do replay <- loadReplay pth
-                        srcRef <- newIORef replay.envSource
-                        pure (replay.rng, readIORef srcRef, writeIORef srcRef)
-  (rng, nextSource, putSource) <- case cfg.replay of
-                                    ""  => mkLive
-                                    pth => mkReplay pth
+      fromReplay : Replay -> IO (Rng, IO Source, Source -> IO ())
+      fromReplay replay = do srcRef <- newIORef replay.envSource
+                             pure (replay.rng, readIORef srcRef, writeIORef srcRef)
+  recorded <- case cfg.replay of
+                ""  => pure Nothing
+                pth => do Right replay <- loadReplay pth
+                            | Left err => die (show err)
+                          pure (Just replay)
+  (rng, nextSource, putSource) <- maybe mkLive fromReplay recorded
+  let run : IO (Either ReplayError (List (String, String)))
+      run = if cfg.lrFind
+              then runLrFind rng nextSource putSource cfg opt
+              else if cfg.batched
+                then runTrainBatched rng nextSource putSource cfg opt metrics n
+                else runTrainSeq rng nextSource putSource cfg opt metrics
+  Right results <- run
+    | Left err => die (show err)
   if cfg.lrFind
-    then runLrFind rng nextSource putSource cfg opt
-    else if cfg.batched
-      then runTrainBatched rng nextSource putSource cfg opt metrics n
-      else runTrainSeq rng nextSource putSource cfg opt metrics
+    then putStrLn "" >> putStrLn "Done — re-run without --lr-find at the recommended LR."
+    else putStrLn "" >> putStrLn (formatResult results)

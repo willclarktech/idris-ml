@@ -35,7 +35,10 @@ import Data.Linear
 import Data.Vect
 
 import Ml.Executor
+import public Ml.Rng
 import Ml.Tensor
+
+%default total
 
 ||| A registered parameter, erased of shape/dtype: its C handle + the
 ||| registry name it was registered under (the `Tensor.paramId`). The
@@ -161,11 +164,17 @@ interface Params (l : Nat -> Nat -> (0 _ : Executor) -> (0 _ : DType) -> (0 _ : 
 ||| `g` are one and the same — a `WithGrad` model maps a `WithGrad` activation
 ||| to a `WithGrad` result (training), a `NoGrad` model maps `NoGrad → NoGrad`
 ||| (genuinely tape-free inference); no `retypeGrad` in the body.
+|||
+||| A forward pass that draws from a recorded source (`Dropout`'s mask) can
+||| fail: the output is `Left` with the source's `ReplayError`, and the model
+||| still comes back beside it. A layer that holds another passes the inner
+||| failure up unchanged and runs nothing after it. Every other layer always
+||| returns `Right`.
 public export
 interface Params l => Module (l : Nat -> Nat -> (0 _ : Executor) -> (0 _ : DType) -> (0 _ : GradMode) -> Type) where
   forward : {0 ex : Executor} -> Backend ex dt => {0 g : GradMode} -> {i, o, b : Nat} ->
             (1 _ : l i o ex dt g) -> Tensor [b, i] ex dt g ->
-            L IO {use=1} (LPair (!* (Tensor [b, o] ex dt g)) (l i o ex dt g))
+            L IO {use=1} (LPair (!* (Either ReplayError (Tensor [b, o] ex dt g))) (l i o ex dt g))
 
 ||| A frozen model: a marker wrapper produced by `freeze`. Freezing flips the
 ||| C-side `requires_grad` of every param off (the optimizer then skips them —

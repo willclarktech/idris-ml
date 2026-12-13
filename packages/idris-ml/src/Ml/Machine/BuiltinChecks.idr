@@ -16,6 +16,8 @@ import Ml.Machine
 import Ml.Machine.Verify
 import Ml.Machine.Verify.Probes
 
+%default total
+
 public export
 MachineRuntimeCheck MacMSeries where
   verifyHost = do

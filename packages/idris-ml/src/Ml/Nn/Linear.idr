@@ -50,7 +50,7 @@ public export
 Module Linear where
   forward (MkLinear w b) x = do
     y <- tlinear2dL w x b
-    pure1 (MkBang y # MkLinear w b)
+    pure1 (MkBang (Right y) # MkLinear w b)
 
 ||| Construct a `Linear i o` with caller-chosen init: weight ~ N(0,
 ||| weightStd), bias ~ N(0, biasStd) (biasStd = 0 → zero bias). Registers
@@ -71,9 +71,10 @@ linearWith weightStd biasStd = do
   -- with no post-construction `eval` flip — uniform with the HF adapters.
   case sgrad {g} of
     SWithGrad => pure (MkLinear w b)
-    SNoGrad   => do w' <- liftIO (weakenGrad w)
-                    b' <- liftIO (weakenGrad b)
-                    pure (MkLinear w' b')
+    SNoGrad   => liftIO $ Prelude.do
+      w' <- weakenGrad w
+      b' <- weakenGrad b
+      pure (MkLinear w' b')
 
 ||| Construct a `Linear i o` with a caller-chosen *uniform* weight bound
 ||| `U(-b, +b)` and a normal bias (`biasStd = 0` → zero bias). The uniform
@@ -93,9 +94,10 @@ linearUniformWith weightBound biasStd = do
                   else tparam1dNormal {ex} {dt} {n=o} (name ++ ".bias") 0.0 biasStd
   case sgrad {g} of
     SWithGrad => pure (MkLinear w b)
-    SNoGrad   => do w' <- liftIO (weakenGrad w)
-                    b' <- liftIO (weakenGrad b)
-                    pure (MkLinear w' b')
+    SNoGrad   => liftIO $ Prelude.do
+      w' <- weakenGrad w
+      b' <- weakenGrad b
+      pure (MkLinear w' b')
 
 ||| Construct a `Linear i o` with Kaiming-uniform weight
 ||| `U(-1/√fan_in, +1/√fan_in)` and zero bias.
@@ -128,6 +130,7 @@ linear = do
   b <- liftIO $ param {ex} {dt} {dims=[o]}    (name ++ ".bias")   Zeros
   case sgrad {g} of
     SWithGrad => pure (MkLinear w b)
-    SNoGrad   => do w' <- liftIO (weakenGrad w)
-                    b' <- liftIO (weakenGrad b)
-                    pure (MkLinear w' b')
+    SNoGrad   => liftIO $ Prelude.do
+      w' <- weakenGrad w
+      b' <- weakenGrad b
+      pure (MkLinear w' b')

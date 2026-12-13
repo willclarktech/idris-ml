@@ -54,6 +54,7 @@ import Data.Vect
 import Language.Reflection
 import Language.Reflection.Util
 
+import JSON.Parser
 import Ml.Backend
 import Ml.Checkpoint
 import Ml.Compat.Random
@@ -68,8 +69,9 @@ import Ml.Sampler
 import Ml.Tensor
 
 import Transformers.Common
-import Transformers.Config
 import Transformers.KVCache
+
+%default total
 
 %language ElabReflection
 
@@ -169,6 +171,8 @@ packDs : AnyPtr -> Int -> Vect n Double -> AnyPtr
 packDs buf _   []        = buf
 packDs buf off (x :: xs) = packDs (prim__setDouble buf off x) (off + 1) xs
 
+-- Not total: loops forever on a negative count.
+covering
 fillConst : AnyPtr -> Int -> Int -> Double -> AnyPtr
 fillConst buf _ 0 _   = buf
 fillConst buf off n v =
@@ -390,7 +394,6 @@ hfLlamaModel pfx = do
 -- Forward (composed from existing 2D primitives + Nn.RoPE)
 ----------------------------------------------------------------------
 
-%default partial
 
 ||| Per-position RmsNorm on a `[seqLen, hidden]` tensor. Thin wrapper
 ||| around `Transformers.Common.applyRmsNorm2dRaw` that pattern-matches the
@@ -432,6 +435,9 @@ applyEmbedLookup {seqLen} {hidden} (MkEmbedding w) tokens = ioRerun (\_ =>
 
 -- Build the strict-upper-triangle causal mask (1.0 above diagonal,
 -- 0.0 elsewhere). Same routine as `Transformers.Gpt2`'s `writeCausalMask`.
+-- Not total: the recursion raises the Int counters `i` and `j` towards `n`,
+-- a decrease size-change checking cannot see.
+covering
 writeCausalMask : AnyPtr -> Int -> Int -> Int -> AnyPtr
 writeCausalMask buf i j n =
   if i >= n then buf
@@ -467,7 +473,7 @@ applyAttention {seq} {hidden} {numHeads} {numKvHeads} {headDim} {maxPos} attn ta
       nHI   = cast {to=Int} numHeads
       nKvHI = cast {to=Int} numKvHeads
   -- All-heads RoPE on Q and K (V skips RoPE). One call per Q/K replaces
-  -- the per-head loop (#399 Commit B-followup 2026-05-30): kills the
+  -- the per-head loop (Llama fused-op work, 2026-05-30): kills the
   -- ~62 per-layer `primConcat2dAxis1` calls that were ~80% of the
   -- forward op count post-SDPA. Net per layer drops from ~518 RoPE ops
   -- to ~15 (rank-3 broadcast cos/sin over [seq, numH, headDim] halves).
@@ -770,7 +776,7 @@ LlamaModel cfg ex dt g =
 export
 readLlamaConfig : String -> IO (Either LoadError LlamaConfig)
 readLlamaConfig path = do
-  Right j <- readConfigFile path
+  Right j <- readJsonFile path
     | Left e => pure (Left e)
   pure $ do
     vocabSize    <- natField    j "vocab_size"

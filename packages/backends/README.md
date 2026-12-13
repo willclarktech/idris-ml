@@ -60,6 +60,7 @@ packages/backends/
 │                              #   tape.cpp). Adopts shared param_registry +
 │                              #   ffi_shims.
 ├── safetensors.c              # Serialization (consumes shared registry).
+├── safetensors_raw.c          # Raw-bytes tensor reader (unified, no registry).
 ├── refc_shims.c               # RefC compatibility shims.
 └── rename_<b>.h               # Auto-generated symbol-rename header.
 ```
@@ -134,10 +135,11 @@ The per-TU compile rule force-includes the rename header
 suffixed symbols and the dylib supports multi-link with no collisions.
 
 Shared TUs (`shared/training/*.c`, `safetensors.c`) compile per
-backend in their respective opt-in lists. `shared_utils.c` and `idx.c`
+backend in their respective opt-in lists (`safetensors.c` for every
+linked backend). `shared_utils.c`, `safetensors_raw.c` and `idx.c`
 are the exceptions — compile-once with no rename, intentionally
 unified (`_wall_ms`, the bit-cast helpers, index-array helpers,
-IDX-format dataset loader).
+`safetensors_read_raw_bytes`, IDX-format dataset loader).
 
 ## Adding a new op to an existing backend
 
@@ -183,10 +185,10 @@ byte-for-byte:
   cross-backend transfer, plus per-op forward + backward and the
   lifted shared TUs.
 - `make example-supervised` at seed=42 yields
-  `loss=0.13524526083036773` (re-pinned 2026-08-04 after the libc-rand →
+  `loss=0.13524526083036773` (re-pinned after the libc-rand →
   SplitMix64 host-generator move (`b6501e32`) shifted every from-scratch
   draw stream. Prior pins, each tied to its own init change:
-  `0.13722991189103767` from the 2026-07-29 Kaiming-uniform switch
+  `0.13722991189103767` from the Kaiming-uniform switch
   (`c98fed55`), `0.1380880098682826` from the intermediate uniform-bias
   state (`ffdf8a9b`), and `0.13666947626094297` for the pre-init-change
   tree, which is what the fused softmax-xent work was verified

@@ -29,3 +29,5 @@ import Ml.Executor.Tape
 import Ml.Executor.Torch
 import Ml.Executor.Mlx
 
+%default total
+

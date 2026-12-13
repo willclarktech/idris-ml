@@ -1,4 +1,4 @@
-/* test_ternary_pack.c — ternary pack/unpack roundtrip (#411 B1).
+/* test_ternary_pack.c — ternary pack/unpack roundtrip (BitNet b1.58, step B1).
  *
  * BitNet b1.58 stores weights as ternary values {-1, 0, +1} in a
  * 2-bit-per-element format. Encoding: 2-bit two's complement so that

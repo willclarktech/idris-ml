@@ -1,4 +1,4 @@
-||| Negative compile test: F1 (#412) — confirms `LosslessTo` REFUSES
+||| Negative compile test for the int-overflow lossless-cast gate: confirms `LosslessTo` REFUSES
 ||| to resolve when an integer source's range overflows the target
 ||| float's exact-integer range. This file MUST NOT type-check. If
 ||| it ever starts to compile, the int → float lossless gate has

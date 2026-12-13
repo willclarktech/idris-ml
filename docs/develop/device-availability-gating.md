@@ -1,7 +1,6 @@
 # Device availability gating — design exploration
 
-**Status: both halves implemented (2026-05-21).** Tracks the TODO row
-"Env-driven hardware-availability gating for backends".
+**Status: both halves implemented.**
 
 - **Done — compile-time linkage gate.** The `Linked ex` capability
   (`Executor.Core.Kind`) is wired into the construction + forward path
@@ -10,8 +9,7 @@
   backend isn't linked fails to compile — e.g. `tconstScalar {ex =
   MlxExecutor MGpu}` on a tape build is rejected for lack of `Linked
   (MlxExecutor MGpu)`.
-  This mirrors the `Compatible (device, dtype)` machinery (also wired
-  2026-05-21). Consequence: inherently-cross-backend modules (Transfer,
+  This mirrors the `Compatible (device, dtype)` machinery. Consequence: inherently-cross-backend modules (Transfer,
   MlxStreamDemo) can no longer compile under a single-backend build, so
   they live outside the always-compiled examples ipkg and build only via
   their multi-backend targets.
@@ -254,7 +252,7 @@ The only built-in-specific magic is the generated module *withholding*
 their own, so there's no friction — no registry to register into, just an
 instance to write and a witness to append.
 
-## Open questions (from the TODO row)
+## Open questions
 
 - **(a) env → elaboration.** Resolved by precedent: observe the build's
   `BACKEND` list at build time, bake it into a generated `HwConfig.idr`

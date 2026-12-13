@@ -17,6 +17,8 @@
 ||| the resulting `String` straight through.
 module Ml.Util.Log
 
+%default total
+
 %foreign "C:idrisml_log_resolve_level,libidrisml"
 prim__getLogLevel : PrimIO Int
 

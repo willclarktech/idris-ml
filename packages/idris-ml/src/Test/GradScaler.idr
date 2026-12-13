@@ -10,7 +10,7 @@ import Test.Harness
 
 import Test.Config
 
--- A3 of #410: GradScaler state-machine. Verifies that the growth /
+-- Type-safe mixed precision, step A3: GradScaler state-machine. Verifies that the growth /
 -- backoff policy advances correctly across successful steps. We
 -- don't directly simulate overflow (the NaN-return path requires a
 -- backward that produces non-finite grads on a real tensor chain —

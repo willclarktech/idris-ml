@@ -1,5 +1,6 @@
 module Test.RL.ReplayBuffer
 
+import Control.Monad.Either
 import Data.List
 import Data.Vect
 
@@ -37,21 +38,24 @@ tests =
   , do buf <- mkBuffer {obsDim=2, actDim=1} 10
        push buf (sampleTransition 7.0)
        rng  <- liveRng
-       mRes <- sampleN rng 1 buf
+       Right mRes <- runEitherT (sampleN rng 1 buf)
+         | Left err => check ("a live draw failed: " ++ show err) False
        case mRes of
          Just [t] => check "sample one returns the pushed transition" (t.reward == 7.0)
          _        => check "sample one returned unexpected shape" False
 
   , do buf <- mkBuffer {obsDim=2, actDim=1} 10
        rng  <- liveRng
-       mRes <- sampleN rng 1 buf
+       Right mRes <- runEitherT (sampleN rng 1 buf)
+         | Left err => check ("a live draw failed: " ++ show err) False
        check "sample on empty returns Nothing" (isNothing mRes)
 
   , do srand 123
        buf <- mkBuffer {obsDim=2, actDim=1} 100
        traverse_ (\k => push buf (sampleTransition (cast {to=Double} k))) [1..100]
        rng  <- liveRng
-       mRes <- sampleN rng 20 buf
+       Right mRes <- runEitherT (sampleN rng 20 buf)
+         | Left err => check ("a live draw failed: " ++ show err) False
        case mRes of
          Just ts =>
            -- All sampled rewards should fall inside [1.0, 100.0] (we pushed values 1..100)
@@ -63,7 +67,8 @@ tests =
        buf <- mkBuffer {obsDim=2, actDim=1} 50
        traverse_ (\k => push buf (sampleTransition (cast {to=Double} k))) [1..50]
        rng  <- liveRng
-       mRes <- sampleN rng 500 buf
+       Right mRes <- runEitherT (sampleN rng 500 buf)
+         | Left err => check ("a live draw failed: " ++ show err) False
        case mRes of
          Just ts =>
            -- Uniform sampling should hit variety. Count distinct rewards; expect >= 15/50
@@ -80,7 +85,8 @@ tests =
        sz <- bufferSize buf
        -- Cursor is now at slot 1; sampling with enough draws should see value 4
        rng  <- liveRng
-       mRes <- sampleN rng 100 buf
+       Right mRes <- runEitherT (sampleN rng 100 buf)
+         | Left err => check ("a live draw failed: " ++ show err) False
        case mRes of
          Just ts =>
            let rewards = map (\t => t.reward) (toList ts)

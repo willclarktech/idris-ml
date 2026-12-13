@@ -15,6 +15,9 @@ import Data.List
 import Data.String
 import Data.Vect
 import System.File
+import Text.Bounds
+import Text.FC
+import Text.ParseError
 
 import Ml.Array
 import Ml.Checkpoint
@@ -326,9 +329,28 @@ testReadBertConfigMissing = do
     | Left e => do putStrLn ("  FAIL: writeFile: " ++ show e); pure False
   res <- readBertConfig path
   case res of
-    Left (ConfigError _) => check "a missing required field surfaces as ConfigError" True
-    Left e               => do putStrLn ("  FAIL: wrong error variant: " ++ show e); pure False
-    Right _              => do putStrLn "  FAIL: expected ConfigError, got Right"; pure False
+    Left (JsonFieldMissing key) =>
+      check "a missing required field surfaces as JsonFieldMissing carrying its key"
+            (key == "hidden_size")
+    Left e  => do putStrLn ("  FAIL: wrong error variant: " ++ show e); pure False
+    Right _ => do putStrLn "  FAIL: expected JsonFieldMissing, got Right"; pure False
+
+testReadBertConfigUnparseable : IO Bool
+testReadBertConfigUnparseable = do
+  let path = "/tmp/idris_bert_config_unparseable.json"
+  Right () <- writeFile path "{\n  \"vocab_size\": 10,\n  \"hidden_size\" 8\n}\n"
+    | Left e => do putStrLn ("  FAIL: writeFile: " ++ show e); pure False
+  res <- readBertConfig path
+  case res of
+    Left (JsonUnparseable err) =>
+      check "a malformed config surfaces as JsonUnparseable at its path, line and column (0-based 2:16)"
+            (err.origin == FileSrc path && startOf err.bounds == Just (P 2 16))
+    Left e  => do putStrLn ("  FAIL: wrong error variant: " ++ show e); pure False
+    Right _ => do putStrLn "  FAIL: expected JsonUnparseable, got Right"; pure False
+  where
+    startOf : Bounds -> Maybe Position
+    startOf (BS start _) = Just start
+    startOf NoBounds     = Nothing
 
 ----------------------------------------------------------------------
 -- Bucket — derived GCast traversal (equivalence oracle)
@@ -391,5 +413,6 @@ suite =
      [ testReadBertConfig
      , testReadBertConfigDefault
      , testReadBertConfigMissing
+     , testReadBertConfigUnparseable
      ])
   ]

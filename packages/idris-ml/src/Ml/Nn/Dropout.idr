@@ -14,6 +14,7 @@
 module Ml.Nn.Dropout
 
 import Control.Linear.LIO
+import Control.Monad.Either
 import Data.Linear
 import Data.Vect
 
@@ -50,12 +51,18 @@ givenMask p bits =
       vals  = map (\keep => if keep then scale else 0.0) bits
   in case exactLength (b * i) (fromList vals) of
        Just v  => tensor {dims = [b, i]} (FromVect v)
+       -- Unreachable: `recordedMasks` hands out `GivenBits` only after checking
+       -- the bit count equals the layer's numel, which is b * i.
        Nothing => pure (assert_total $ idris_crash
                           "Ml.Nn.Dropout.givenMask: mask bits do not fill [b, i]")
 
 ||| `Module` — sequences the `L IO` dropout op directly (identity in eval
 ||| mode). A `FreshSeed` runs the fused C kernel; `GivenBits` applies the
 ||| recorded mask as a no-grad factor.
+|||
+||| A recorded source that cannot serve the mask fails the forward pass with
+||| the source's `ReplayError`, beside the layer. Applying any other mask
+||| would compute the rest of the run from a mask the recording does not hold.
 public export
 Module Dropout where
   -- Matching `MkDropout : Dropout n n …` substitutes the method's `i` to `o`
@@ -63,18 +70,19 @@ Module Dropout where
   -- rigid — a `[b, i]`-typed mask will not unify with `x`. Everything below
   -- is pinned to `o` for that reason.
   forward (MkDropout p t src) x = do
-    y <- the (L IO (Tensor [b, i] ex dt g)) $
+    y <- the (L IO (Either ReplayError (Tensor [b, i] ex dt g))) $
            if t
              then do
-               spec <- liftIO (src.nextMask (b * o))
+               Right spec <- liftIO (runEitherT (src.nextMask (b * o)))
+                 | Left err => pure (Left err)
                case spec of
                  FreshSeed s    =>
-                   ioRerunL (\_ => MkTensor (primDropout {ex} x.tensorPtr p 1 s) Nothing)
+                   map Right (ioRerunL (\_ => MkTensor (primDropout {ex} x.tensorPtr p 1 s) Nothing))
                  GivenBits bits => do
                    mask <- liftIO (givenMask {b} {i = o} p bits)
                    res  <- liftIO (x *. retypeGrad mask)
-                   pure res
-             else pure x
+                   pure (Right res)
+             else pure (Right x)
     pure1 (MkBang y # MkDropout p t src)
 
 ||| Dropout with drop probability `p`, starting in training mode, drawing

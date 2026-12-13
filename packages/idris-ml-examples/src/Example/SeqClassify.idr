@@ -152,11 +152,12 @@ mkModel msrc = do
 -- forwardSeq, return the banged scalar loss beside the rebuilt model.
 nllLossL : (1 _ : Model) ->
            (Tensor [BatchSize, InputDim] Ex F NoGrad, Tensor [BatchSize, NumClasses] Ex F NoGrad) ->
-           L IO {use = 1} (LPair (!* (Tensor [] Ex F WithGrad)) Model)
+           L IO {use = 1} (LPair (!* (Either ReplayError (Tensor [] Ex F WithGrad))) Model)
 nllLossL model (x, tgt) = do
-  (MkBang out # model') <- forwardSeq {b = BatchSize} model (retypeGrad x)
+  (MkBang (Right out) # model') <- forwardSeq {b = BatchSize} model (retypeGrad x)
+    | (MkBang (Left err) # model') => pure1 (MkBang (Left err) # model')
   loss <- tnllLossMeanL {b = BatchSize} {n = NumClasses} out (retypeGrad tgt)
-  pure1 (MkBang loss # model')
+  pure1 (MkBang (Right loss) # model')
 
 ----------------------------------------------------------------------
 -- Evaluation: argmax accuracy over one EvalSize batch of fresh waveforms
@@ -219,7 +220,11 @@ main = do
 
   -- Live: fresh dropout seeds per forward. --replay: the recorded run's
   -- draws; the dropout layer consumes its mask channel.
-  replay <- if cfg.replay == "" then liveReplay else loadReplay cfg.replay
+  replay <- case cfg.replay of
+              ""  => liveReplay
+              pth => do Right replay <- loadReplay pth
+                          | Left err => die (show err)
+                        pure replay
 
   putStrLn "=== SeqClassify: 1D Waveform Classification ==="
   putStrLn $ "Config: lr=" ++ show cfg.lr ++ " epochs=" ++ show cfg.epochs
@@ -237,19 +242,21 @@ main = do
   -- The eval batch is pulled *after* training: a collated batch is an
   -- intermediate arena tensor, so each training step's optimizer_step →
   -- arena_reset would dangle a batch pre-fetched before the loop.
-  Control.Linear.LIO.run $ do
+  outcome <- Control.Linear.LIO.run $ do
     model <- runInitL (mkModel replay.masks)
     -- Replays the reference's weights and batch under IDRISML_ORACLE_LOAD;
     -- returns `bs` untouched otherwise. See scripts/check-step-oracle.py.
     bs2 <- liftIO1 (oracleBatchStream {ex = ExampleExecutor} bs)
     liftIO1 (putStrLn "")
-    (MkBang (epochsDone, finalLoss) # trained) <-
+    (MkBang (Right (epochsDone, finalLoss)) # trained) <-
       fitSupervised opt nllLossL bs2 (patienceConfig cfg.epochs cfg.patience) model
+      | (MkBang (Left err) # trained) => do discard trained; pure (Left err)
     liftIO1 (putStrLn "")
     infer <- eval trained
     evalBatch <- liftIO1
       (batched {b = EvalSize} {i = InputDim} {o = NumClasses} (generate mkSample)).next
-    (MkBang predB # infer') <- forwardSeq {b = EvalSize} infer (fst evalBatch)
+    (MkBang (Right predB) # infer') <- forwardSeq {b = EvalSize} infer (fst evalBatch)
+      | (MkBang (Left err) # infer') => do discard infer'; pure (Left err)
     discard infer'
     liftIO1 $ do
       let acc = accuracyFrom predB (snd evalBatch)
@@ -259,3 +266,5 @@ main = do
                                ("epochs", show epochsDone),
                                ("loss", show finalLoss),
                                ("seed", show cfg.seed)]
+    pure (Right ())
+  either (die . show) pure (the (Either ReplayError ()) outcome)

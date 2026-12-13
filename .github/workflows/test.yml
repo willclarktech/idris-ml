@@ -1,8 +1,7 @@
 name: test
 
-# Detector-shaped CI: nothing here blocks a merge (development happens
-# on the private mirror; publication pushes land directly on main and
-# results are read after the fact, ~weekly). The structure is
+# Detector-shaped CI: nothing here blocks a merge (pushes land directly /
+# on main and results are read after the fact, ~weekly). The structure is
 # optimized for complete diagnosis per run, not cheap early rejection:
 # jobs are independent (the only `needs:` edge is the real data
 # dependency build -> test consumers), every generated gate step runs
@@ -61,6 +60,7 @@ jobs:
   # run all). `lint` stays ungated as the always-on catch-all.
   changes:
     name: changes
+    if: ${{ vars.CI_PAUSED != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # One per-lane boolean per gated job, so every job `if` is a trivial
@@ -151,7 +151,7 @@ jobs:
     needs: changes
     # Always-on catch-all for push/PR (the `changes` job sets lint=true for
     # every non-dispatch event); on manual dispatch it honours `only`.
-    if: ${{ needs.changes.outputs.lint == 'true' }}
+    if: ${{ needs.changes.outputs.lint == 'true' && vars.CI_PAUSED != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # Whole job runs in the pinned `lint` devShell: python3 (structural
@@ -344,8 +344,7 @@ jobs:
     # Skip the whole job on a docs-only push; the clang-tidy step itself is
     # further gated on `ccpp` (see test.yml.spec.json) so a Python/Idris-only
     # change runs the fast pyright steps but not the ~40m torch clang-tidy.
-    if: ${{ needs.changes.outputs.lintfull == 'true' }}
-    # 60m: the torch clang-tidy fans out per-file over ~100 TUs (mk/lint.mk;
+    if: ${{ needs.changes.outputs.lintfull == 'true' && vars.CI_PAUSED != 'true' }}    # 60m: the torch clang-tidy fans out per-file over ~100 TUs (mk/lint.mk;
     # temporarily advisory during the apt-18 -> nix-21 move, see spec). Serial
     # it blew the old 30m cap (run 27879495722); the parallel run lands well
     # under, but libtorch-header parse time is high-variance so keep headroom.
@@ -432,7 +431,7 @@ jobs:
   build:
     name: build (${{ matrix.os }})
     needs: changes
-    if: ${{ needs.changes.outputs.build == 'true' }}
+    if: ${{ needs.changes.outputs.build == 'true' && vars.CI_PAUSED != 'true' }}
     defaults:
       run:
         shell: "nix develop .#default --command bash -e {0}"
@@ -496,7 +495,7 @@ jobs:
     # masked all ubuntu test signal). !cancelled() keeps the job running
     # on legs whose build succeeded; a leg whose build failed runs
     # cold-or-red, which is attributable noise, not masking.
-    if: ${{ !cancelled() && needs.changes.outputs.unit == 'true' }}
+    if: ${{ !cancelled() && needs.changes.outputs.unit == 'true' && vars.CI_PAUSED != 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -722,7 +721,7 @@ jobs:
     # masked all ubuntu test signal). !cancelled() keeps the job running
     # on legs whose build succeeded; a leg whose build failed runs
     # cold-or-red, which is attributable noise, not masking.
-    if: ${{ !cancelled() && needs.changes.outputs.integration == 'true' }}
+    if: ${{ !cancelled() && needs.changes.outputs.integration == 'true' && vars.CI_PAUSED != 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -770,7 +769,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: make test-integration-typegate-lossy-cast
 
-      - name: Verify int-overflow lossless-cast gate (#412 F1)
+      - name: Verify int-overflow lossless-cast gate
         # Asserts LosslessTo refuses I64 to F32 (max int value far
         # exceeds F32 mantissa exact-integer ceiling). Pairs with the
         # I32 to F64 + U8 to F32 positive cases in Test.Lossless.
@@ -941,7 +940,7 @@ jobs:
     # masked all ubuntu test signal). !cancelled() keeps the job running
     # on legs whose build succeeded; a leg whose build failed runs
     # cold-or-red, which is attributable noise, not masking.
-    if: ${{ !cancelled() && needs.changes.outputs.e2e == 'true' }}
+    if: ${{ !cancelled() && needs.changes.outputs.e2e == 'true' && vars.CI_PAUSED != 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -1007,7 +1006,7 @@ jobs:
       run:
         shell: "nix develop .#default --command bash -e {0}"
     needs: [build, changes]
-    if: ${{ !cancelled() && needs.changes.outputs.e2e == 'true' }}
+    if: ${{ !cancelled() && needs.changes.outputs.e2e == 'true' && vars.CI_PAUSED != 'true' }}
     runs-on: ubuntu-latest
     # Cold: idris2 bootstrap + `make install` elaboration + jupyter-install
     # venv + 17 notebook cold-starts. Warm is well under.
@@ -1068,7 +1067,7 @@ jobs:
     needs: [build, changes]
     # See the test-unit comment: don't let a failed build leg on another
     # os mask this job's signal.
-    if: ${{ !cancelled() && needs.changes.outputs.e2e == 'true' }}
+    if: ${{ !cancelled() && needs.changes.outputs.e2e == 'true' && vars.CI_PAUSED != 'true' }}
     runs-on: ubuntu-latest
     # 90 was hit (91m32s, cancelled) on a cold ttc cache. Bumped to 120
     # for headroom; with the llama/bitnet roundtrips split out, warm
@@ -1193,7 +1192,7 @@ jobs:
     needs: [build, changes]
     # See the test-unit comment: don't let a failed build leg on another
     # os mask this job's signal.
-    if: ${{ !cancelled() && needs.changes.outputs.e2e == 'true' }}
+    if: ${{ !cancelled() && needs.changes.outputs.e2e == 'true' && vars.CI_PAUSED != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     # unsloth/Llama-3.2-1B is download-gated on the public mirror; the
@@ -1357,7 +1356,7 @@ jobs:
         shell: "nix develop .#default --command bash -e {0}"
     # Coverage is source-based over the C backend; skip when no C/C++/lint
     # config changed (numbers can't move). Still skipped for external PRs.
-    if: ${{ github.event_name != 'pull_request' && needs.changes.outputs.coverage == 'true' }}
+    if: ${{ github.event_name != 'pull_request' && needs.changes.outputs.coverage == 'true' && vars.CI_PAUSED != 'true' }}
     strategy:
       fail-fast: false
       matrix:

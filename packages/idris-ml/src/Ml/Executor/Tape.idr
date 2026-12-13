@@ -10,6 +10,8 @@ import public Ml.Executor.Tape.Nn
 import public Ml.Executor.Tape.Training
 import public Ml.Executor.Tape.Transfer
 
+%default total
+
 public export
 UserExecutorTraining TapeExecutor where
   -- >>> GENERATED FROM ffi_manifest.py — gen-executor-instances.py >>>

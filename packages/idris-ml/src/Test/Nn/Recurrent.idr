@@ -4,6 +4,7 @@ import Control.Linear.LIO
 import Data.Linear.Notation
 import Data.List
 import Data.Vect
+import System.Clock
 
 import Ml.Executor
 import Ml.Nn.Init
@@ -23,7 +24,7 @@ mkRnn1 = do
   rw <- param {ex=TestExecutor} {dt=TestDType} {dims=[1, 1]} "rn.rw" (Const 0.5)
   ib <- param {ex=TestExecutor} {dt=TestDType} {dims=[1]}    "rn.ib" (Const 0.0)
   hb <- param {ex=TestExecutor} {dt=TestDType} {dims=[1]}    "rn.hb" (Const 0.0)
-  pure (MkRnn iw rw ib hb ttanh Nothing)
+  pure (MkRnn iw rw ib hb (\_ => ttanh) Nothing)
 
 input1 : IO (Tensor [1] TestExecutor TestDType WithGrad)
 input1 = do
@@ -90,6 +91,44 @@ rnnInitIsXavierUniform = do
          ++ ", max " ++ show (foldl (\a, w => max a (abs w)) 0.0 ws) ++ ")")
         (all (\w => abs w <= bound) ws && any (\w => w /= 0.0) ws)
 
+stepMany : Nat -> Tensor [1] TestExecutor TestDType WithGrad ->
+           (1 _ : Rnn 1 1 TestExecutor TestDType WithGrad) ->
+           L IO {use=1} (Rnn 1 1 TestExecutor TestDType WithGrad)
+stepMany Z     _ r = pure1 r
+stepMany (S k) x r = do
+  (MkBang _ # r') <- recurStep r x
+  stepMany k x (recurReset r')
+
+timeSteps : Nat -> Tensor [1] TestExecutor TestDType WithGrad ->
+            (1 _ : Rnn 1 1 TestExecutor TestDType WithGrad) ->
+            L IO {use=1} (LPair (!* Integer) (Rnn 1 1 TestExecutor TestDType WithGrad))
+timeSteps n x r = do
+  liftIO (forceMajorGc >> ignore drainManagedHandles)
+  start <- liftIO (clockTime Monotonic)
+  r' <- stepMany n x r
+  end <- liftIO (clockTime Monotonic)
+  pure1 (MkBang (toNano (timeDifference end start)) # r')
+
+-- Each rebuild of the cell keeps the one activation it was built with, so
+-- a step late in a long run costs what a step early in it did. A cell that
+-- wrapped its activation anew on every rebuild made step n walk n closures.
+-- The steps run without a tape, and dead handles are swept before each
+-- timed window, so neither a growing graph nor a backlog slows them too.
+stepTimeStaysFlat : IO Bool
+stepTimeStaysFlat = do
+  r0 <- mkRnn1
+  x  <- input1
+  (early, late) <- withNoGrad {ex=TestExecutor} $ Control.Linear.LIO.run (do
+     r1 <- stepMany 50 x r0
+     (MkBang early # r2) <- timeSteps 500 x r1
+     r3 <- stepMany 30000 x r2
+     (MkBang late # r4) <- timeSteps 500 x r3
+     discard r4
+     pure (early, late))
+  check ("recurStep time stays flat over 30000 steps (500 steps took "
+         ++ show early ++ " ns early, " ++ show late ++ " ns late)")
+        (late < 3 * early)
+
 export
 tests : List (IO Bool)
-tests = [stepCarriesState, resetClearsState, paramsExposed, smartCtorNames, rnnInitIsXavierUniform]
+tests = [stepCarriesState, resetClearsState, paramsExposed, smartCtorNames, rnnInitIsXavierUniform, stepTimeStaysFlat]

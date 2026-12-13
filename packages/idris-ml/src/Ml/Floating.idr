@@ -1,5 +1,7 @@
 module Ml.Floating
 
+%default total
+
 public export
 interface Floating ty where
   exp  : ty -> ty

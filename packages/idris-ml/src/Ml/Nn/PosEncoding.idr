@@ -20,6 +20,8 @@ import Data.Vect
 import Ml.Executor
 import Ml.Tensor
 
+%default total
+
 ----------------------------------------------------------------------
 -- Sinusoidal positional encoding (host-side Double math)
 ----------------------------------------------------------------------
@@ -43,8 +45,10 @@ posEncVal dModel pos dim =
   in if (dimI `mod` 2) == 0 then sin angle else cos angle
 
 -- Fill a row-major [sLen, dMod] buffer with the sinusoidal table.
--- Recursive over (pos, dim) — Int-indexed → partial.
-partial
+-- Recursive over (pos, dim).
+-- Not total: the recursion raises the Int counters `pos` and `dim` towards
+-- `sLen` and `dMod`, a decrease size-change checking cannot see.
+covering
 writePE : (dModel : Nat) -> AnyPtr -> (pos, dim, sLen, dMod : Int) -> AnyPtr
 writePE dModel buf pos dim sLen dMod =
   if pos >= sLen then buf
@@ -62,7 +66,9 @@ writePE dModel buf pos dim sLen dMod =
 ||| between forwards). Carries no paramId — invisible to the optimizer —
 ||| and is polymorphic in `g`; pin `g = WithGrad` to add it to learnable
 ||| token embeddings via `tadd`.
-export partial
+export
+-- Not total: calls `writePE`.
+covering
 sinusoidalPE : {0 ex : Executor} -> Backend ex dt => {seqLen, dModel : Nat} ->
                IO (Tensor [seqLen, dModel] ex dt g)
 sinusoidalPE = ioRerun (\_ =>
@@ -78,7 +84,9 @@ sinusoidalPE = ioRerun (\_ =>
 ||| Same deferral semantics (`liftIO1` over the `ioRerun`-deferred body =
 ||| `ioRerunL` of that body); kept a free function, not a `Module` — the
 ||| table holds no learnable parameter.
-export partial
+export
+-- Not total: calls `sinusoidalPE`.
+covering
 sinusoidalPEL : {0 ex : Executor} -> Backend ex dt => {seqLen, dModel : Nat} ->
                 LIO.L IO (Tensor [seqLen, dModel] ex dt g)
 sinusoidalPEL = liftIO1 sinusoidalPE

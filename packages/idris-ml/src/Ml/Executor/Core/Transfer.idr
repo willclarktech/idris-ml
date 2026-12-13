@@ -5,6 +5,8 @@ module Ml.Executor.Core.Transfer
 import Ml.Executor.Core.Compute
 import Ml.Executor.Core.Kind
 
+%default total
+
 ----------------------------------------------------------------------
 -- UserExecutorTransfer — cross-backend tensor transfer surface
 --
@@ -73,7 +75,7 @@ interface UserExecutorCore ex => UserExecutorTransfer (0 ex : Executor) where
   primIntraMigrate : AnyPtr -> String -> AnyPtr
 
 ----------------------------------------------------------------------
--- UserExecutorQuant — quantization slice (BitNet b1.58 → #411)
+-- UserExecutorQuant — quantization slice (BitNet b1.58)
 ----------------------------------------------------------------------
 
 ||| Opt-in slice for quantization ops. The three built-in backends
@@ -89,7 +91,7 @@ interface UserExecutorCore ex => UserExecutorTransfer (0 ex : Executor) where
 |||
 ||| `primBitlinearFwd` runs y = (W_ternary .* scale[:, None]) @ x +
 ||| bias with W decoded inline (tape) or via int8-cast (torch/mlx).
-||| Inference-only; STE-aware training is filed as a follow-up to #411.
+||| Inference-only; STE-aware training is a BitNet b1.58 follow-up.
 |||
 ||| `primAbsmeanPerRow2d` returns the per-row absmean of a float [o, i]
 ||| weight: scale[j] = mean_k(|w[j, k]|), shape [o], same dtype as `w`.

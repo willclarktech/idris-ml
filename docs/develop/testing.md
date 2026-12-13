@@ -83,7 +83,7 @@ parses both files. Default expect file is `test-examples.expect`.
   numerical precision and op timing, so single-seed convergence
   comparisons are noisy anyway.)
 - **Multi-seed for any example** — single seed=42 is the
-  convergence baseline. The CLAUDE.md ≥5-seed policy is for
+  convergence baseline. The AGENTS.md ≥5-seed policy is for
   *making convergence claims in PR descriptions / docs*, not as a
   CI gate. If a multi-seed regression shows up in the wild, run
   the per-example target manually with several seeds.
@@ -93,7 +93,7 @@ parses both files. Default expect file is `test-examples.expect`.
   constructor → `VECLIB_MAXIMUM_THREADS=1`) precisely so it does:
   multi-threaded GEMM combines partial sums in work-stealing order,
   which drifted bit-for-bit over a run and flipped `ntm-copy`'s
-  convergence verdict across reruns (root-caused 2026-06-18). To
+  convergence verdict across reruns. To
   verify a same-seed run is reproducible, run the binary twice and
   diff the result line (no CI gate — manual):
 
@@ -125,13 +125,13 @@ building each backend and skipping the lane if its build fails.
 **The default expectation is that every (example × lane) cell
 passes.** This matrix records the *known exceptions*, classified
 so a genuine regression isn't waved off as a known issue. The rule
-(per CLAUDE.md "all backends first-class"): a real bug is **fixed**,
+(per AGENTS.md "all backends first-class"): a real bug is **fixed**,
 not added here; only environment limitations and not-yet-reproducible
 flakes live in this table.
 
 | Example | Lane | Status | Classification / cause |
 |---|---|---|---|
-| `transformer` | `mlx` (CPU) | ⚠ intermittent SIGTRAP | **Flake — P-investigate, do not mask.** Rare crash in the epoch-*transition* mlx lifecycle (per-epoch generation free / drain / sweep). Epoch-0 output is bit-identical to passing runs, so it clears epoch 0 and trips only sometimes at the boundary. Not reproducible on demand (0/38 local: seeds 99/1/2/7/42/123/5/13/21 × 5–8 epochs). Suspected mlx-on-paravirtualized-VM allocator/lifecycle instability — the same class the generation-free machinery (`docs/develop/tensor-lifecycle.md`) exists to mitigate. Observed once in a full `test-e2e-examples` run (2026-05-22). Fix when a deterministic repro appears. |
+| `transformer` | `mlx` (CPU) | ⚠ intermittent SIGTRAP | **Flake — P-investigate, do not mask.** Rare crash in the epoch-*transition* mlx lifecycle (per-epoch generation free / drain / sweep). Epoch-0 output is bit-identical to passing runs, so it clears epoch 0 and trips only sometimes at the boundary. Not reproducible on demand (0/38 local: seeds 99/1/2/7/42/123/5/13/21 × 5–8 epochs). Suspected mlx-on-paravirtualized-VM allocator/lifecycle instability — the same class the generation-free machinery (`docs/develop/tensor-lifecycle.md`) exists to mitigate. Observed once in a full `test-e2e-examples` run. Fix when a deterministic repro appears. |
 
 Notes on lane-specific failure *classes* (so a new failure can be
 triaged fast):
@@ -141,8 +141,7 @@ triaged fast):
   to F32 params crashes with a "double vs float" / dtype-mismatch
   on these lanes only. torch-mps is strict (aborts); mlx-gpu often
   silently up/down-casts and passes — so torch-mps is the canary.
-  (Example: the `mnist_get_image` F64-image regression, fixed
-  2026-05-22 — see CHANGELOG.)
+  (Example: the `mnist_get_image` F64-image regression — see CHANGELOG.)
 - **`mlx` (CPU) on long workloads** has documented Metal-allocator
   ceilings under the paravirt VM; mitigated by the
   generation-scoped free but the source of intermittent lifecycle

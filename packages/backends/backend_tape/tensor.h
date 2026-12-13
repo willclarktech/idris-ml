@@ -24,7 +24,7 @@
    kernels; the rest store doubles rounded through the dtype's precision
    (the `double` lingua franca).
 
-   Sub-byte tags (`DT_BINARY`, `DT_TERNARY`, #411 BitNet) are reserved
+   Sub-byte tags (`DT_BINARY`, `DT_TERNARY`, BitNet b1.58) are reserved
    here but no kernel writes them in B1 — the tape arena's sub-byte
    storage path lands in B3 along with `tensor_bitlinear_fwd`. The
    ABI-to-internal mapping is in place so a future cast-into-Ternary

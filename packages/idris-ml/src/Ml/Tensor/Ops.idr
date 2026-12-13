@@ -10,6 +10,8 @@ import Ml.GradMode
 import Ml.Tensor.Core
 import Ml.Tensor.Internal
 
+%default total
+
 -- Arithmetic / linear algebra (autograd-tracked) ----------------------
 
 ||| Elementwise addition. Both operands share shape.

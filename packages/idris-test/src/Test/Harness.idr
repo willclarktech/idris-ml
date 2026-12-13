@@ -2,6 +2,8 @@ module Test.Harness
 
 import System
 
+%default total
+
 ||| Shared test harness for the idris-ml monorepo. One source of
 ||| truth used by every package's `test/` suite (idris-ml,
 ||| idris-transformers, idris-gym, idris-ml-examples).

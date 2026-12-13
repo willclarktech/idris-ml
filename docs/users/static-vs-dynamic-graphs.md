@@ -246,10 +246,12 @@ entire model (batched-first; the model is a linear resource, consumed and thread
 
 ```idris
 forwardSeq : (1 _ : Seq i o ex dt g) -> Tensor [b, i] ex dt g
-          -> L IO {use=1} (LPair (!* (Tensor [b, o] ex dt g)) (Seq i o ex dt g))
+          -> L IO {use=1} (LPair (!* (Either ReplayError (Tensor [b, o] ex dt g))) (Seq i o ex dt g))
 ```
 
-Input must be `Tensor [b, i]`. Output is guaranteed `Tensor [b, o]`. Every intermediate
+Input must be `Tensor [b, i]`. Output is guaranteed `Tensor [b, o]`. (The `Left` case is a
+dropout layer whose recorded mask source has run out; the chain stops there and returns the
+error beside the model.) Every intermediate
 dimension is checked at compile time by the `(~~>)` chain. The `Module` interface enforces
 that each layer implementation respects its declared dimensions.
 

@@ -392,6 +392,55 @@ Known limitation (filed as its own TODO row): the live path still draws
 in-kernel, so an Idris run cannot record its own masks — reference→Idris
 replay is exact, Idris→Idris replay of dropout models is not yet possible.
 
+## Replay faults are values, not crashes (2026-11-25)
+
+A replay fixture that is unreadable, malformed or too short used to end the
+process through `idris_crash`. A library that crashes on input its caller
+controls leaves the caller no way to report the problem or recover, so
+`loadReplay` now returns `Either ReplayError Replay`, and the error names the
+fixture and the condition (`Unreadable`, `NotADouble`, `NotANat`,
+`NotAMaskBit`, `UnrecognizedLine`, `RanOut`, `MaskLength`).
+
+A short fixture is only found when the run draws past its end. Until
+2026-12-04 the draws were typed `IO Double` / `IO Nat` / `IO MaskSpec`, so a
+recorded source kept its first fault in an `IORef`, returned a stand-in
+(0, `lo`, `FreshSeed 0`) and carried on, and every value after the fault was
+computed from stand-ins until `main` read the fault back.
+
+Since 2026-12-04 a draw returns its failure as a value. `Rng`'s fields and
+`MaskSource.nextMask` are `Draw a = EitherT ReplayError IO a`, so draws
+sequenced in `Draw` stop at the first one a replay cannot serve. Code that
+holds a linear model draws through `runEitherT` and hands the `Left` back
+beside the model. `fit`, `fitCustom` and `lrFind` take a step typed
+`EpochStep e m batch`, whose loss is `Either e Double`: a `Left` ends
+training at that step, and the error comes back in place of
+`(epochs, loss)`, beside the model, with no further step, log line,
+checkpoint or timing summary. A batch drawn by the data stream travels as
+`Either ReplayError batch`, and `stopOnLeft` turns a step over batches into
+one that stops on a failed draw. A step that cannot fail has `e = Void`, and
+`infallible` unwraps its result. Each example's run returns the error to
+`main`, which prints it and exits non-zero before any results line, and
+`check-step-oracle.py` fails any Idris run that exits non-zero.
+
+From 2026-12-04 to 2026-12-05 Dropout was the exception. Its mask is drawn
+inside `Module.forward`, whose `L IO` type had no error channel, so a
+recorded source that could not serve a mask ended the process there with the
+`ReplayError` on stderr rather than apply a mask the recording does not hold.
+
+Since 2026-12-05 `Module.forward` has that channel: its output is
+`!* (Either ReplayError (Tensor [b, o] ex dt g))`, beside the model. Dropout
+returns the mask source's failure as `Left`; `Seq`, `Residual` and
+`TransformerBlock` pass the first failure of a layer they hold up unchanged
+and run nothing after it; every other layer returns `Right`. The error is
+`ReplayError` rather than a type chosen per layer, because a `Seq`'s type
+does not record which layers it holds, so a chain cannot say statically
+that none of them draws. The loss function given to `fitSupervised` and
+`fitSupervisedMixed` returns `Either e (Tensor [] ex dt WithGrad)`, and both
+return `Either e (epochs, loss)` like `fit`; a loss function that cannot
+fail has `e = Void`. `Ml.Nn.Module` re-exports `Ml.Rng`, because a module
+that implements `Module` re-elaborates the method's type and needs
+`ReplayError` in scope to do so.
+
 ## Early stopping
 
 Training for a fixed number of epochs wastes compute when the model has already converged and risks overfitting. Early stopping monitors the training loss and halts when improvement stalls:
@@ -924,8 +973,7 @@ the GPU paths that are the entire point of these two backends:
   `MLX_DEVICE=gpu` aborts with `Cannot set gpu device without gpu
   backend` and `mx::is_available(gpu) == 0`. The Metal-linked
   `libmlx.dylib` only ships in the pip/uv `mlx` wheel (which pulls the
-  ~150 MB precompiled `mlx-metal` / `mlx.metallib`). Full operational
-  detail in the `project_mlx_gpu_environment` memory.
+  ~150 MB precompiled `mlx-metal` / `mlx.metallib`).
 - **torch**: the CUDA/MPS-enabled libtorch builds are distributed as
   pip/uv wheels (pytorch.org); we link the wheel's `libtorch` so the
   dylib carries the same CUDA/MPS kernels a user deploys. `make backend`
@@ -1161,13 +1209,13 @@ Two structural extensions land on top of the open-`d` model:
 
 The "open `d`" property is preserved: BYO backends declare their own tag type with `UserExecutorCore` + `UserExecutorTransfer` instances and immediately participate in `toExecutor` without modifying core library code. Collision-on-`backendTag` is a runtime concern (would route the intra fast path through a foreign backend's C symbols and crash on handle type mismatch); convention is to namespace as `"user/<name>"`. Built-in tags are reserved.
 
-Phase 7 of the 2026-05-19 refactor collapsed the historical generic-device-tag layer (`CPU` / `CUDA n` / `MPS` top-level types in the then-`Device.idr` barrel, plus their `*_Unified` C-symbol forwarding instances). The barrel (today `Ml/Executor.idr`) is now a re-export only; every Tensor in the codebase carries a specific backend-tagged executor (`TapeExecutor` / `TorchExecutor d` / `MlxExecutor s`). The link-time alias machinery that exposed each primary backend's symbols under unified C names still exists but has no Idris consumers — `TODO.md` has a parked row to delete it.
+Phase 7 of the 2026-05-19 refactor collapsed the historical generic-device-tag layer (`CPU` / `CUDA n` / `MPS` top-level types in the then-`Device.idr` barrel, plus their `*_Unified` C-symbol forwarding instances). The barrel (today `Ml/Executor.idr`) is now a re-export only; every Tensor in the codebase carries a specific backend-tagged executor (`TapeExecutor` / `TorchExecutor d` / `MlxExecutor s`). The link-time alias machinery that exposed each primary backend's symbols under unified C names still exists but has no Idris consumers — deleting it is not yet done.
 
 ### 2026-06-06 follow-up: MLX exposes streams, not a scheduler
 
 While planning Phase E of the Machine/Hardware/Backend/Executor rework, an audit of the vendored mlx headers confirmed: **MLX does not provide a per-op auto-router.** What it exposes is `mx::set_default_device`, `mx::Stream`, and `mx::StreamContext` — explicit per-op stream selection. There is no `mx::auto_stream(op_shape)` or graph-time scheduler that picks CPU vs GPU based on op characteristics.
 
-The TODO row originally framed as "MLX auto device selection" was reframed as the more honest "Cross-backend auto device switch" (Low) — the implementation surface is identical for torch CPU↔MPS↔CUDA, since none of the three backends do this routing on their own. A user-space heuristic (matmul-size threshold, calibrated from MatmulBench) at the Idris typeclass level or in C-side dispatch shims is the path forward when it becomes worth implementing. Per `project_mlx_gpu_environment.md`, at idris-ml's current example sizes MLX GPU is 3–12× *slower* than the CPU stream (Metal kernel-launch wall), so the heuristic today mostly says "always CPU" — defer until LLM-scale workloads make GPU consistently faster.
+The TODO row originally framed as "MLX auto device selection" was reframed as the more honest "Cross-backend auto device switch" (Low) — the implementation surface is identical for torch CPU↔MPS↔CUDA, since none of the three backends do this routing on their own. A user-space heuristic (matmul-size threshold, calibrated from MatmulBench) at the Idris typeclass level or in C-side dispatch shims is the path forward when it becomes worth implementing. At idris-ml's current example sizes MLX GPU is 3–12× *slower* than the CPU stream (Metal kernel-launch wall), so the heuristic today mostly says "always CPU" — defer until LLM-scale workloads make GPU consistently faster.
 
 ### 2026-06-06: Machine / Hardware / Backend / Executor open-kind reshape
 
@@ -1472,7 +1520,7 @@ every backend that supports them.
 Tape's internal `DT_*` enum stays dense (`F64=0..BOOL=9`) so the hot
 read paths (`tape_load_d`, the 67-case backward switch) keep tight
 switch density; only the ABI boundary translates via the switch in
-`tape_tag_from_dtag`. Closes TODO row #21.
+`tape_tag_from_dtag`.
 
 Full design memo and decision log: `docs/develop/dtype-parameter.md`.
 
@@ -1575,7 +1623,7 @@ The methods removed from `UserExecutorTape` on 2026-05-17 all failed at least tw
 
 This criterion replaces the looser "is it dead code?" framing the original audit was using. "Dead code" was the wrong question — these methods were dead-as-dispatch, but exported as public interface members. Removing them is an *API improvement*, not a cleanup: BYO authors implement fewer no-op methods, and the interface stops looking like a slice that doesn't deliver.
 
-**Revisit triggers**: if a future refactor moves the param registry to be per-backend (one MLX-side, one torch-side, etc. — would address the row 11 / row 16 architecture conversation), the methods that failed #1 above could come back. The dispatch criterion would still apply: re-add only the methods whose new per-backend implementations actually get called via the typeclass, not because "every backend should expose registry queries."
+**Revisit triggers**: if a future refactor moves the param registry to be per-backend (one MLX-side, one torch-side, etc.), the methods that failed #1 above could come back. The dispatch criterion would still apply: re-add only the methods whose new per-backend implementations actually get called via the typeclass, not because "every backend should expose registry queries."
 
 ### Device-availability gating: `Linked` (compile-time) + EAFP (runtime) (2026-05-21)
 
@@ -1853,8 +1901,7 @@ BERT/GPT-2 where per-op compute is smaller.
 - **Use torch-mps** when graph-compile isn't available or when the model
   uses a torch-only kernel.
 
-The fix (closing the gap) is filed as a follow-up row (TODO row +
-task #393); investigation paths include `jit::trace` / MPSGraph
+The fix (closing the gap) is open follow-up work; investigation paths include `jit::trace` / MPSGraph
 fusion, audit of Idris-side per-token graph rebuilds (RoPE table
 slicing), and a structural graph-mode constructor stack. Until that
 lands, the lane-choice paragraph above is the canonical answer to
@@ -1864,7 +1911,7 @@ lands, the lane-choice paragraph above is the canonical answer to
 ## Keep RoPE / RmsNorm / SwiGLU as composable rank-3 primitives, not megafused kernels
 
 When closing the ~150× torch-mps Llama gap to PyTorch Python (commits
-`6850366` SDPA + `c09d374` all-heads RoPE under #399), one option
+`6850366` SDPA + `c09d374` all-heads RoPE), one option
 considered was wrapping the whole attention block — including RoPE —
 into one fused C kernel per backend, so per-head RoPE math + Q/K/V
 projections + matmul + softmax + matmul + concat all live in one
@@ -1915,7 +1962,7 @@ matches PyTorch's research-oriented choice of staying composable and
 investing in the underlying op dispatch.
 
 
-## LayerLikeMixed bridge — type-safe mixed precision (#410)
+## LayerLikeMixed bridge — type-safe mixed precision
 
 **Superseded (2026-06-14/17, models-as-records)**: the `LayerLikeMixed` / `AsMixed` / `NetworkMixed` / `lift*` apparatus described here was deleted with the legacy `Layer/` surface. The current mixed-precision surface is `Nn.LinearMixed` (`Ml/Nn/LinearMixed.idr`) over the `ModuleMixed`/`ParamsMixed` interfaces (`Ml/Nn/Module.idr`) — see the `ModuleMixed` paragraph and its 2026-06-17 linear-collapse update in "models-as-records: the `Nn` surface (2026-06-14)" below. The static-typing-over-autocast stance and the Idris-2 lessons (concrete wrapper over type-level lambda; named auto-implicits + `@{%search}` slot-pinning) carry over unchanged.
 
@@ -2046,12 +2093,12 @@ based state machine that pairs with `LinearMixed` in
 LosslessTo" section.
 
 
-## Per-backend ternary storage — BitNet b1.58 (#411)
+## Per-backend ternary storage — BitNet b1.58
 
 Added 2026-06-01 with the BitLinear forward kernel work. The
 question this section answers: BitNet b1.58 ternary weights live in
 the set `{-1, 0, +1}` and need only 2 bits per value. The Idris-side
-dtype slot is uniformly `Ternary` (dtag 25, shipped under #411 B1).
+dtype slot is uniformly `Ternary` (dtag 25).
 But the three backends have very different storage stories — what
 shape does "a Ternary tensor" actually take in memory on each?
 
@@ -2121,7 +2168,7 @@ Both fit a 24 GB box comfortably. The penalty becomes more visible
 for larger BitNet variants (3B param = ~3 GB on torch/mlx vs
 ~750 MB on tape). When that crosses into a real ceiling, the
 follow-up is a torch/mlx packed-storage path — same byte format as
-tape, dequant in the kernel — filed under #411 follow-ups.
+tape, dequant in the kernel; it is open follow-up work.
 
 ### Why this differs from the BF16 / F16 lingua-franca on tape
 
@@ -2150,8 +2197,7 @@ sub-byte storage docstring);
 (`ternary_pack` / `ternary_unpack`);
 `packages/pytorch/torch_ref/models/bitlinear.py` (PyTorch oracle
 + `absmean_ternary_quant`);
-TODO #411 + the upcoming per-backend `tensor_bitlinear_fwd`
-kernel commits.
+the per-backend `tensor_bitlinear_fwd` kernels.
 
 ## `Backend ex dt` constraint bundle (2026-06-12)
 
@@ -2293,8 +2339,7 @@ IO (Either LoadError ())`, `saveAll` escape hatch.
 - **allowCast defaults False**: the safe default wins; the most-used call shape pays one
   record update.
 - **`remap` deferred**: zero call sites today and it needs a new C prim (on-disk key →
-  registry name translation happens inside `param_load_core`'s entry loop). Follow-up row
-  filed in TODO.md.
+  registry name translation happens inside `param_load_core`'s entry loop). Follow-up work, not yet done.
 - **Old loaders are wrappers**: the four `loadModel*` are one-line `isRight <$> load …` —
   the untouched CheckpointSubset + SaveModelMatching suites are the equivalence oracle. They
   and their ~49 call sites are deleted together at the example migration sweep (no
@@ -2352,8 +2397,8 @@ schedule tick, early stop, checkpoint, NaN handling, generation hygiene. We adop
 convenience wrappers so the supervised 90% pass a loss fn and never touch `nativeTrainStep`. RL/custom
 multi-step loops compose the **exported** engine pieces (`runEpochLoop` + a custom `EarlyStopStep`,
 `withEpoch`, `postEpoch`) instead — proven by a test that hand-rolls a state-threading loop without
-`fit` (the DQN migration path). Decided per the user's "one interface, users never pick variants"
-directive over the literal north-star.
+`fit` (the DQN migration path). One interface wins over the literal north-star: users never pick
+variants.
 
 ### Shared engine extraction, oracle-guarded rewire
 
@@ -2484,7 +2529,7 @@ interface instance.
 A layer that can't do batched forward simply isn't a `Module`, so it can't enter a `Seq` and there is
 no method to crash. Recurrent/memory layers (RNN/LSTM/GRU/NTM/DNC) are NOT `Module`s — they implement
 the **shared `Recurrent` interface** (`recurStep : l -> input -> IO (l, output)` + `recurReset`, state
-carried in the record, `WithGrad`-pinned for BPTT) instead, the user's "one interface" preference over
+carried in the record, `WithGrad`-pinned for BPTT) instead: one interface rather than
 ad-hoc per-layer forwards.
 
 **`GradMode` ON model types (reversed 2026-06-14 — was "off").** The original `Nn` redesign dropped the
@@ -2705,8 +2750,8 @@ Wired into `format` last (after hygiene/import-sort/align), behind
 `safeReindent`, **enabled by default**. The repo-wide rollout produced **zero
 corpus changes** — the tree was already canonical — so reindentation is a
 standing safe no-op today whose value is normalising future edits, exactly as
-the deferral predicted; the work was justified by the user's explicit choice to
-build-and-enable it rather than by present diff.
+the deferral predicted; it is built and enabled for that future value rather
+than for any present diff.
 
 ### `ChainFits` on `Nn.Seq`'s cons — error quality via a `%defaulthint` witness (2026-07-27)
 
@@ -2738,3 +2783,69 @@ Gate: `test-integration-typegate-seq-shape` (neg fixture must fail naming
 256/128; pos twin routes an activation's dims through two ChainFits ties).
 Related gotcha: "Auto-implicit (instance) search refuses to bind goal
 metavariables — `%defaulthint` may" in gotchas.md.
+
+## JSON files are read through parser-json (2026-11-25)
+
+The library reads three JSON files: the `trainer_state.json` resume
+sidecar, peft's `adapter_config.json` and HuggingFace's `config.json`.
+The first two were scanned by hand for `"<key>":` and the token after it
+went through `cast`, so a key nested under another object could match
+and a value that was not a number became 0 (a sidecar with
+`"epoch": "five"` resumed at epoch 0). `config.json` went through
+contrib's `Language.JSON`, whose `parse` returns `Maybe` and so reports
+no position.
+
+All three now go through `parseJSON` from parser-json (in the pinned
+pack collection). `Ml.Checkpoint` owns the helpers (`readJsonFile`,
+`natField`, `natFieldOr`, `doubleField`, `stringField`,
+`stringListField`) because `LoadError` lives there; a field is looked up
+among the top-level keys only, and each mismatch has its own
+constructor naming the key. `JsonUnparseable` carries parser-json's
+`ParseError Void`, whose origin is the file's path and whose bounds give
+line and column.
+
+Two consequences:
+
+- `-p` does not follow a package's `depends`, so every direct `idris2
+  -p …` invocation that loads `Ml.Checkpoint` lists parser-json and the
+  packages under it (`IDRIS_JSON_PKGS` in `mk/config.mk`).
+- `show` renders +infinity as `+inf.0`, which is not JSON, and `best`
+  starts at +infinity until an epoch improves on it. The sidecar writes
+  a non-finite `best` as `null`, read back as +infinity.
+
+## A function stored in a layer record takes its erased arguments explicitly (2026-12-13)
+
+`Rnn` keeps its activation in a field polymorphic in the grad mode. With
+the grad mode as an implicit argument (`{0 g' : GradMode} -> …`), every
+rebuild of the record from a pattern-bound `act` re-elaborated the field,
+inserting a lambda over the erased argument that the Chez backend keeps:
+step *n* of a run walked *n* nested closures to reach the activation, and
+the `rnn` example's per-step cost grew roughly fifteenfold over 2000
+epochs.
+
+The field now takes the grad mode as an explicit erased argument,
+`(0 g' : GradMode) -> TVec o ex dt g' -> IO (TVec o ex dt g')`, and the
+call site passes it (`act WithGrad preact`). An explicit Π is passed
+through a rebuild as it is. The `rnn` smart constructor still takes the
+implicit form and wraps it once. Any future record field holding a
+function polymorphic in an erased argument follows the same rule.
+
+## Library packages are versioned in lockstep (2026-12-13)
+
+Every library package under `packages/` (idris-args, idris-fmt,
+idris-gym, idris-ml, idris-ml-notebook, idris-random, idris-test and
+idris-transformers) carries the same version, so a set of them at one
+version is visibly compatible: a reader pairing idris-gym with idris-ml
+needs no compatibility table. `knope.toml` declares one knope package
+whose `versioned_files` are the eight library `.ipkg` files; knope
+requires every file of a package to hold the same version and bumps them
+together. A package that did not change still moves to the new version.
+
+Release notes go in the root `CHANGELOG.md`, one entry per release with a
+section per package that changed. knope writes a release's entry from
+the change files without grouping by package, so the per-package
+sections are arranged by hand in the release commit. Test, bench and
+example `.ipkg` files are not released and carry no version.
+
+No `.ipkg` in the repository bounds the version of a sibling it depends
+on; a bound added later follows the same lockstep version.

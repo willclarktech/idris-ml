@@ -28,15 +28,17 @@
 ||| strips them at load time. The actual tensor data is unchanged.
 module Transformers.LoraIO
 
-import Data.Either
 import Data.List
 import Data.String
 import System.Directory
 import System.File
 
+import JSON.Parser
 import Ml.Checkpoint
 import Ml.Executor
 import Ml.Tensor
+
+%default total
 
 ----------------------------------------------------------------------
 -- Adapter config (mirror of peft.LoraConfig fields used here)
@@ -121,51 +123,6 @@ renderAdapterConfig cfg =
   ++ "}\n"
 
 ----------------------------------------------------------------------
--- adapter_config.json — flat lenient parser
-----------------------------------------------------------------------
---
--- We own both writer and reader, so a flat scan is sufficient.
--- Mirrors the `extractField` helper in Checkpoint.idr (used by
--- trainer_state.json).
-
-afterNeedle : List Char -> List Char -> Maybe (List Char)
-afterNeedle needle hay =
-  if isPrefixOf needle hay
-    then Just (drop (length needle) hay)
-    else case hay of
-           []        => Nothing
-           (_ :: cs) => afterNeedle needle cs
-
-extractScalar : String -> String -> Maybe String
-extractScalar key src = do
-  rest <- afterNeedle (unpack ("\"" ++ key ++ "\"")) (unpack src)
-  let afterColon = drop 1 (dropWhile (/= ':') rest)
-      tok     = takeWhile (\c => c /= ',' && c /= '}' && c /= '\n') afterColon
-      cleaned = filter (\c => not (isSpace c) && c /= '"') tok
-  pure (pack cleaned)
-
--- Split a List Char by separator into List (List Char).
-splitChars : Char -> List Char -> List (List Char)
-splitChars sep cs = go cs []
-  where
-    go : List Char -> List Char -> List (List Char)
-    go []        acc = if isNil acc then [] else [reverse acc]
-    go (c :: cs) acc =
-      if c == sep
-        then reverse acc :: go cs []
-        else go cs (c :: acc)
-
-extractArray : String -> String -> Maybe (List String)
-extractArray key src = do
-  rest <- afterNeedle (unpack ("\"" ++ key ++ "\"")) (unpack src)
-  let afterColon = drop 1 (dropWhile (/= '[') rest)
-      tok      = takeWhile (/= ']') afterColon
-      pieces   = splitChars ',' tok
-      stripped = map (pack . filter (\c => c /= '"' && not (isSpace c))) pieces
-      nonempty = filter (\s => s /= "") stripped
-  pure nonempty
-
-----------------------------------------------------------------------
 -- Save / Load
 ----------------------------------------------------------------------
 
@@ -212,21 +169,22 @@ saveLoraAdapter outputDir cfg = do
 ||| only needs the save side. This function reads the config + emits
 ||| a stderr note + returns `Right cfg` so callers can still inspect
 ||| hyperparams even before the symmetric load lands.
+|||
+||| Fields are read from the top level of the JSON object only. A
+||| missing file is `FileNotFound`; malformed JSON is `JsonUnparseable`;
+||| a missing or ill-typed field is the matching `Json*` constructor of
+||| `LoadError`, naming its key.
 export
+-- Not total: base's `readFile` reads until end of file under `forever` fuel.
+covering
 loadLoraAdapter : (outputDir : String)
-              -> IO (Either String LoraAdapterConfig)
+              -> IO (Either LoadError LoraAdapterConfig)
 loadLoraAdapter outputDir = do
-  res <- readFile (outputDir ++ "/adapter_config.json")
-  case res of
-    Left _         => pure (Left ("could not read adapter_config.json at " ++ outputDir))
-    Right contents =>
-      case ( extractScalar "r" contents
-           , extractScalar "lora_alpha" contents
-           , extractArray  "target_modules" contents
-           , extractScalar "task_type" contents
-           ) of
-        (Just rStr, Just aStr, Just tms, Just task) =>
-          let r = cast {to=Nat} (the Integer (cast rStr))
-              a = the Double (cast aStr)
-          in pure (Right (MkLoraAdapterConfig r a tms task))
-        _ => pure (Left "adapter_config.json missing required fields")
+  Right j <- readJsonFile (outputDir ++ "/adapter_config.json")
+    | Left err => pure (Left err)
+  pure $ do
+    r    <- natField        j "r"
+    a    <- doubleField     j "lora_alpha"
+    tms  <- stringListField j "target_modules"
+    task <- stringField     j "task_type"
+    pure (MkLoraAdapterConfig r a tms task)

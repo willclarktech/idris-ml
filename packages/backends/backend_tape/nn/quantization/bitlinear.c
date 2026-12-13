@@ -18,7 +18,7 @@
  * are NoGrad — BitNet b1.58 weight is a frozen quantized param;
  * bias gradient flow lands later if a training path needs it.
  * BF16/F16 inputs are not supported; they would need a separate
- * cast-down step (filed as #411 follow-up if a use case appears).
+ * cast-down step (a BitNet b1.58 follow-up if a use case appears).
  */
 
 #include <stdio.h>
@@ -33,7 +33,7 @@
 /* Build a Ternary tensor from a packed-2-bit byte buffer.
  *
  * Storage: keep the bytes verbatim in the arena (sub-byte storage path —
- * tape pioneers this with #411). Logical shape is [o, i]; numel is the
+ * tape pioneers this with BitNet b1.58). Logical shape is [o, i]; numel is the
  * logical element count (o * i), NOT the byte count. The tag
  * `DT_TERNARY` is what tells downstream ops (e.g. `tensor_bitlinear_fwd`
  * below) to decode 2-bit codes rather than reading doubles. */
@@ -148,7 +148,7 @@ TensorHandle tensor_bitlinear_fwd(TensorHandle hW, TensorHandle hscale, TensorHa
 	TAPE_ABORT_IF(scale->dtype_tag != DT_F64 || x->dtype_tag != DT_F64 ||
 	                  (bias && bias->dtype_tag != DT_F64),
 	              "[tape] tensor_bitlinear_fwd: only F64 + F32 inputs supported "
-	              "(scale=%d, x=%d, bias=%d). BF16 / F16 lands in a #411 follow-up.\n",
+	              "(scale=%d, x=%d, bias=%d). BF16 / F16 lands in a BitNet b1.58 follow-up.\n",
 	              scale->dtype_tag, x->dtype_tag, bias ? bias->dtype_tag : -1);
 
 	int o = W->shape[0];

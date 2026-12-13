@@ -1,0 +1,33 @@
+# Every library package under packages/ is released in lockstep, on one
+# version: knope reads it from and writes it to each .ipkg's `version = …`
+# line, and every release note goes in the root CHANGELOG.md. knope has no
+# built-in .ipkg support, so the version is found by regex. Test, bench and
+# example packages are not released.
+
+[changes]
+ignore_conventional_commits = true
+
+[package]
+versioned_files = [
+	{ path = "packages/idris-args/idris-args.ipkg", regex = '(?m)^version = (?<version>\d+\.\d+\.\d+)$' },
+	{ path = "packages/idris-fmt/idris-fmt.ipkg", regex = '(?m)^version = (?<version>\d+\.\d+\.\d+)$' },
+	{ path = "packages/idris-gym/idris-gym.ipkg", regex = '(?m)^version = (?<version>\d+\.\d+\.\d+)$' },
+	{ path = "packages/idris-ml/idris-ml.ipkg", regex = '(?m)^version = (?<version>\d+\.\d+\.\d+)$' },
+	{ path = "packages/idris-ml-notebook/idris-ml-notebook.ipkg", regex = '(?m)^version = (?<version>\d+\.\d+\.\d+)$' },
+	{ path = "packages/idris-random/idris-random.ipkg", regex = '(?m)^version = (?<version>\d+\.\d+\.\d+)$' },
+	{ path = "packages/idris-test/idris-test.ipkg", regex = '(?m)^version = (?<version>\d+\.\d+\.\d+)$' },
+	{ path = "packages/idris-transformers/idris-transformers.ipkg", regex = '(?m)^version = (?<version>\d+\.\d+\.\d+)$' },
+]
+changelog = "CHANGELOG.md"
+
+[[workflows]]
+name = "release"
+
+[[workflows.steps]]
+type = "PrepareRelease"
+
+[[workflows]]
+name = "document-change"
+
+[[workflows.steps]]
+type = "CreateChangeFile"

@@ -24,6 +24,8 @@ import Idris.Syntax
 
 import Format.Roundtrip
 
+%default total
+
 -- Top-level namespaces treated as external (stdlib + curated deps); these
 -- group before project-internal imports. Misclassification only affects
 -- grouping aesthetics — safeImportSort still guarantees no import is

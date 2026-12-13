@@ -11,6 +11,8 @@ import Random.Source
 
 import Ml.Compat.Random
 
+%default total
+
 ----------------------------------------------------------------------
 -- Samplers (distribution shapes)
 ----------------------------------------------------------------------

@@ -1,11 +1,11 @@
 # API Critique — the user-facing surface of `packages/idris-ml`
 
 > **Historical record.** Identifiers and paths reflect the tree at the time of
-> writing; not updated for later renames (Executor spellings 2026-06-06, `Ml.*`
-> module nesting 2026-07-27). Name decoder: [path-c-migration.md](path-c-migration.md).
+> writing; not updated for later renames (Executor spellings, `Ml.*`
+> module nesting). Name decoder: [path-c-migration.md](path-c-migration.md).
 
 **Date**: 2026-06-11 · **Commit**: `de5dc612` · **Status**: findings recorded; refactors not yet started.
-**Decision record**: the north-star items were walked through with the user 2026-06-11 and three were
+**Decision record**: the north-star items were reviewed and three were
 adjusted (§N3 — no `Num`-on-IO/`share`, operator aliases on plain tensors instead; §N5 — `scoped` +
 `groupOf`, leaf naming gated on an elab-reflection derivation spike (the initial "Idris can't reflect
 record field names" rejection was disproven by probe 2026-06-11); §N6 — engine pieces exported
@@ -81,7 +81,7 @@ the corrected ones:
 | **C2** | Wrapped-handle Chez ABI: `tensorPtr` is a Chez vector; retain/release via guardian; `KeepAlive` exists for values escaping `withNoGrad` | design-decisions.md "Tensor lifecycle"; `docs/develop/tensor-lifecycle.md` | The lifecycle machinery exists. Does **not** force it to appear in example-level user code. |
 | **C3** | Idris 2 Peano `Nat` hangs the elaborator on multiplicative shape literals and dims ≳ 2300 | gotchas.md "Large Nat type-level reduction" | `TVec`/`TMat` aliases; factored shapes. Does **not** force users to hand-name every intermediate product. |
 | **C4** | Open `Device`/`DType` kinds (`Device = Type` + instances) are the headline polymorphism story | design-decisions.md "Open `d` parameter", "Open `dt`" | Per-(ex,dt) constraints exist on every signature. Does **not** force *six separate* constraints per signature. |
-| **C5** | Gradient flow requires param registration under a stable string name in the C-side registry | CLAUDE.md "paramId is required for gradient flow" | Names must exist and be stable. Does **not** force users to invent them by hand. |
+| **C5** | Gradient flow requires param registration under a stable string name in the C-side registry | AGENTS.md "paramId is required for gradient flow" | Names must exist and be stable. Does **not** force users to invent them by hand. |
 | **B1** | No `vmap`/broadcasting tracer — batching a computation means writing the batched form | inherent (no tracing infra in Idris 2) | Single-sample and batched code paths diverge unless signatures are batched-first. |
 | **B2** | Shape-on-the-value means *some* implicit/constraint overhead is the price of admission | inherent | Signatures will always be longer than Python's. The question is how much longer (§S9). |
 
@@ -249,7 +249,7 @@ weight decay) are baked into the *name*. Param groups and per-param LR are strin
 **Evidence:** user call sites — `nativeSgd` 14, `nativeRmsprop` 11, `nativeAdamGroup` 8,
 `nativeAdamGlobalClip` 6, `nativeAdamW` 6, `setParamLR` 1, `setLearningRate` 0 (user).
 Multi-network RL examples each carry the prefix discipline by hand (`actor_`/`critic_`/`q1_`/…,
-see CLAUDE.md gotcha "ParamId scoping for multi-network examples" — a documented *bug class*).
+see AGENTS.md gotcha "ParamId scoping for multi-network examples" — a documented *bug class*).
 
 **Comparison.** PyTorch: three things — an optimizer class, a `lr`/options dict, and param groups as
 *data* (`[{params: actor.parameters(), lr: …}]`). Param groups reference parameter *objects*, not
@@ -391,7 +391,7 @@ modules (`HfCommon`, `Tokenizer`, `KVCache`, `HfDataset`, `HfLoraIO`). Examples 
 directly (`import HfBert`, 5 sites; `import HfLlama`, 1; …).
 
 **Comparison.** This mirrors HF transformers' own one-module-per-arch layout, deliberately
-("the module IS the adapter, expressed as type-checked code" — CLAUDE.md). That argument is sound.
+("the module IS the adapter, expressed as type-checked code" — AGENTS.md). That argument is sound.
 
 **Constraints.** C5 + safetensors naming make per-arch typed records the honest design. Bucket [C]
 for the *split*; [A] for the *naming*.
@@ -660,7 +660,7 @@ itself instead of leaving it re-rolled in the examples package.
 | Constraint walls on helpers | `Mnist.idr:140-211` | every example with helpers | N1 (`Backend`) |
 | CLI parsing | ~20 lines × 33 examples | all examples | move to examples-pkg helper (not library surface) |
 
-## Draft follow-up rows (copy-paste into TODO.md; not yet filed)
+## Draft follow-up rows (not yet filed)
 
 Ordered: row 1 first (shrinks every later diff); rows 2/4/5/7 are independent after 1; row 3 is the
 big one; 6 depends on 3's `Params`; 8 anytime.

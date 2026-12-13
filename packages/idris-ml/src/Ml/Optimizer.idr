@@ -26,6 +26,8 @@ import Ml.Executor
 import Ml.Schedule
 import Ml.Tensor
 
+%default total
+
 public export
 Optimizer : (0 ex : Executor) -> Type
 Optimizer = NativeOptimizer

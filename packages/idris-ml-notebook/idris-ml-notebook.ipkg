@@ -1,4 +1,5 @@
 package idris-ml-notebook
+version = 0.2.0
 
 depends = contrib, linear, idris-ml
 
