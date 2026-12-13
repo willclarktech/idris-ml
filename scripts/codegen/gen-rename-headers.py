@@ -109,9 +109,9 @@ def extract_symbols(header_text: str) -> list[str]:
         # it here keeps the `#define` out of every rename header and the
         # function emerges under its unified name. The Idris FFI
         # (Tensor/Handle.idr) binds the unified `safetensors_read_raw_bytes`
-        # directly (no per-backend dispatch); without this exclusion only `_<backend>` existed and the
-        # HF BitNet ternary-weight load aborted with "no entry for
-        # safetensors_read_raw_bytes".
+        # directly (no per-backend dispatch); without this exclusion
+        # only `_<backend>` existed and the HF BitNet ternary-weight load
+        # aborted with "no entry for safetensors_read_raw_bytes".
         "safetensors_read_raw_bytes",
     }
     return [n for n in names if n not in exclude]

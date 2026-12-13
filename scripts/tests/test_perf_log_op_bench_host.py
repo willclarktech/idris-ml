@@ -44,10 +44,19 @@ def test_parse_op_bench_cli_passes_blas() -> None:
         out.write_text("--- Matrix multiply ---\nmatmul 64x64x64:\t8.5 ms (500 iters)\n")
         rc = main(
             [
-                "--log-path", str(log),
-                "parse-op-bench", "--axis", "A", "--runtime", "tape",
-                "--commit", "abc", "--blas", "none",
-                "--input", str(out),
+                "--log-path",
+                str(log),
+                "parse-op-bench",
+                "--axis",
+                "A",
+                "--runtime",
+                "tape",
+                "--commit",
+                "abc",
+                "--blas",
+                "none",
+                "--input",
+                str(out),
             ]
         )
         assert rc == 0
@@ -59,8 +68,14 @@ def test_pytorch_row_has_host_but_no_blas() -> None:
     with tempfile.TemporaryDirectory() as d:
         log = Path(d) / "perf-log.jsonl"
         append_op_bench(
-            axis="A", runtime="pytorch", section="s", label="l",
-            wall_ms=2.0, iters=4, commit="abc", log_path=log,
+            axis="A",
+            runtime="pytorch",
+            section="s",
+            label="l",
+            wall_ms=2.0,
+            iters=4,
+            commit="abc",
+            log_path=log,
         )
         (row,) = list(iter_entries(log))
         assert "blas" not in row and row["os"] and row["cpu"], row

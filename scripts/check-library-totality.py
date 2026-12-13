@@ -20,7 +20,9 @@ import sys
 from pathlib import Path
 
 EXCLUDED_PACKAGES = {
-    "idris-ml-examples": "example programs, not a library; each declares `%default partial` for its `main`",
+    "idris-ml-examples": (
+        "example programs, not a library; each declares `%default partial` for its `main`"
+    ),
 }
 
 DEFAULT_TOTAL = re.compile(r"^%default\s+total\s*$")
@@ -31,7 +33,7 @@ EXECUTABLE_MAIN = re.compile(r"^\s*main\s*=\s*([\w.]+)\s*$", re.MULTILINE)
 
 
 def executable_mains(package_dir: Path) -> set[Path]:
-    mains = set()
+    mains: set[Path] = set()
     for ipkg in package_dir.glob("*.ipkg"):
         for module in EXECUTABLE_MAIN.findall(ipkg.read_text(encoding="utf-8")):
             mains.add(Path(*module.split(".")).with_suffix(".idr"))
@@ -47,7 +49,7 @@ def strip_line_comment(line: str) -> str:
 
 
 def problems(path: Path, shown: Path) -> list[str]:
-    found = []
+    found: list[str] = []
     declares_total = False
     for number, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
         line = strip_line_comment(raw)

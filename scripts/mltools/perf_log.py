@@ -445,7 +445,9 @@ def host_info() -> dict[str, str]:
         with contextlib.suppress(OSError, subprocess.SubprocessError):
             cpu = subprocess.run(
                 ["sysctl", "-n", "machdep.cpu.brand_string"],
-                capture_output=True, text=True, check=True,
+                capture_output=True,
+                text=True,
+                check=True,
             ).stdout.strip()
     else:
         with contextlib.suppress(OSError):
@@ -473,8 +475,8 @@ def append_op_bench(
     log_path: str | Path | None = None,
 ) -> dict[str, Any]:
     """`blas` names the BLAS path of the build under test: the tape build
-    (`accelerate`, `openblas`, `cblas`, `blas` or `none`) or the library PyTorch was built against (`torch_blas`);
-    omitted when none is known."""
+    (`accelerate`, `openblas`, `cblas`, `blas` or `none`) or the library PyTorch was
+    built against (`torch_blas`); omitted when none is known."""
     ts, date = now_ts()
     entry: dict[str, Any] = {
         "ts": ts,
