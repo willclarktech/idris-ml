@@ -50,10 +50,10 @@ DYNAMIC = "<dynamic>"
 
 
 def parse_idris(path: Path) -> set[str]:
-    """Keys from every `formatResult [("k", …), …]` literal in the file."""
+    """Keys from every `formatResult [("k", …), …]` or `Right [("k", …), …]` literal."""
     text = path.read_text()
     keys: set[str] = set()
-    for m in re.finditer(r"formatResult\s*\[", text):
+    for m in re.finditer(r"(?:formatResult|Right)\s*\[", text):
         # Walk to the matching close bracket so multi-line literals are whole.
         depth, i = 0, m.end() - 1
         while i < len(text):

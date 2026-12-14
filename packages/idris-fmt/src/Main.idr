@@ -38,6 +38,8 @@ noFilesHint : String
 noFilesHint = "idris-fmt: no input files (try --help)"
 
 ||| Read a file; on error print a message and yield Nothing.
+-- Not total: `readFile` is not total in base.
+covering
 slurp : String -> IO (Maybe String)
 slurp fn = do
   Right s <- readFile fn
@@ -45,6 +47,8 @@ slurp fn = do
   pure (Just s)
 
 ||| --check: True iff already formatted.
+-- Not total: calls `slurp` and `localModulesFor`.
+covering
 checkOne : String -> IO Bool
 checkOne fn = do
   Just s <- slurp fn | Nothing => pure False
@@ -54,6 +58,8 @@ checkOne fn = do
     else do putStrLn ("would reformat: " ++ fn); pure False
 
 ||| --write: format in place; True on success.
+-- Not total: calls `slurp` and `localModulesFor`.
+covering
 writeOne : String -> IO Bool
 writeOne fn = do
   Just s <- slurp fn | Nothing => pure False
@@ -68,6 +74,8 @@ writeOne fn = do
       pure True
 
 ||| default: format to stdout.
+-- Not total: calls `slurp` and `localModulesFor`.
+covering
 stdoutOne : String -> IO Bool
 stdoutOne fn = do
   Just s <- slurp fn | Nothing => pure False
@@ -76,11 +84,15 @@ stdoutOne fn = do
   pure True
 
 ||| --parse-check: parse only (coverage probe). True iff it parses.
+-- Not total: calls `slurp`.
+covering
 parseOne : String -> IO Bool
 parseOne fn = do
   Just s <- slurp fn | Nothing => pure False
   if parses s then pure True else do putStrLn (fn ++ ": PARSE FAIL"); pure False
 
+-- Not total: returns the readers above.
+covering
 handler : FmtMode -> (String -> IO Bool)
 handler FStdout = stdoutOne
 handler FWrite  = writeOne
@@ -93,6 +105,8 @@ runMode f fs = do
   oks <- traverse f fs
   if all id oks then exitSuccess else exitFailure
 
+-- Not total: runs the readers above.
+covering
 main : IO ()
 main = do
   args <- drop 1 <$> getArgs

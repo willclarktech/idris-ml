@@ -46,7 +46,7 @@ main = do
   putStrLn $ "original     : " ++ showVec origVals
 
   -- Safe cast (lossless): `UpcastableTo from to` required. The
-  -- same-dtype case is satisfied via the `upcastLteRefl` %hint in
+  -- same-dtype case is satisfied via the `noWiderRefl` %hint in
   -- `DType/Core.idr`, which bypasses Idris-2's auto-search depth
   -- cap for `LTE n n` at large n (the F64 case `LTE 64 64` would
   -- otherwise fall off the default ~50 search ceiling).

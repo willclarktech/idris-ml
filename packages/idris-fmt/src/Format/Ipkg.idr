@@ -80,7 +80,8 @@ parentDir p = case break (== '/') (reverse (unpack p)) of
 ||| The local-module set for a file: walk up to the nearest directory with
 ||| ipkg files, prefer the owner (the ipkg listing this file's module),
 ||| union the matching module lists. `[]` when no ipkg is found.
-export
+-- Not total: `readFile` is not total in base.
+export covering
 localModulesFor : (file : String) -> IO (List String)
 localModulesFor file = go 10 (parentDir file)
   where
@@ -91,6 +92,8 @@ localModulesFor file = go 10 (parentDir file)
       pure (map (\e => (if dir == "" then "" else dir ++ "/") ++ e)
                 (filter (".ipkg" `isSuffixOf`) entries))
 
+    -- Not total: `readFile` is not total in base.
+    covering
     slurp : String -> IO (Maybe IpkgInfo)
     slurp fn = do
       Right s <- readFile fn | Left _ => pure Nothing
@@ -101,6 +104,8 @@ localModulesFor file = go 10 (parentDir file)
       Just mn => mn `elem` inf.modules
       Nothing => False
 
+    -- Not total: calls `slurp`.
+    covering
     go : Nat -> String -> IO (List String)
     go Z _       = pure []
     go (S k) dir = do

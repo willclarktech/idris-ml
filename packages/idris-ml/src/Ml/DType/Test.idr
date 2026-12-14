@@ -80,11 +80,11 @@ upcastU8F32   = %search
 0 upcastBoolF32 : UpcastableTo Bool F32
 upcastBoolF32   = %search
 
--- Direct LTE probe: are these provable via auto-search?
-0 lte8_64 : LTE 8 64
+-- Direct NoWiderThan probe: are these provable via auto-search?
+0 lte8_64 : NoWiderThan 8 64
 lte8_64 = %search
 
-0 lte16_32 : LTE 16 32
+0 lte16_32 : NoWiderThan 16 32
 lte16_32 = %search
 
 -- 4. Negative cases — these need the corresponding type signatures

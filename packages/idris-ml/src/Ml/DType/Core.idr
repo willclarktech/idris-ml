@@ -289,9 +289,9 @@ public export
 ----------------------------------------------------------------------
 -- UpcastableTo — lossless conversion within a single dtype family
 --
--- One instance per family ladder. Each requires an `LTE m n` proof
+-- One instance per family ladder. Each requires an `NoWiderThan m n` proof
 -- on the bit widths and Idris's auto-search synthesises it from
--- `LTEZero`/`LTESucc`/`lteRefl`. Cross-family combinations (e.g.
+-- `NoWiderZero`/`NoWiderSucc`/`noWiderRefl`. Cross-family combinations (e.g.
 -- `UpcastableTo (BFloat 16) (Float 32)`, `UpcastableTo (UInt 8) F16`)
 -- have no matching instance and therefore fail to typecheck — they
 -- require an explicit `tcastUnsafe` op.
@@ -300,20 +300,28 @@ public export
 -- variant. `toExecutor` (same-dtype across devices) doesn't need it.
 ----------------------------------------------------------------------
 
-||| Reflexive `LTE n n` exposed as a `%hint` so auto-search resolves
-||| same-bit-width upcasts in O(1) search steps instead of recursing
-||| `LTESucc` N times. Without this hint, Idris-2's default auto-implicit
-||| search depth (~50) caps below the reflexive F64 case `LTE 64 64`,
-||| so `tcast` on a same-dtype tensor (e.g. `F64 → F64`) fails to find
-||| `UpcastableTo (Float 64) (Float 64)`. Marked `%hint` so the prelude
-||| `lteRefl`-style structural recursion is bypassed by direct
-||| reflexivity; the body still reduces to a normal `LTE` value when
-||| elaborated, but as a single function call rather than a 64-deep
-||| search tree.
+||| `NoWiderThan m n`: `m` bits fit in `n` bits. The same shape as
+||| `Data.Nat.LTE`, kept separate so that auto-search for a dtype
+||| conversion sees only these constructors: `LTE` also attracts
+||| every `%hint` returning an `LTE` (the `array` package's `lsl`,
+||| which is erased and so refuses to run in the REPL's runtime
+||| context), and a notebook that loads `array` could no longer
+||| resolve `UpcastableTo F32 F64`.
+public export
+data NoWiderThan : Nat -> Nat -> Type where
+  NoWiderZero : NoWiderThan 0 n
+  NoWiderSucc : NoWiderThan m n -> NoWiderThan (S m) (S n)
+
+||| Reflexive `NoWiderThan n n` exposed as a `%hint` so auto-search
+||| resolves same-bit-width upcasts in O(1) search steps instead of
+||| recursing `NoWiderSucc` N times. Without this hint, Idris-2's
+||| default auto-implicit search depth (~50) caps below the reflexive
+||| F64 case `NoWiderThan 64 64`, so `tcast` on a same-dtype tensor
+||| (e.g. `F64 -> F64`) fails to find `UpcastableTo (Float 64) (Float 64)`.
 public export %hint
-upcastLteRefl : {n : Nat} -> LTE n n
-upcastLteRefl {n = 0}   = LTEZero
-upcastLteRefl {n = S k} = LTESucc (upcastLteRefl {n = k})
+noWiderRefl : {n : Nat} -> NoWiderThan n n
+noWiderRefl {n = 0}   = NoWiderZero
+noWiderRefl {n = S k} = NoWiderSucc (noWiderRefl {n = k})
 
 public export
 interface UpcastableTo (0 from : Type) (0 to : Type) where
@@ -326,10 +334,10 @@ interface UpcastableTo (0 from : Type) (0 to : Type) where
 -- machinery (a future "Bridge LosslessTo within integer families"
 -- row).
 public export
-{m, n : Nat} -> LTE m n => UpcastableTo (IntN m) (IntN n) where
+{m, n : Nat} -> NoWiderThan m n => UpcastableTo (IntN m) (IntN n) where
 
 public export
-{m, n : Nat} -> LTE m n => UpcastableTo (UInt m) (UInt n) where
+{m, n : Nat} -> NoWiderThan m n => UpcastableTo (UInt m) (UInt n) where
 
 ----------------------------------------------------------------------
 -- IsFloating / IsIntegral — op-level dtype kind gates
@@ -491,8 +499,8 @@ interface LosslessTo (0 from : Type) (0 to : Type) where
 public export
 {from, to : Type} ->
 FloatPrecision from                               => FloatPrecision to =>
-LTE (mantissaBits {t=from}) (mantissaBits {t=to}) =>
-LTE (exponentBits {t=from}) (exponentBits {t=to}) =>
+NoWiderThan (mantissaBits {t=from}) (mantissaBits {t=to}) =>
+NoWiderThan (exponentBits {t=from}) (exponentBits {t=to}) =>
 LosslessTo from to where
 
 -- IntN n → Float / BFloat: signed-integer max value 2^(n-1) bounded
@@ -500,14 +508,14 @@ LosslessTo from to where
 public export
 {n : Nat} -> {to : Type} ->
 FloatPrecision to                   =>
-LTE n (S (S (mantissaBits {t=to}))) =>
+NoWiderThan n (S (S (mantissaBits {t=to}))) =>
 LosslessTo (IntN n) to where
 
 -- UInt n → Float / BFloat: max value 2^n - 1 ≤ 2^(mb+1) → `n ≤ mb + 1`.
 public export
 {n : Nat} -> {to : Type} ->
 FloatPrecision to               =>
-LTE n (S (mantissaBits {t=to})) =>
+NoWiderThan n (S (mantissaBits {t=to})) =>
 LosslessTo (UInt n) to where
 
 -- Bool → Float / BFloat: trivially lossless (0 and 1 representable
@@ -518,9 +526,9 @@ public export
 -- Bool → IntN m (m ≥ 2): IntN 2 covers -2..1 which contains {0, 1}.
 -- Bool → UInt m (m ≥ 1): UInt 1 covers {0, 1}.
 public export
-{m : Nat} -> LTE 2 m => LosslessTo Bool (IntN m) where
+{m : Nat} -> NoWiderThan 2 m => LosslessTo Bool (IntN m) where
 public export
-{m : Nat} -> LTE 1 m => LosslessTo Bool (UInt m) where
+{m : Nat} -> NoWiderThan 1 m => LosslessTo Bool (UInt m) where
 
 -- Ternary {-1, 0, +1} → any Float / BFloat: all three values are
 -- exactly representable in every IEEE float (the mantissa needs
@@ -536,12 +544,12 @@ public export
 -- Ternary → IntN m (m ≥ 2): IntN 2 covers -2..1 which contains {-1, 0, 1}.
 -- No UInt edge (Ternary has -1, which UInt can't represent).
 public export
-{m : Nat} -> LTE 2 m => LosslessTo Ternary (IntN m) where
+{m : Nat} -> NoWiderThan 2 m => LosslessTo Ternary (IntN m) where
 
 -- Binary → IntN m (m ≥ 2): IntN 2 covers -2..1 which contains {-1, +1}.
 -- No UInt edge (Binary has -1).
 public export
-{m : Nat} -> LTE 2 m => LosslessTo Binary (IntN m) where
+{m : Nat} -> NoWiderThan 2 m => LosslessTo Binary (IntN m) where
 
 -- Bridge: every LosslessTo instance is an UpcastableTo. Threads the
 -- cross-family lossless edges into the existing `tcast` /

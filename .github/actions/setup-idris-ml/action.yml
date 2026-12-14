@@ -212,7 +212,7 @@ runs:
       if: contains(inputs.backend-deps, 'mlx')
       shell: bash
       run: |
-        python3 -m pip install --break-system-packages mlx
+        python3 -m pip install --break-system-packages mlx==0.32.5
         MLX_SITE=$(python3 -c "
         import importlib.util, os, sys
         for name in ('mlx', 'mlx_metal'):
