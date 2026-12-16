@@ -55,6 +55,9 @@ example-q-learning               avg_return   >=  -120
 example-sarsa                    avg_return   >=  -120
 example-monte-carlo              win_rate     >=  0.3
 example-frozen-lake              avg_return   >=  0.4
+# Value iteration plans exactly; the greedy policy reaches the goal within
+# 100 steps with probability 0.740, so 1000 episodes sit near 0.74.
+example-value-iteration          avg_return   >=  0.65
 example-taxi                     avg_return   >=  5
 
 # ---- RL: deep (safety-net at very reduced caps) ----

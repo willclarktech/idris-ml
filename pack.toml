@@ -18,7 +18,7 @@
 # Pin the collection at project level so CI and every dev box build
 # against the same package set + idris2 commit (a fresh pack install
 # would otherwise float to the latest nightly).
-collection = "nightly-260604"
+collection = "nightly-261215"
 
 # Local packages — declared once at the top level so pack sees them
 # from any working directory inside the repo. The path is relative

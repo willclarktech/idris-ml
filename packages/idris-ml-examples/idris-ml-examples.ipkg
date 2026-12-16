@@ -41,3 +41,4 @@ modules = BuildConfig
         , Example.Taxi
         , Example.TCastDemo
         , Example.Transformer
+        , Example.ValueIteration

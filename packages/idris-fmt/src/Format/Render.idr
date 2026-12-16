@@ -73,6 +73,7 @@ alignSafe = alignPass alignArrows . alignPass alignEquals . alignPass alignColon
 ||| Reindentation changes leading whitespace only; gate with `safeReindent`
 ||| (parse + deep AST equality + imports unchanged — `codeSig` is trivially
 ||| preserved here so it cannot oracle a layout change).
+covering
 reindentSafe : String -> String
 reindentSafe = gatedPass safeReindent reindent
 
@@ -82,6 +83,7 @@ reindentSafe = gatedPass safeReindent reindent
 ||| change the code's meaning. `localMods` is the owning package's module
 ||| list for the import grouping's local tier (empty = two tiers).
 export
+covering
 formatWith : (localMods : List String) -> String -> String
 formatWith localMods src =
   let hy = hygiene src
@@ -90,15 +92,18 @@ formatWith localMods src =
 
 ||| `formatWith` with no known local modules.
 export
+covering
 format : String -> String
 format = formatWith []
 
 ||| Is the source already in formatted (fixed-point) form?
 export
+covering
 isFormattedWith : (localMods : List String) -> String -> Bool
 isFormattedWith localMods src = formatWith localMods src == src
 
 ||| `isFormattedWith` with no known local modules.
 export
+covering
 isFormatted : String -> Bool
 isFormatted = isFormattedWith []

@@ -348,6 +348,22 @@ weakenGrad (MkTensor ptr pid) = do
   primIO (primSetRequiresGrad {ex} ptr 0)
   pure (MkTensor ptr pid)
 
+||| Mark `t` to survive the next `sweepIntermediates`. A loop that
+||| carries tensors from one step to the next (a decode's KV cache)
+||| keeps them, then sweeps, so each step frees what it made and the
+||| live count stays flat.
+export
+keepIntermediate : UserExecutorTraining ex => Tensor dims ex dt g -> IO ()
+keepIntermediate t = primIO (primKeepIntermediate {ex} t.tensorPtr)
+
+||| Free every intermediate tensor not kept by `keepIntermediate` since
+||| the last sweep. Every handle not kept is dangling afterwards. Unlike
+||| `resetForEval`, it frees no kept state and leaves parameter grads
+||| alone. Torch frees; tape and mlx keep everything.
+export
+sweepIntermediates : {0 ex : Executor} -> UserExecutorTraining ex => IO ()
+sweepIntermediates = primIO (primSweepIntermediates {ex})
+
 ||| Pure type-level cast between grad-modes. `g` is 0-quantity in
 ||| `Tensor`'s declaration, so `MkTensor` is polymorphic in `g` and
 ||| destructure-reconstruct flips the type tag with no runtime work

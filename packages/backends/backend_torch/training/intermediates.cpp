@@ -50,6 +50,28 @@ void free_intermediates(void) {
 	all_pairs_torch.clear();
 }
 
+/* Handles marked to survive the next sweep. A set, so marking a handle
+ * twice costs nothing and the marks never outnumber the live handles. */
+static std::unordered_set<at::Tensor*> kept_by_sweep;
+
+extern "C" void tensor_keep_intermediate(TensorHandle h) {
+	kept_by_sweep.insert(static_cast<at::Tensor*>(h));
+}
+
+extern "C" void tensor_sweep_intermediates(void) {
+	auto freed =
+	    std::remove_if(intermediates_torch.begin(), intermediates_torch.end(), [](at::Tensor* p) {
+		    if (kept_by_sweep.count(p) != 0) return false;
+		    delete p;
+		    return true;
+	    });
+	intermediates_torch.erase(freed, intermediates_torch.end());
+	kept_by_sweep.clear();
+	for (auto* p : all_pairs_torch)
+		delete p;
+	all_pairs_torch.clear();
+}
+
 extern "C" int tensor_live_count(void) {
 	return (int)intermediates_torch.size();
 }

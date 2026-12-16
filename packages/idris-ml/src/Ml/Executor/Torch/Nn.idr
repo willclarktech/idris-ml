@@ -267,6 +267,12 @@ prim__releaseAllPersistentTorch : PrimIO ()
 %foreign "C:backend_reset_for_eval_torch,libidrisml"
 export
 prim__resetForEvalTorch : PrimIO ()
+%foreign "scheme:(lambda (a0)  (when (not (top-level-bound? 'idris-ffi-tensor-keep-intermediate-torch)) (set-top-level-value! 'idris-ffi-tensor-keep-intermediate-torch (foreign-procedure \"tensor_keep_intermediate_torch\" (void*) void))) ((top-level-value 'idris-ffi-tensor-keep-intermediate-torch) (vector-ref a0 2)))"
+export
+prim__keepIntermediateTorch : AnyPtr -> PrimIO ()
+%foreign "scheme:(lambda ()  (when (not (top-level-bound? 'idris-ffi-tensor-sweep-intermediates-torch)) (set-top-level-value! 'idris-ffi-tensor-sweep-intermediates-torch (foreign-procedure \"tensor_sweep_intermediates_torch\" () void))) ((top-level-value 'idris-ffi-tensor-sweep-intermediates-torch) ))"
+export
+prim__sweepIntermediatesTorch : PrimIO ()
 %foreign "scheme:(lambda ()  (when (not (top-level-bound? 'idris-ffi-tensor-live-count-torch)) (set-top-level-value! 'idris-ffi-tensor-live-count-torch (foreign-procedure \"tensor_live_count_torch\" () int))) ((top-level-value 'idris-ffi-tensor-live-count-torch) ))"
 export
 prim__liveCountTorch : PrimIO Int

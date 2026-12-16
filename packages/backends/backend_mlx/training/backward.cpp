@@ -60,8 +60,9 @@ void tensor_backward(TensorHandle h) {
 	if (param_arrays.empty()) return;
 
 	// Build constant pool from tape (O(tape_size), not O(all_tensors)).
-	// Index/mask args (OP_GATHER.arg2, OP_SCATTER_ADD.arg2) are discrete and
-	// have no derivative — keep them out of the vjp inputs entirely.
+	// Index args (the gathers', scatter-add's and embeddings' arg2) are
+	// discrete and have no derivative — keep them out of the vjp inputs
+	// entirely: mlx's gather refuses a VJP with respect to its indices.
 	// Replay reads them via closure-captured `e.argN->data` (see below).
 	std::vector<std::pair<int, mx::array>> constants;
 	std::unordered_set<int> seen;
@@ -74,7 +75,8 @@ void tensor_backward(TensorHandle h) {
 		}
 	};
 	auto arg2_is_index = [](int op) {
-		return op == OP_GATHER || op == OP_SCATTER_ADD || op == OP_GATHER_ROWS;
+		return op == OP_GATHER || op == OP_SCATTER_ADD || op == OP_GATHER_ROWS ||
+		       op == OP_EMBEDDING || op == OP_EMBEDDING_2D;
 	};
 	for (int i = 0; i <= loss->tape_idx; i++) {
 		auto& e = tape[i];

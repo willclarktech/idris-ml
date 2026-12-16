@@ -171,6 +171,7 @@
 #define tensor_item tensor_item_mlx
 #define tensor_item_1d tensor_item_1d_mlx
 #define tensor_item_2d tensor_item_2d_mlx
+#define tensor_keep_intermediate tensor_keep_intermediate_mlx
 #define tensor_layer_norm_2d tensor_layer_norm_2d_mlx
 #define tensor_leaky_relu tensor_leaky_relu_mlx
 #define tensor_linear tensor_linear_mlx
@@ -244,6 +245,7 @@
 #define tensor_subtract_scalar_inplace tensor_subtract_scalar_inplace_mlx
 #define tensor_sum tensor_sum_mlx
 #define tensor_sum_dim tensor_sum_dim_mlx
+#define tensor_sweep_intermediates tensor_sweep_intermediates_mlx
 #define tensor_swiglu_2d tensor_swiglu_2d_mlx
 #define tensor_tanh tensor_tanh_mlx
 #define tensor_ternary_quant_with_scale_2d tensor_ternary_quant_with_scale_2d_mlx

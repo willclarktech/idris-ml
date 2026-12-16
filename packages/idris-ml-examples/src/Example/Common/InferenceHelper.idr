@@ -71,21 +71,17 @@ printRow end i p =
 -- Argmax over a 1D row pointer
 ----------------------------------------------------------------------
 
-||| Linear argmax over a [vocab]-shape row pointer. Returns the index
-||| as a Nat. Used by greedy decode (`genOneStep`) to pick the next
-||| token from the LM-head logits.
+||| Argmax over a 1D row pointer. Returns the index as a
+||| Nat. Used by greedy decode (`genOneStep`) to pick the next token
+||| from the LM-head logits. The sort runs on the device and only the
+||| winning index crosses to the host: one read a step, not one per
+||| vocabulary entry. The descending sort is stable, so of tied maxima
+||| the lowest index wins.
 public export
-argmaxRow : (vocab : Nat) -> AnyPtr -> IO Nat
-argmaxRow vocab p = go (cast {to=Int} vocab) 0 0 (-1.0e300)
-  where
-    go : Int -> Int -> Int -> Double -> IO Nat
-    go end i bestI bestV =
-      if i >= end
-        then pure (cast {to=Nat} bestI)
-        else let v = primItem1d {ex=ExampleExecutor} p i
-             in if v > bestV
-                  then go end (i + 1) i v
-                  else go end (i + 1) bestI bestV
+argmaxRow : AnyPtr -> IO Nat
+argmaxRow p =
+  let order = primArgsort {ex=ExampleExecutor} p 0 1
+  in pure (cast {to=Nat} (the Int (cast (primItem1d {ex=ExampleExecutor} order 0))))
 
 ----------------------------------------------------------------------
 -- File dump (used by BitNet's --bisect-blocks)

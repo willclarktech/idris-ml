@@ -77,7 +77,78 @@ So the matmul per-op cost and the `ioRerun` cost are both ruled out, and more fu
 - **A host synchronisation per op or per layer**: a hidden `item`, host read or device transfer inside the forward would serialise the MPS queue each time.
 - **Per-call weight work**: a dtype cast or device move of a weight on each use would scale with weight size, not op count.
 
-Each of these needs the decode itself measured on MPS: a wall-clock timer per op class around the existing `from_tensor` op counter, the peak live intermediates per step, and the process's resident memory over the run.
+Each of these needs the decode itself measured on MPS, which `make profile-hfllama-decode` does (next section).
+
+## Measuring the full decode
+
+`make profile-hfllama-decode` builds `llama-inference`, greedy-decodes from fixed token ids with no tokenizer, and switches on the torch backend's decode profile (`packages/backends/backend_torch/training/decode_profile.h`). It writes one JSON file and prints a summary table to stderr. On the Mac:
+
+```bash
+make BACKEND=torch TORCH_DEVICE=mps TORCH_DTYPE=F32 install
+make BACKEND=torch TORCH_DEVICE=mps TORCH_DTYPE=F32 profile-hfllama-decode
+make BACKEND=torch TORCH_DEVICE=mps TORCH_DTYPE=F32 profile-hfllama-decode \
+	HFLLAMA_PROFILE_MEASURES=ops,sync HFLLAMA_PROFILE_OUT=hfllama-decode-profile-sync.json
+```
+
+The first run takes all three measurements and writes `build/<key>/hfllama-decode-profile.json`. The second times each op class with the device synchronised after every tagged op, so a class's time includes the device work it queued. The model comes from `models/unsloth/Llama-3.2-1B`, which the target downloads if it is missing.
+
+| variable | default | meaning |
+|---|---|---|
+| `HFLLAMA_MODEL_DIR` | `models/unsloth/Llama-3.2-1B` | Hugging Face checkpoint directory |
+| `HFLLAMA_PROMPT_IDS` | `128000,791,6864,315,9822,374` | prompt token ids: BOS and "The capital of France is" |
+| `HFLLAMA_PROFILE_TOKENS` | `8` | tokens to generate, one decode step each |
+| `HFLLAMA_PROFILE_MEASURES` | `all` | the value of `IDRISML_DECODE_PROFILE`: `ops`, `live`, `rss`, `sync`, or `all` (the first three) |
+| `HFLLAMA_PROFILE_OUT` | `build/<key>/hfllama-decode-profile.json` | where the JSON goes |
+
+`make test-e2e-llama-generate-roundtrip` writes the tokenizer's ids for the same prompt as the first lines of `build/<key>/llama-tokens-out.txt`, which checks the default ids. Outside this target, any program on the torch backend takes the same measurements when `IDRISML_DECODE_PROFILE` is set: a step is the span between `perfReset` and `perfOpCount`, the pair `genLoopCached` calls around each decode step, and the file goes to `IDRISML_DECODE_PROFILE_OUT` at exit. With the variable unset, each tagged op and each step boundary costs one test of a false flag, and nothing is written.
+
+### The three measurements
+
+1. **Time per op class** (`ops`). The tagged kernels are `matmul` (`tensor_mm`, `tensor_matmul`), `attention` (`tensor_sdpa_2d`), `norm` (`tensor_rms_norm_2d`), `embedding` (`tensor_embedding`, `tensor_embedding_2d`) and `sampling` (`tensor_item_1d`, which in this decode is `argmaxRow` reading back the winning token's index once a step; the descending `argsort` that finds it on the device falls in `other`). `other` is every libtorch op outside those kernels, timed through a libtorch `RecordFunction` observer, and `host` is the rest of the step: Idris, the FFI, and anything not in libtorch. The classes add up to the step's wall time. Each step also counts its host reads (`aten::_local_scalar_dense`, one per `.item()`) and its casts or device moves (`aten::_to_copy`).
+2. **Live intermediate tensors** (`live`). For each step: the number of tracked intermediates at its start, their peak, and their number and storage bytes at its end. `genLoopCached` keeps each layer's K and V and sweeps the other intermediates after every step (`keepKVCache`, `sweepIntermediates`), so the count at the end of a step is that step's ops plus the kept cache tensors, flat from step to step. A count that grows by each step's ops means something the step made is not freed.
+3. **Resident memory** (`rss`). A thread samples the process's resident memory every 100 ms over the whole run, and every step records it at its end. On macOS each sample also carries `phys_footprint`, which counts Metal buffers that resident size can miss. The series keeps at most 2,048 samples: at the cap it drops every other one and doubles the period.
+
+### Reading them against the three causes
+
+On MPS a kernel call returns once its work is queued, so in the default run a class's time is the time to queue it, and a host read waits for all the work queued before it.
+
+- **A host synchronisation**: in the default run, look at `host_reads` per step and at the class that holds the time. The greedy pick makes one read a step, and `make test-e2e-hfllama-decode-host-reads` fails on any other count; each read is a full device round trip. If `sampling` holds most of the decode, that one read is waiting on the work queued before it, and the sync run says how much of that time is the forward's own device work, now charged to the classes that queued it.
+- **Memory pressure**: compare `live_end`, `live_bytes_end` and the footprint with step wall time. If the per-step wall time climbs while `ops` per step stays flat, and the footprint approaches the MPS allocation cap, the live intermediates are the cause.
+- **Per-call weight work**: look at `copies` per step and at `matmul` in the sync run. A cast or device move of a weight shows as copies that scale with the layer count, and as matmul time that stays the same from step to step and does not shrink with the cached decode's one-token input.
+
+### CPU smoke run
+
+On 2026-12-14 the target ran on the Linux VM above with libtorch CPU (F64 build), on a tiny random checkpoint that `packages/idris-transformers/scripts/make_tiny_llama.py` writes (2 layers, hidden 64, vocabulary 256):
+
+```bash
+make BACKEND=torch profile-hfllama-decode HFLLAMA_MODEL_DIR=build/<key>/tiny-llama \
+	HFLLAMA_PROMPT_IDS=1,17,42,99,7,200 HFLLAMA_PROFILE_TOKENS=8
+```
+
+```text
+=== decode profile: 8 steps on cpu, 93.8 ms ===
+op class             ms       %
+matmul              3.2    3.4%
+attention          35.3   37.7%
+norm               17.7   18.9%
+embedding          10.7   11.4%
+sampling            8.5    9.1%
+other              14.1   15.0%
+host                4.2    4.5%
+host reads 2048, copies 48
+ step    wall ms    ops  live peak   live end   live MiB    RSS MiB
+    0       63.6    117        117        117        1.7      157.2
+    1       12.6    121        238        238        1.7      158.2
+    2        3.3    121        359        359        1.8      158.3
+    3        3.6    121        480        480        1.8      158.4
+    4        2.7    121        601        601        1.8      158.5
+    5        2.6    121        722        722        1.9      158.6
+    6        2.7    121        843        843        1.9      158.7
+    7        2.7    121        964        964        1.9      158.8
+resident peak 158.8 MiB (1 samples)
+```
+
+The times say nothing about MPS, but two counts carry over to Llama-3.2-1B. The decode makes one host read per vocabulary entry per step (2,048 = 8 × 256), so at a vocabulary of 128,256 each step makes 128,256 host reads. And the live intermediates grow by each step's op count with none freed.
 
 ## Bench sources
 

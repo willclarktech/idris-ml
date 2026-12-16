@@ -200,6 +200,13 @@ ConvIters = 100
 ConvWarmup : Nat
 ConvWarmup = 10
 
+conv2dReport : Double -> String
+conv2dReport ms = "conv2d_block bs=" ++ show ConvBatch
+          ++ " " ++ show ConvInC ++ "x" ++ show ConvH ++ "x" ++ show ConvW
+          ++ "->" ++ show ConvOutC
+          ++ " k=" ++ show ConvKH ++ "x" ++ show ConvKW
+          ++ ":\t" ++ fmt3 ms ++ " ms\t(" ++ show ConvIters ++ " iters)"
+
 benchConv2dBlock : IO (Either ReplayError ())
 benchConv2dBlock = do
   model <- runInit (conv2d {ex=Ex} {dt=F} {inC=ConvInC} {outC=ConvOutC} {h=ConvH} {w=ConvW}
@@ -222,11 +229,7 @@ benchConv2dBlock = do
   Right _ <- runEitherT (repeatEpoch ConvIters step warmModel 0.0)
     | Left err => pure (Left err)
   t1 <- clockTime Monotonic
-  putStrLn $ "conv2d_block bs=" ++ show ConvBatch
-          ++ " " ++ show ConvInC ++ "x" ++ show ConvH ++ "x" ++ show ConvW
-          ++ "->" ++ show ConvOutC
-          ++ " k=" ++ show ConvKH ++ "x" ++ show ConvKW
-          ++ ":\t" ++ fmt3 (elapsedMs t0 t1) ++ " ms\t(" ++ show ConvIters ++ " iters)"
+  putStrLn (conv2dReport (elapsedMs t0 t1))
   pure (Right ())
 
 ----------------------------------------------------------------------

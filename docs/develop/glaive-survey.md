@@ -17,11 +17,7 @@ given idris-ml's architecture (typed Idris surface over C-side autograd backends
 
 ## License constraint
 
-[bgavran/TensorType](https://github.com/bgavran/TensorType) is **AGPL-3.0**
-(idris-ml currently carries no LICENSE file at all). Every verdict below is about
-**ideas and type-level interface shapes only — no code may be copied** from
-TensorType or any AGPL-adjacent repo. zanzix/idris-neural-net has no license file
-(all rights reserved by default), so the same rule applies there.
+The sources read carry these licences: [bgavran/TensorType](https://github.com/bgavran/TensorType) is AGPL-3.0, and zanzix/idris-neural-net has no licence file. This survey compares designs and ideas, so no code from either was copied.
 
 ## Sources read
 
@@ -43,7 +39,7 @@ TensorType or any AGPL-adjacent repo. zanzix/idris-neural-net has no license fil
 | A | Para/Optic as the compositional base for layers | **inspiration only** (mechanism); **informs naming** (see recommendation) | idris-ml's params/grads live in the C registry behind `IO`-typed FFI; Para puts them in the type. Adopting the mechanism = rewriting autograd in Idris. Glaive's own code shows the road is hard even pure (see A below). |
 | B | Free-category `GPath` typed parameter accumulation | **inspiration only** | Elegant (kills the "param without paramId is invisible" footgun at the type level) but incompatible with the string-named C registry that safetensors/HF alignment, `freezeByPrefix`, and per-group optimisers all depend on; type-level shape-list accumulation also stresses the known Idris-2 elaborator limits. |
 | C | Container-based generalised (non-rectangular) tensors | **out of scope** | C backends (tape/torch/mlx) are dense rectangular buffers; tree-shaped axes cannot reach the kernels. Revisit only if structured-data examples ever become a goal. |
-| D | **Named axes** with compile-time consistency | **borrow interface** → follow-up TODO row filed | The one genuinely adoptable idea: a name layer over `Vect rank Nat` catches transposed-same-size-dims bugs the bare shape vector can't. TensorType's `ConsistentWith` proof-carrying shape vector is the reference design (details below). |
+| D | **Named axes** with compile-time consistency | **borrow interface** → follow-up TODO row filed | The one genuinely adoptable idea: a name layer over `Vect rank Nat` catches transposed-same-size-dims bugs the bare shape vector can't. TensorType's `ConsistentWith` proof-carrying shape vector is a design to compare against (details below). |
 | E | Applicative-generalized attention (transformers over trees) | **inspiration only** | Impressive demo (same params run attention on a matrix and a binary tree) but fails the PyTorch-precedent test for kernels and serves no current library user. |
 | F | Naperian/representable functors for transpose-like ops | **inspiration only** | Elegant for a pure surface; `Array`/Math.idr already has shape-typed transpose, and the abstraction adds no user-visible capability. |
 | G | Idris-level autodiff core (charts forward / lenses backward) | **out of scope** (by architecture); **borrowed their negative results** into gotchas.md | idris-ml deliberately keeps autodiff C-side for performance. TensorType's own `SearchIssues.idr` documents why `%hint`-driven derivative discovery dead-ends in Idris 2 — that finding is recorded in our gotchas. |
@@ -108,7 +104,7 @@ where examples define `SeqLen = Named "seq" 32` style axes and ops propagate
 names. Open design questions (name propagation through matmul/reshape; whether
 names live in a parallel index or a richer shape entry; elaborator cost) are real,
 so this is a follow-up TODO row, not a quick win. Their string-name +
-`decEq`-driven `NotElem`/`Elem` proofs are the reference pattern. Note their
+`decEq`-driven `NotElem`/`Elem` proofs are the pattern to compare against. Note their
 `~~>` collides with idris-ml's network-chaining `~~>` — a rename would be needed
 regardless.
 

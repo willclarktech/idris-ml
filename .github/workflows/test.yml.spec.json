@@ -177,6 +177,15 @@
         ]
       },
       {
+        "name": "Run multi-backend Idris suite (tape + torch, Ubuntu)",
+        "run": "make test-unit-multi-backend-linux",
+        "os": "ubuntu",
+        "comment": [
+          "The pair a Linux user builds: links tape and torch into one",
+          "library and runs the cross-backend suites without mlx."
+        ]
+      },
+      {
         "name": "Run multi-backend Idris suite (macOS)",
         "run": "make test-unit-multi-backend",
         "os": "macos",
@@ -601,6 +610,16 @@
           "do_sample=False, use_cache=True)` element-wise. Catches drift",
           "in tokenization, every layer of the forward, argmax, and the",
           "per-step glue that the single-forward gate can't see."
+        ]
+      },
+      {
+        "name": "HfLlama decode makes one host read a step (torch)",
+        "run": "make BACKEND=torch test-e2e-hfllama-decode-host-reads",
+        "comment": [
+          "Profiles the greedy decode on the tiny random Llama checkpoint",
+          "built by make_tiny_llama.py and fails unless every step makes",
+          "exactly one host read. Guards the on-device argmax: before it,",
+          "each step read every logit to the host one at a time."
         ]
       },
       {

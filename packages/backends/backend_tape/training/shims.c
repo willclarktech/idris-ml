@@ -30,6 +30,14 @@ void backend_reset_for_eval(void) {
 	}
 }
 
+/* See backend.h: tape's arena has no per-tensor free, so a step-scoped
+ * sweep keeps everything, as before it existed. */
+void tensor_keep_intermediate(TensorHandle t) {
+	(void)t;
+}
+void tensor_sweep_intermediates(void) {
+}
+
 /* See backend.h: explicit pre-exit cleanup. Three-phase free pass:
  *
  *   (1) tape_reset() — drains the autograd tape, freeing per-entry

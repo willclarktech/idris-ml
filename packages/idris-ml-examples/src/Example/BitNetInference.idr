@@ -137,7 +137,7 @@ genOneStep cfg model tables toksList = do
                                   {maxPos       = MaxPos}
                                   (rmsNormEps cfg) model tables inputIds
       lastRow <- trowSelect logits (cast {to=Int} curLen - 1)
-      nextN   <- argmaxRow (vocabSize cfg) lastRow.tensorPtr
+      nextN   <- argmaxRow lastRow.tensorPtr
       pure (natToFin nextN (vocabSize cfg))
 
 genLoop : (cfg : BitNetConfig)

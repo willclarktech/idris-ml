@@ -4,7 +4,7 @@
   # Pinned so local development and CI resolve byte-identical tools (this is
   # what kills the clang-tidy version skew). Bump deliberately, in lockstep with
   # any nix-darwin/home-manager config that consumes this flake's toolchain.
-  inputs.nixpkgs.url = "github:nixos/nixpkgs/567a49d1913ce81ac6e9582e3553dd90a955875f";
+  inputs.nixpkgs.url = "github:nixos/nixpkgs/a349d4b3ce421fa2a68b233bf13609665ebf0884";
 
   outputs =
     { self, nixpkgs }:
@@ -50,7 +50,7 @@
           # gcovr supports inline GCOVR_EXCL_* exclusion markers (see gcovr.cfg
           # + docs/develop/coverage-policy.md).
         ]
-        ++ lib.optionals stdenv.isLinux [
+        ++ lib.optionals stdenv.hostPlatform.isLinux [
           openblas # cblas.h on Linux; macOS uses the Accelerate framework
         ];
 
@@ -81,7 +81,7 @@
           python3 # structural gates (stdlib) + jupyter venv bootstrap
           uv # ruff/vulture/pyright/pytest dev venv (replaces curl-installed uv)
         ]
-        ++ lib.optionals stdenv.isLinux [ openblas ];
+        ++ lib.optionals stdenv.hostPlatform.isLinux [ openblas ];
 
       # A no-op `stdbuf` (prepended to PATH by the default devShell's
       # shellHook on macOS — see below). pack wraps its build commands in
@@ -130,7 +130,7 @@
       # other compile's system include path; mk/backends.mk passes -I, -L and
       # -rpath from LIBTORCH_PATH itself.
       hasLibtorch =
-        pkgs: pkgs.stdenv.isLinux && pkgs.lib.meta.availableOn pkgs.stdenv.hostPlatform pkgs.libtorch-bin;
+        pkgs: pkgs.stdenv.hostPlatform.isLinux && pkgs.lib.meta.availableOn pkgs.stdenv.hostPlatform pkgs.libtorch-bin;
 
       # The binary package splits headers and libraries across outputs; joined
       # here into the single prefix with include/ and lib/ that
@@ -155,7 +155,7 @@
         ++ (with pkgs; [
           git-tools # provides git-restore-mtime
         ])
-        ++ pkgs.lib.optionals pkgs.stdenv.isLinux [
+        ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [
           # llvm-profdata / llvm-cov for the Linux coverage lane (the
           # default `cc`=gcc has no source-based coverage; the lane forces
           # clang — see COV_CLANG in flake shellHook + mk/tests.mk). Pinned
@@ -163,7 +163,7 @@
           # clang that emitted the profraw.
           pkgs.llvm
         ]
-        ++ pkgs.lib.optionals pkgs.stdenv.isDarwin [
+        ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isDarwin [
           # The macOS SDK paired with clang-tools' libc++. The full C++
           # clang-tidy (torch/mlx) must parse against THIS sdk, not the host
           # Command Line Tools sdk: nix's libc++ and the host CLT sdk skew
@@ -198,7 +198,7 @@
           # shellHook prepend is the reliable shadow). Keeps the no-op out of
           # the toolchain the dotfiles install system-wide.
           shellHook =
-            pkgs.lib.optionalString pkgs.stdenv.isDarwin ''
+            pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isDarwin ''
               export PATH="${noopStdbuf pkgs}/bin:${gxxShim pkgs}/bin:$PATH"
               # SDK root for the full C++ clang-tidy (see apple-sdk above +
               # mk/config.mk CLANG_TIDY_EXTRA_CFLAGS). Referenced by absolute
@@ -206,7 +206,7 @@
               # still uses Apple clang against the host CLT sdk.
               export IDRISML_MACOS_SDKROOT="${pkgs.apple-sdk}/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk"
             ''
-            + pkgs.lib.optionalString pkgs.stdenv.isLinux ''
+            + pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
               # Linux coverage lane: a glibc-consistent *wrapped* clang,
               # referenced by absolute path (NOT added to PATH, so it doesn't
               # shadow the stdenv `cc`=gcc the rest of the build uses). The

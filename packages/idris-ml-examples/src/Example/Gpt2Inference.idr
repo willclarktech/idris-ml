@@ -149,7 +149,7 @@ genOneStep cfg nHeads hDim prf model toksList = do
                                 {prf}
                                 model inputIds posIds
       lastRow <- trowSelect logits (cast {to=Int} curLen - 1)
-      nextN   <- argmaxRow (vocabSize cfg) lastRow.tensorPtr
+      nextN   <- argmaxRow lastRow.tensorPtr
       pure (natToFin nextN (vocabSize cfg))
 
 -- Generate `remaining` more tokens, snoc'ing each onto the input.

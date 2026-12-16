@@ -42,6 +42,14 @@ extern "C" void backend_release_all_persistent(void) {
 	/* deliberately no-op until mlx_sweep_generation is publicly callable */
 }
 
+/* See backend.h: mlx frees through handle refcounts, so a step-scoped
+ * sweep has nothing to do. */
+extern "C" void tensor_keep_intermediate(TensorHandle t) {
+	(void)t;
+}
+extern "C" void tensor_sweep_intermediates(void) {
+}
+
 extern "C" void backend_reset_for_eval(void) {
 	tape_reset();
 	for (int i_ = 0; i_ < param_count(); i_++) {

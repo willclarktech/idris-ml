@@ -69,8 +69,10 @@ UserExecutorMemoryHygiene TapeExecutor where
   -- >>> GENERATED FROM ffi_manifest.py — gen-executor-instances.py >>>
   primEpochBegin           = prim__epochBeginTape
   primEpochEnd             = prim__epochEndTape
+  primKeepIntermediate     = prim__keepIntermediateTape
   primReleaseAllPersistent = prim__releaseAllPersistentTape
   primResetForEval         = prim__resetForEvalTape
+  primSweepIntermediates   = prim__sweepIntermediatesTape
   -- <<< END GENERATED <<<
 
 public export

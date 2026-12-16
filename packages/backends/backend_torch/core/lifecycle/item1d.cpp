@@ -6,7 +6,9 @@
  * Idris's `tvecToVector` (Backprop.idr) and backend-agnostic tests
  * see consistent indexing across backends. */
 #include "../../tensor.h"
+#include "../../training/decode_profile.h"
 
 extern "C" double tensor_item_1d(TensorHandle h, int idx) {
+	const OpClassScope scope(OpClass::Sampling);
 	return to_tensor(h)->flatten()[idx].cpu().item<double>();
 }

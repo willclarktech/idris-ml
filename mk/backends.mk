@@ -83,7 +83,7 @@ ifneq ($(filter torch,$(BACKEND_LIST)),)
 endif
 
 torch_CC := c++
-torch_CFLAGS := -std=c++17 -I$(TORCH_INC) -I$(TORCH_INC_API)
+torch_CFLAGS := -std=c++20 -I$(TORCH_INC) -I$(TORCH_INC_API)
 torch_LDFLAGS_Darwin := -L$(TORCH_LIB) -ltorch -ltorch_cpu -lc10 -Wl,-rpath,$(TORCH_LIB)
 # GNU ld defaults to --as-needed since binutils 2.x, which drops NEEDED
 # tags for libs whose symbols aren't *directly* referenced in our object

@@ -35,9 +35,11 @@
  * position cache_len + i and K_new gets RoPE at the same offset
  * before being concatenated into the cache. */
 #include "../../tensor.h"
+#include "../../training/decode_profile.h"
 
 extern "C" TensorHandle tensor_sdpa_2d(TensorHandle hq, TensorHandle hk, TensorHandle hv,
                                        int numHeads, int numKvHeads, int headDim, int isCausal) {
+	const OpClassScope scope(OpClass::Attention);
 	auto& q = *to_tensor(hq); // [q_seq,  numHeads   * headDim]
 	auto& k = *to_tensor(hk); // [kv_seq, numKvHeads * headDim]
 	auto& v = *to_tensor(hv); // [kv_seq, numKvHeads * headDim]

@@ -627,6 +627,12 @@ jobs:
         if: ${{ matrix.os == 'macos-latest' && !cancelled() }}
         run: make BACKEND=mlx test-unit-idris-ml
 
+      - name: Run multi-backend Idris suite (tape + torch, Ubuntu)
+        # The pair a Linux user builds: links tape and torch into one
+        # library and runs the cross-backend suites without mlx.
+        if: ${{ matrix.os == 'ubuntu-latest' && !cancelled() }}
+        run: make test-unit-multi-backend-linux
+
       - name: Run multi-backend Idris suite (macOS)
         # Adds Test.Transfer (cross-backend `toExecutor` smoke) +
         # Test.MultiExecutorRegistry (registry isolation invariant) on
@@ -1295,6 +1301,14 @@ jobs:
         # per-step glue that the single-forward gate can't see.
         if: ${{ env.HF_TOKEN != '' && !cancelled() }}
         run: make BACKEND=torch test-e2e-llama-generate-roundtrip
+
+      - name: HfLlama decode makes one host read a step (torch)
+        # Profiles the greedy decode on the tiny random Llama checkpoint
+        # built by make_tiny_llama.py and fails unless every step makes
+        # exactly one host read. Guards the on-device argmax: before it,
+        # each step read every logit to the host one at a time.
+        if: ${{ !cancelled() }}
+        run: make BACKEND=torch test-e2e-hfllama-decode-host-reads
 
       - name: Type-check LlamaInference example (torch)
         # `idris2 --check` over Example/LlamaInference.idr — catches

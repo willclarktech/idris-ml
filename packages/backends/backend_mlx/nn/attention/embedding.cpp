@@ -60,10 +60,11 @@ extern "C" TensorHandle tensor_embedding_2d(TensorHandle hweight, TensorHandle h
 static void mlx_replay_embedding(std::vector<mx::array>& pool, TapeEntry& e) {
 	int const out = e.result->pool_idx;
 	[[maybe_unused]] auto a = (e.arg1 != nullptr) ? pool[e.arg1->pool_idx] : kF32_ZERO();
-	[[maybe_unused]] auto b = (e.arg2 != nullptr) ? pool[e.arg2->pool_idx] : kF32_ZERO();
-	// a = weight, b = indices (int32), scalar_arg = embedDim
-	auto idx_int = mx::astype(b, mx::int32);
-	auto rows = mx::take(a, idx_int, 0);
+	// a = weight, scalar_arg = embedDim. The int32 indices are read from
+	// the tape entry, not the pool: `arg2_is_index` keeps them out of the
+	// vjp inputs. arg2 is always set (tensor_embedding appends it).
+	// NOLINTNEXTLINE(clang-analyzer-core.NonNullParamChecker)
+	auto rows = mx::take(a, e.arg2->data, 0);
 	pool[out] = mx::flatten(rows);
 }
 MLX_REGISTER_REPLAY(OP_EMBEDDING, mlx_replay_embedding)
@@ -71,8 +72,8 @@ MLX_REGISTER_REPLAY(OP_EMBEDDING, mlx_replay_embedding)
 static void mlx_replay_embedding_2d(std::vector<mx::array>& pool, TapeEntry& e) {
 	int const out = e.result->pool_idx;
 	[[maybe_unused]] auto a = (e.arg1 != nullptr) ? pool[e.arg1->pool_idx] : kF32_ZERO();
-	[[maybe_unused]] auto b = (e.arg2 != nullptr) ? pool[e.arg2->pool_idx] : kF32_ZERO();
-	auto idx_int = mx::astype(b, mx::int32);
-	pool[out] = mx::take(a, idx_int, 0);
+	// Indices as in mlx_replay_embedding: from the tape entry, not the pool.
+	// NOLINTNEXTLINE(clang-analyzer-core.NonNullParamChecker)
+	pool[out] = mx::take(a, e.arg2->data, 0);
 }
 MLX_REGISTER_REPLAY(OP_EMBEDDING_2D, mlx_replay_embedding_2d)

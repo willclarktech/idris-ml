@@ -13,7 +13,7 @@
 ||| non-learnable constants — `RoPETables` carries no `g` index —
 ||| independent of the model's grad mode.)
 |||
-||| Three modes (all share the cache-aware decode path —
+||| Four modes (all share the cache-aware decode path —
 ||| `genLoopCached`; the no-cache `genLoop` was dropped 2026-06-04
 ||| since it was correctness-equivalent and doubled Chez
 ||| elaboration cost):
@@ -34,11 +34,21 @@
 |||                           comparator asserts exact sequence
 |||                           match.
 |||
+|||   --prompt-ids <a,b,...>  Greedy-decode --num-tokens (default 8)
+|||                           from these token ids, without the
+|||                           tokenizer, and print every token id.
+|||                           The decode `make profile-hfllama-decode`
+|||                           measures.
+|||
 |||   (default)               User-facing demo. Reads --prompt (default
 |||                           "The capital of France is") and
 |||                           --num-tokens (default 8). Tokenize via
 |||                           the Tokenizer subprocess, greedy-decode N
 |||                           tokens, detokenize, print.
+|||
+||| `--model-dir <dir>` loads the model from another HF checkpoint
+||| directory (default `models/unsloth/Llama-3.2-1B`); the tokenizer
+||| still comes from `unsloth/Llama-3.2-1B`.
 |||
 ||| Pre-requisites (CI handles these via the make targets):
 |||   - `models/unsloth/Llama-3.2-1B/{config.json,model.safetensors}`
@@ -51,6 +61,7 @@ module Example.LlamaInference
 
 import Data.Fin
 import Data.List
+import Data.List1
 import Data.String
 import Data.Vect
 import System
@@ -154,29 +165,57 @@ runDumpTokens cfg tok model tables prompt numTokens = do
   traverse_ (putStrLn . show . finToNat) finalList
 
 ----------------------------------------------------------------------
+-- --prompt-ids mode (the decode the profile target measures)
+----------------------------------------------------------------------
+
+||| Greedy-decode from comma-separated token ids, skipping the
+||| tokenizer, and print every output token id one per line.
+runDecodeIds : (cfg : LlamaConfig)
+            -> LlamaModel cfg ExampleExecutor ExampleDType NoGrad
+            -> RoPETables MaxPos (headDim cfg) ExampleExecutor ExampleDType
+            -> (idsArg : String) -> (numTokens : Nat) -> IO ()
+runDecodeIds cfg model tables idsArg numTokens =
+  case traverse parseId (forget (split (== ',') idsArg)) of
+    Nothing => do
+      putStrLn ("ERR: --prompt-ids " ++ idsArg
+                ++ ": expected comma-separated token ids below the vocabulary size "
+                ++ show (vocabSize cfg))
+      exitFailure
+    Just promptList => do
+      finalList <- genLoopCached cfg model tables promptList numTokens
+      traverse_ (putStrLn . show . finToNat) finalList
+  where
+    parseId : String -> Maybe (Fin (vocabSize cfg))
+    parseId str = parsePositive {a=Nat} (trim str) >>= \n => natToFin n (vocabSize cfg)
+
+----------------------------------------------------------------------
 -- main
 ----------------------------------------------------------------------
 
-main : IO ()
-main = do
-  requireMachine {m = ChosenMachine}
-  args <- getArgs
-  let dumpHidden = elem "--dump-final-hidden" args
-  let dumpTokens = elem "--dump-tokens" args
-  t0 <- clockTime Monotonic
+||| The value after `flag` in argv, if any.
+extractOption : (flag : String) -> List String -> Maybe String
+extractOption flag (f :: v :: rest) = if f == flag then Just v else extractOption flag (v :: rest)
+extractOption _ _ = Nothing
 
-  -- Load the full Llama 3.2 1B state straight from the HF checkpoint
-  -- dir: fromPretrained reads config.json for the dims, builds the
-  -- model (146 params, ~1.2B values), and fills them from
-  -- model.safetensors (~2.5 GB BF16, cast-on-load to F32/F64). Tape
-  -- (F64-only) doesn't fit in 16 GB; the example targets F32 backends.
-  putStrLn "[stage] fromPretrained — reading config.json + 146-param state (~2.5 GB BF16)..."
-  Right (cfg ** model) <- fromPretrained {ex=ExampleExecutor} {dt=ExampleDType} {g=NoGrad} modelDir
-    | Left err => do
-        putStrLn ("ERR: fromPretrained " ++ modelDir ++ ": " ++ show err)
-        exitFailure
-  stageStamp "fromPretrained ok" t0
+buildTables : Clock Monotonic -> (cfg : LlamaConfig)
+           -> IO (RoPETables MaxPos (headDim cfg) ExampleExecutor ExampleDType)
+buildTables t0 cfg = do
+  -- Built once, reused across all forward passes / decode steps.
+  -- headDim + ropeBase come from the loaded config.
+  putStrLn "[stage] buildLlamaRoPETables — precomputing cos/sin tables..."
+  tables <- buildLlamaRoPETables {ex=ExampleExecutor} {dt=ExampleDType}
+                                  {maxPos  = MaxPos}
+                                  {headDim = headDim cfg}
+                                  (ropeBase cfg) llama32_1B_RopeScaling
+  stageStamp "buildLlamaRoPETables ok" t0
+  pure tables
 
+||| Every mode but --prompt-ids: probe the tokenizer, then run the mode.
+runWithTokenizer : Clock Monotonic -> List String -> (dumpHidden, dumpTokens : Bool)
+                -> (cfg : LlamaConfig)
+                -> LlamaModel cfg ExampleExecutor ExampleDType NoGrad
+                -> IO ()
+runWithTokenizer t0 args dumpHidden dumpTokens cfg model = do
   -- Probe the tokenizer (~1s subprocess). dump-hidden mode doesn't
   -- strictly need it, but probing keeps the failure semantics uniform.
   tokR <- mkTokenizer ModelRepo (vocabSize cfg)
@@ -194,14 +233,7 @@ main = do
     Right _ => pure ()
   stageStamp "tokenizer probe ok" t0
 
-  -- Build RoPE tables once (reused across all forward passes / decode
-  -- steps). headDim + ropeBase come from the loaded config.
-  putStrLn "[stage] buildLlamaRoPETables — precomputing cos/sin tables..."
-  tables <- buildLlamaRoPETables {ex=ExampleExecutor} {dt=ExampleDType}
-                                  {maxPos  = MaxPos}
-                                  {headDim = headDim cfg}
-                                  (ropeBase cfg) llama32_1B_RopeScaling
-  stageStamp "buildLlamaRoPETables ok" t0
+  tables <- buildTables t0 cfg
 
   if dumpHidden
     then do
@@ -248,3 +280,33 @@ main = do
             releaseAllPersistent {ex=ExampleExecutor}
             stageStamp "releaseAllPersistent done" t0
             pure ()
+
+main : IO ()
+main = do
+  requireMachine {m = ChosenMachine}
+  args <- getArgs
+  let dumpHidden = elem "--dump-final-hidden" args
+  let dumpTokens = elem "--dump-tokens" args
+  let dir = fromMaybe modelDir (extractOption "--model-dir" args)
+  t0 <- clockTime Monotonic
+
+  -- Load the full Llama 3.2 1B state straight from the HF checkpoint
+  -- dir: fromPretrained reads config.json for the dims, builds the
+  -- model (146 params, ~1.2B values), and fills them from
+  -- model.safetensors (~2.5 GB BF16, cast-on-load to F32/F64). Tape
+  -- (F64-only) doesn't fit in 16 GB; the example targets F32 backends.
+  putStrLn "[stage] fromPretrained — reading config.json + 146-param state (~2.5 GB BF16)..."
+  Right (cfg ** model) <- fromPretrained {ex=ExampleExecutor} {dt=ExampleDType} {g=NoGrad} dir
+    | Left err => do
+        putStrLn ("ERR: fromPretrained " ++ dir ++ ": " ++ show err)
+        exitFailure
+  stageStamp "fromPretrained ok" t0
+
+  case extractOption "--prompt-ids" args of
+    Just idsArg => do
+      tables <- buildTables t0 cfg
+      putStrLn "[stage] runDecodeIds — greedy decode from token ids..."
+      runDecodeIds cfg model tables idsArg (extractNumTokens 8 args)
+      stageStamp "runDecodeIds done" t0
+      releaseAllPersistent {ex=ExampleExecutor}
+    Nothing => runWithTokenizer t0 args dumpHidden dumpTokens cfg model

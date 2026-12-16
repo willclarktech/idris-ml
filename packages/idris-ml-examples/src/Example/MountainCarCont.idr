@@ -544,7 +544,7 @@ sacStepBatchedL q1Opt q2Opt actorOpt cfg
   case stepAllAutoResetMCC stepSrc envs0.envs actions epLens of
     (envs', rewards, bufferDones, isDones, newEpLens, stepSrc') => do
       liftIO1 (putSrc stepSrc')
-      liftIO1 $ do
+      liftIO1 $ Prelude.do
         pushAll buffer cfg.shaping envs0.envs actions rewards envs' bufferDones
         writeIORef envRef (MkVecEnv envs')
         writeIORef stepRef (stepCount + 1)
@@ -696,7 +696,7 @@ finalReportL cfg epochsDone (MkSAC (MkNets actor q1 q2 q1Tgt q2Tgt) _ _ _ _ _ _ 
   discard q2
   discard q1Tgt
   discard q2Tgt
-  liftIO1 $ do
+  liftIO1 $ Prelude.do
     let avgReturn = evalSum / cast (natToInteger nEval)
     putStrLn ""
     putStrLn $ "Eval (" ++ show nEval ++ " episodes, greedy): avg_return=" ++ show avgReturn

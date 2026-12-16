@@ -90,6 +90,12 @@ Further complication: interface methods that don't mention all three type parame
 
 Rather than fight the interface resolver, wrappers are exported as plain functions: `timeLimitedStep`, `recordedStep`, `normalizeObs`, `clipAction`, etc. Callers thread wrapper state manually. This is simpler, compiles faster, and matches the existing `Sampler`/`Generate`-style module idiom.
 
+### Known dynamics: a separate `ModelBasedEnv`, keyed by observation
+
+Planning methods (value and policy iteration) need an environment's transition probabilities, which only the toy-text envs can state. They live in `ModelBasedEnv`, a sub-interface of `Env`, rather than as a method on `Env`, so the classic-control envs do not have to implement a model they cannot give.
+
+`transitions : obs -> action -> List (Transition obs)` is keyed by observation, not state, as Gymnasium's `env.P[s][a]` is: a toy-text state carries its PRNG source, which has no place in a model, and a planner enumerates observations from `obsSpace`. This limits it to envs whose observation is the whole Markov state. Each `Transition` carries probability, reward, next observation and `Outcome`, so a planner knows where not to bootstrap. FrozenLake's `flStep` and `flTransitions` share the slip directions and the reward on arrival, so the model and the simulator cannot drift apart.
+
 ### Acrobot: semi-implicit Euler, not RK4
 
 Gymnasium uses RK4 with dt=0.2 for Acrobot. We use semi-implicit Euler with 4 substeps of dt=0.05. Implementation is ~20 lines vs ~60 for proper RK4, and the task + termination condition are identical. Trajectories diverge numerically from the Gymnasium reference; for RL training purposes this is fine, but it would break a byte-identical reference comparison.
@@ -2849,3 +2855,10 @@ example `.ipkg` files are not released and carry no version.
 
 No `.ipkg` in the repository bounds the version of a sibling it depends
 on; a bound added later follows the same lockstep version.
+
+## A decode frees each step's intermediates with a keep-and-sweep (2026-12-16)
+
+On torch every op's result is tracked as an intermediate and freed only by `free_intermediates`, which a decode never reached, so the live count grew by each step's op count. `resetForEval` frees too much: it would free the KV cache the next step reads, and on tape and mlx it resets the whole tape. Copying the cache to persistent handles each step would trade one leak for another, because torch never frees a persistent handle before exit.
+
+So `UserExecutorMemoryHygiene` has two more methods. `primKeepIntermediate` marks a handle, and `primSweepIntermediates` frees every unmarked intermediate and clears the marks. A kept handle stays tracked, so a step's old cache is freed by the sweep after the one that kept it, once the new cache has replaced it. `genLoopCached` keeps the cache (`keepKVCache`) and sweeps after each step. Torch frees; tape and mlx are no-ops, because tape's arena has no per-tensor free and mlx frees through handle refcounts.
+

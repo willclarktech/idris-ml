@@ -129,19 +129,42 @@ def _bit_accuracy(model: NtmModel, n_seqs: int = 10) -> float:
     return correct / total if total > 0 else 0.0
 
 
+RECALL_SEEDS = (42, 43, 44, 45, 46)
+RECALL_STEPS = 4000
+
+
+def _median(values: list[float]) -> float:
+    return sorted(values)[len(values) // 2]
+
+
 class TestNtmRecallConvergence:
-    """Tiny 2-item recall converges in ~3000 steps."""
+    """Tiny 2-item recall converges in ~4000 steps."""
 
     def test_tiny_recall_converges(self) -> None:
-        model, losses = _train_small_recall(3000)
+        """Median tail-avg loss over several seeds is clearly below the ~0.69 random baseline.
 
-        # Use tail average to smooth single-sequence noise
-        # Random baseline is ~0.69 (BCE); model should be clearly below
-        tail_avg = sum(losses[-50:]) / 50
-        assert tail_avg < 0.60, f"Tail-avg loss {tail_avg:.4f} should be < 0.60"
+        The step at which training leaves the random-baseline plateau varies by
+        seed and by kernel: at 3000 steps one seed is still at the baseline while
+        another is at 0.52. By 4000 steps every seed has left it, and the median
+        over five is not decided by one late seed.
+        """
+        tail_avgs: list[float] = []
+        accuracies: list[float] = []
+        for seed in RECALL_SEEDS:
+            model, losses = _train_small_recall(RECALL_STEPS, seed)
+            tail_avgs.append(sum(losses[-50:]) / 50)
+            accuracies.append(_bit_accuracy(model, n_seqs=10))
 
-        acc = _bit_accuracy(model, n_seqs=10)
-        assert acc > 0.55, f"Bit accuracy {acc:.2%} should be > 55%"
+        median_loss = _median(tail_avgs)
+        assert median_loss < 0.60, (
+            f"Recall median tail-avg loss {median_loss:.4f} should be < 0.60"
+            f" (all: {sorted(tail_avgs)})"
+        )
+
+        median_acc = _median(accuracies)
+        assert median_acc > 0.55, (
+            f"Median bit accuracy {median_acc:.2%} should be > 55% (all: {sorted(accuracies)})"
+        )
 
 
 class TestNtmRecallGradientFlow:

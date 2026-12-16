@@ -48,13 +48,18 @@ fcStart fc = (\ne => (startLine ne, startCol ne)) <$> isConcreteFC fc
 anchorAt : FC -> Int -> List Anchor
 anchorAt fc ccol = toList ((\(l, c) => (l, c, ccol)) <$> fcStart fc)
 
+-- The anchor walk recurses through concatMap over the compiler's syntax tree,
+-- which the totality checker cannot see is structurally smaller.
 mutual
+  covering
   collectDecls : (col : Int) -> List PDecl -> List Anchor
   collectDecls col = concatMap (collectDecl col)
 
+  covering
   collectDecl : (col : Int) -> PDecl -> List Anchor
   collectDecl col d = anchorAt d.fc col ++ collectBody col d.val
 
+  covering
   collectBody : (col : Int) -> PDeclNoFC -> List Anchor
   collectBody col (PDef cls)                              = concatMap (collectClause col) cls
   collectBody col (PData _ _ _ dd)                        = collectData col dd
@@ -69,6 +74,7 @@ mutual
   collectBody col (PNamespace _ ds) = collectDecls (col + 2) ds
   collectBody _   _                 = []
 
+  covering
   collectClause : (col : Int) -> PClause -> List Anchor
   collectClause col (MkPatClause fc _ _ wb) =
     anchorAt fc col ++ collectDecls (col + 4) wb
@@ -134,6 +140,7 @@ reflow deltas = go 0 0 (sortBy (\x, y => compare (fst x) (fst y)) deltas)
         advance c []                  = (c, [])
 
 export
+covering
 reindent : String -> String
 reindent src = case parseModule src of
   Nothing => src

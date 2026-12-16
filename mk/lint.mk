@@ -28,7 +28,8 @@
         test-integration-typegate-linear-model \
         test-integration-typegate-seq-shape \
         test-integration-lint-prim-ratchet \
-        test-integration-lint-env-reset-literals lint-idris-total
+        test-integration-lint-env-reset-literals lint-idris-total \
+        check-elab-budget
 
 rename-headers:
 	@python3 scripts/codegen/gen-rename-headers.py
@@ -440,3 +441,32 @@ test-integration-typegate-linear-model: install
 test-integration-typegate-seq-shape: install
 	@chmod +x ./scripts/check-seq-shape-gate.sh
 	@IDRIS2_LOCAL=$(IDRIS2_LOCAL) ./scripts/check-seq-shape-gate.sh
+
+# Gate: no module takes more than ELAB_BUDGET_SECONDS to elaborate. A new
+# unqualified `do` block under Control.Linear.LIO makes the elaborator keep
+# both (>>=) candidates at every statement, which took six example modules
+# from seconds to minutes and nothing failed. Each package is built cold in
+# a fresh build directory (a warm module prints no timing and a failed run
+# would leave its own cache behind), so the run costs several minutes and is
+# not part of `check-all`. The script's fixture tests run first.
+#
+# 180 s, chosen from the cold `--timing 1` table after the slow-example
+# fixes (tape, a slow machine): the slowest modules are Example.Mnist at
+# 54.6 s and 86.8 s on two runs, Example.Sac 30.3 s and Example.MountainCarCont
+# 26.2 s, and no library module is over 11 s. Twice the slowest run leaves
+# room for a slower machine; a module that regresses to minutes (Example.Gpt
+# with its fix reverted took 347 s) is far over it.
+ELAB_BUDGET_SECONDS := 180
+ELAB_BUDGET_DIR := $(CURDIR)/$(BUILD)/elab-budget
+
+check-elab-budget: install-core install-gym install-transformers $(BUILDCONFIG_IDR)
+	@python3 scripts/tests/test_check_elab_budget.py
+	@rm -rf $(ELAB_BUDGET_DIR) && mkdir -p $(ELAB_BUDGET_DIR)
+	@for pkg in idris-ml idris-gym idris-transformers idris-ml-examples; do \
+		echo "check-elab-budget: elaborating $$pkg cold"; \
+		(cd packages/$$pkg && IDRIS2_PREFIX=$(IDRIS2_LOCAL) $(IDRIS2) --timing 1 \
+			--build-dir $(ELAB_BUDGET_DIR)/ttc-$$pkg --build $$pkg.ipkg) \
+			> $(ELAB_BUDGET_DIR)/$$pkg.log 2>&1 \
+			|| { tail -40 $(ELAB_BUDGET_DIR)/$$pkg.log; exit 1; }; \
+	done
+	@python3 scripts/check-elab-budget.py $(ELAB_BUDGET_SECONDS) $(ELAB_BUDGET_DIR)/*.log

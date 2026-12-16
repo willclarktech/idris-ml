@@ -132,6 +132,7 @@ check-notebook: install-core
 # `check-examples` wall-clock (~20-60 min cold; warm is faster).
 # For a quicker preflight that skips the per-example elaboration, use
 # `check` (libraries only, a few minutes).
+# check-elab-budget is left out: it builds every package cold, about 8 minutes.
 check-all: check check-examples lint-idris-total check-changelog
 
 # A change under packages/ adds a knope change file under .changeset/ (see AGENTS.md).

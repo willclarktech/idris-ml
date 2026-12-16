@@ -98,3 +98,13 @@ appendKV (Filled len k v) newK newV = do
   k' <- tconcat2dAxis0 k newK
   v' <- tconcat2dAxis0 v newV
   pure (Filled (len + s) k' v')
+
+||| Keep the cache's K and V through the next `sweepIntermediates`, so
+||| a decode can free each step's other intermediates.
+public export
+keepKVCache : {0 ex : Executor} -> UserExecutorTraining ex =>
+              KVCache kvOut ex dt -> IO ()
+keepKVCache Empty          = pure ()
+keepKVCache (Filled _ k v) = do
+  keepIntermediate k
+  keepIntermediate v

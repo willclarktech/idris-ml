@@ -118,15 +118,18 @@ alignGroup grp =
 ||| result through `safeReformat`.
 alignWith : (match : Token -> Bool) -> (okPre : List Token -> Bool) ->
             (extends : String -> String -> Bool) -> String -> String
-alignWith match okPre extends src = concat (map (++ "\n") (go (lines src)))
+alignWith match okPre extends src = concat (map (++ "\n") (go (length (lines src)) (lines src)))
   where
     key : String -> Maybe (Nat, Nat)
     key = locTok match okPre
 
-    go : List String -> List String
-    go []        = []
-    go (l :: ls) = case key l of
-      Nothing => l :: go ls
+    -- Fuel (one step per input line) makes the recursion structural:
+    -- `rest` is a suffix, which the totality checker cannot see.
+    go : Nat -> List String -> List String
+    go Z _             = []
+    go _ []            = []
+    go (S fuel) (l :: ls) = case key l of
+      Nothing => l :: go fuel ls
       Just _  =>
         let ind = leadingSpaces l
             isMember : String -> Bool
@@ -135,8 +138,8 @@ alignWith match okPre extends src = concat (map (++ "\n") (go (lines src)))
             rest       = drop (length run `minus` 1) ls
             withCols   = mapMaybe (\x => map (\(c, w) => (x, c, w)) (key x)) run
         in if length run >= 2
-             then alignGroup withCols ++ go rest
-             else l :: go ls
+             then alignGroup withCols ++ go fuel rest
+             else l :: go fuel ls
 
 ||| Align type-annotation colons across consecutive same-indent annotation
 ||| lines (record fields, data constructors, adjacent signatures).

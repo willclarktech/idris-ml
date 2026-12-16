@@ -1,5 +1,7 @@
 module Test.ToyText.FrozenLake
 
+import Data.List
+
 import Gym.Env
 import Gym.Rng
 import Gym.ToyText.FrozenLake
@@ -14,6 +16,34 @@ stateOf (_, s, _, _) = s
 
 outcomeOf : (Double, FLState, Outcome, Info) -> Outcome
 outcomeOf (_, _, o, _) = o
+
+summary : Transition Nat -> (Double, Double, Nat, Outcome)
+summary t = (t.probability, t.reward, t.next, t.outcome)
+
+sameSummary : (Double, Double, Nat, Outcome) -> (Double, Double, Nat, Outcome) -> Bool
+sameSummary (p, r, n, o) (p', r', n', o') =
+  abs (p - p') < 1.0e-12 && r == r' && n == n' && o == o'
+
+sameSummaries : List (Double, Double, Nat, Outcome) -> List (Double, Double, Nat, Outcome) -> Bool
+sameSummaries xs ys = length xs == length ys && all (uncurry sameSummary) (zip xs ys)
+
+-- The `ModelBasedEnv` instance (slippery), with its action type pinned.
+model : Nat -> Nat -> List (Transition Nat)
+model = transitions {state=FLState}
+
+nonTerminal : List Nat
+nonTerminal = [0, 1, 2, 3, 4, 6, 8, 9, 10, 13, 14]
+
+-- A non-slippery transition is the one result `flStep` gives.
+matchesStep : Nat -> Nat -> Bool
+matchesStep pos a =
+  let st = { flPos := pos } (fst (initFL False (Seeded 42)))
+      (r, st', o, _) = flStep st a
+  in sameSummaries (map summary (flTransitions False pos a)) [(1.0, r, st'.flPos, o)]
+
+sumsToOne : Nat -> Nat -> Bool
+sumsToOne pos a =
+  abs (sum (map (.probability) (model pos a)) - 1.0) < 1.0e-12
 
 -- Count samples where the stepped outcome goes "right" (pos = start + 1) vs other.
 -- Start at position 0. Action = right (2). With slip, 1/3 chance each of
@@ -59,6 +89,30 @@ tests =
       let rights = countRights (Seeded 7) 300 0
           frac = cast {to=Double} (cast {to=Integer} rights) / 300.0
       in abs (frac - 0.333333) < 0.15
+
+  , check "slippery transitions right from start: right, down, up at 1/3" $
+      sameSummaries (map summary (model 0 2))
+        [ (1.0 / 3.0, 0.0, 1, Continue)
+        , (1.0 / 3.0, 0.0, 4, Continue)
+        , (1.0 / 3.0, 0.0, 0, Continue)
+        ]
+
+  , check "slippery transition into the goal pays 1 and terminates" $
+      sameSummaries (map summary (model 14 2))
+        [ (1.0 / 3.0, 1.0, 15, Terminated)
+        , (1.0 / 3.0, 0.0, 14, Continue)
+        , (1.0 / 3.0, 0.0, 10, Continue)
+        ]
+
+  , check "slippery transition probabilities sum to 1 everywhere" $
+      all (\pos => all (sumsToOne pos) [0, 1, 2, 3]) [0 .. 15]
+
+  , check "non-slippery transitions agree with flStep" $
+      all (\pos => all (matchesStep pos) [0, 1, 2, 3]) nonTerminal
+
+  , check "a hole is absorbing" $
+      sameSummaries (map summary (model 5 1))
+        [(1.0, 0.0, 5, Terminated)]
 
   , check "obsSpace Discrete 16" $
       case obsSpace {state=FLState} {action=Nat} {obs=Nat} of

@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <sys/time.h>
 #include "../tensor.h"
+#include "decode_profile.h"
 #include "profiling.h"
 
 double prof_backward_ms_torch = 0;
@@ -36,12 +37,15 @@ extern "C" void backend_profile_reset(void) {
 /* Op-submission counter. Bumped at every from_tensor() call
  * (see intermediates.cpp), which is the choke point every per-op kernel
  * passes through to wrap its at::Tensor result. Reset between forward
- * passes to isolate per-forward op counts; reads as int64. */
+ * passes to isolate per-forward op counts; reads as int64. The pair also
+ * bounds one step of the decode profile (decode_profile.h). */
 extern "C" void tensor_perf_reset(void) {
 	prof_op_count_torch = 0;
+	decode_profile_step_begin();
 }
 
 extern "C" long tensor_perf_op_count(void) {
+	decode_profile_step_end(prof_op_count_torch);
 	return prof_op_count_torch;
 }
 

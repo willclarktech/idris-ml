@@ -194,6 +194,15 @@ interface UserExecutorCore ex => UserExecutorMemoryHygiene (0 ex : Executor) whe
   ||| training (clobbers param grads). Wraps the existing C
   ||| `backend_reset_for_eval` symbol.
   primResetForEval : PrimIO ()
+  ||| Mark a tensor handle to survive the next `primSweepIntermediates`.
+  primKeepIntermediate : AnyPtr -> PrimIO ()
+  ||| Free every intermediate not marked by `primKeepIntermediate` since
+  ||| the last sweep, then clear the marks. A kept handle stays tracked,
+  ||| so a later sweep frees it unless it is kept again. For a loop that
+  ||| carries state between steps (a decode's KV cache), where
+  ||| `primResetForEval` would free the state too. Torch frees; tape and
+  ||| mlx are no-ops.
+  primSweepIntermediates : PrimIO ()
 
 ||| Opt-in diagnostics slice. Handle-count reporting (live + peak) and
 ||| op-submission counters. All three in-tree backends implement it;

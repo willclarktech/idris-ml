@@ -70,7 +70,7 @@ genStepCached cfg model tables caches toksList = do
                                  {maxPos       = MaxPos}
                                  (rmsNormEps cfg) model tables caches inputIds
       lastRow <- trowSelect logits (cast {to=Int} curLen - 1)
-      nextN   <- argmaxRow (vocabSize cfg) lastRow.tensorPtr
+      nextN   <- argmaxRow lastRow.tensorPtr
       pure (caches', natToFin nextN (vocabSize cfg))
 
 ||| Cache-aware greedy decode — the canonical (and only) generation
@@ -107,6 +107,8 @@ genLoopCached cfg model tables prompt remaining =
       (caches', mNext) <- genStepCached cfg model tables caches feed
       ops <- perfOpCount {ex=ExampleExecutor}
       putStrLn ("[perf] step " ++ show (length acc) ++ ": " ++ show ops ++ " ops")
+      traverse_ keepKVCache caches'
+      sweepIntermediates {ex=ExampleExecutor}
       case mNext of
         Nothing => do
           putStrLn "  (argmax produced out-of-range token; stopping)"

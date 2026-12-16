@@ -48,6 +48,7 @@ step-oracle gate uses the same flag to replay the PyTorch reference's draws
 | REINFORCE / A2C / PPO | Policy-gradient & actor-critic on CartPole | `make example-reinforce` · `example-a2c` · `example-ppo` |
 | DQN / Double DQN / SAC | Value-based & off-policy control | `make example-dqn` · `example-double-dqn` · `example-sac` |
 | Q-Learning / SARSA / Monte Carlo | Tabular methods | `make example-q-learning` · `example-sarsa` · `example-monte-carlo` |
+| Value iteration | Model-based planning on FrozenLake's transition probabilities | `make example-value-iteration` |
 | FrozenLake / Taxi / MountainCar | Classic environments | `make example-frozen-lake` · `example-taxi` · `example-mountain-car` |
 
 ## Demos & benchmarks

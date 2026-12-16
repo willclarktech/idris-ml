@@ -30,7 +30,9 @@ import Libraries.Text.Bounded
 import Parser.Lexer.Source
 import Parser.Source
 
-%default total
+-- The compiler API (parser, Show for its syntax tree) is not total, so
+-- everything that calls it can only be covering.
+%default covering
 
 tokShow : WithBounds Token -> String
 tokShow t = show t.val

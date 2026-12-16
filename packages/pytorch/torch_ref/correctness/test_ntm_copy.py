@@ -55,26 +55,36 @@ class TestNtmCopyQuick:
         assert target_seq.shape == (5, 8)  # 5 data vectors, 8 bits
 
 
+COPY_SEEDS = (42, 43, 44, 45, 46)
+
+
+def _copy_tail_avg(seed: int) -> float:
+    """Train the small copy task for 1500 steps; mean loss of the last 50."""
+    torch.manual_seed(seed)  # pyright: ignore[reportUnknownMemberType]  # seed param untyped
+    random.seed(seed)
+
+    cfg = _copy_config(seq_width=4, lr=1e-3)
+    model = NtmModel(cfg)
+    optimizer = torch.optim.Adam(model.parameters(), lr=cfg.lr)
+
+    losses: list[float] = []
+    for _ in range(1500):
+        seq_len = random.randint(1, 3)
+        input_seq, target_seq = generate_copy_sequence(seq_len, cfg.output_width)
+        loss, _ = train_ntm_step(model, input_seq, target_seq, optimizer)
+        losses.append(loss)
+    return sum(losses[-50:]) / 50
+
+
 class TestNtmCopyConvergence:
     """Small copy task converges fast as sanity baseline."""
 
     def test_small_copy_converges(self) -> None:
-        """Copy with short sequences should reach low loss in 1500 steps."""
-        torch.manual_seed(42)  # pyright: ignore[reportUnknownMemberType]  # seed param untyped
-        random.seed(42)
+        """Median tail-avg loss over several seeds is well below the ~0.69 random baseline.
 
-        cfg = _copy_config(seq_width=4, lr=1e-3)
-        model = NtmModel(cfg)
-        optimizer = torch.optim.Adam(model.parameters(), lr=cfg.lr)
-
-        losses: list[float] = []
-        for _ in range(1500):
-            seq_len = random.randint(1, 3)
-            input_seq, target_seq = generate_copy_sequence(seq_len, cfg.output_width)
-            loss, _ = train_ntm_step(model, input_seq, target_seq, optimizer)
-            losses.append(loss)
-
-        # Use average of last 50 steps to smooth single-sequence noise
-        # Random baseline is ~0.69 (BCE); model should be well below
-        tail_avg = sum(losses[-50:]) / 50
-        assert tail_avg < 0.3, f"Copy tail-avg loss {tail_avg:.4f} should be < 0.3"
+        One seed's tail average moves by about 0.001 between CPU kernels, so a
+        single seeded run sits too near the bar to be stable across runners.
+        """
+        tail_avgs = sorted(_copy_tail_avg(seed) for seed in COPY_SEEDS)
+        median = tail_avgs[len(tail_avgs) // 2]
+        assert median < 0.3, f"Copy median tail-avg loss {median:.4f} should be < 0.3 (all: {tail_avgs})"

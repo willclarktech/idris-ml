@@ -15,9 +15,11 @@
  * still queues an MTLCommandBuffer per embedding lookup, contributing
  * to the per-op submission overhead the op-submission diagnostic measures. */
 #include "../../tensor.h"
+#include "../../training/decode_profile.h"
 
 extern "C" TensorHandle tensor_embedding(TensorHandle hweight, TensorHandle hindices, int n,
                                          int embedDim) {
+	const OpClassScope scope(OpClass::Embedding);
 	(void)n;
 	(void)embedDim;
 	auto& weight = *to_tensor(hweight);
@@ -36,6 +38,7 @@ extern "C" TensorHandle tensor_embedding(TensorHandle hweight, TensorHandle hind
  * primReshape2d when they use this. */
 extern "C" TensorHandle tensor_embedding_2d(TensorHandle hweight, TensorHandle hindices, int n,
                                             int embedDim) {
+	const OpClassScope scope(OpClass::Embedding);
 	(void)n;
 	(void)embedDim;
 	auto& weight = *to_tensor(hweight);

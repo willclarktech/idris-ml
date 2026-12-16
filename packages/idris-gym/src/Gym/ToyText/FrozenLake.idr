@@ -1,5 +1,6 @@
 module Gym.ToyText.FrozenLake
 
+import Data.Fin
 import Data.Vect
 
 import Random.Source
@@ -95,31 +96,36 @@ moveDet pos action =
                    _ => (r - 1, c    )  -- up
   in (clampRow r', clampCol c')
 
+-- A slippery step goes the intended way or turns to either side of it,
+-- each with probability 1/3.
+slipDirections : Nat -> Vect 3 Nat
+slipDirections 0 = [0, 3, 1]   -- left: left, up, down
+slipDirections 1 = [1, 0, 2]   -- down: down, left, right
+slipDirections 2 = [2, 1, 3]   -- right: right, down, up
+slipDirections a = [a, 2, 0]   -- up: up, right, left
+
 -- For a slippery step, resolve the actual direction taken.
 slipAction : Source -> Nat -> (Nat, Source)
 slipAction seed intended =
   let (choice, seed') = nextNat seed 3
-      -- 0 -> intended; 1 -> left perpendicular; 2 -> right perpendicular
-      actual : Nat
-      actual = case choice of
-                 0 => intended
-                 1 => case intended of
-                        0 => 3   -- left -> up
-                        1 => 0   -- down -> left
-                        2 => 1   -- right -> down
-                        _ => 2   -- up -> right
-                 _ => case intended of
-                        0 => 1   -- left -> down
-                        1 => 2   -- down -> right
-                        2 => 3   -- right -> up
-                        _ => 0   -- up -> left
-  in (actual, seed')
+  in (index (restrict 2 (cast choice)) (slipDirections intended), seed')
 
 tileAt : Vect 16 Tile -> Nat -> Tile
 tileAt m p =
   case natToFin p 16 of
     Just ix => index ix m
     Nothing => Frozen   -- unreachable when positions stay in bounds
+
+-- Reward and outcome of arriving on position `pos`.
+arrive : Vect 16 Tile -> Nat -> (Double, Outcome)
+arrive m pos =
+  case tileAt m pos of
+    Goal => (1.0, Terminated)
+    Hole => (0.0, Terminated)
+    _    => (0.0, Continue)
+
+moveTo : Nat -> Nat -> Nat
+moveTo pos action = let (r, c) = moveDet pos action in encodeRC r c
 
 ||| One step.
 export
@@ -128,18 +134,32 @@ flStep s action =
   let (act, seed') = if s.flSlippery
                         then slipAction s.flSeed action
                         else (action, s.flSeed)
-      (rn, cn) = moveDet s.flPos act
-      pos'     = encodeRC rn cn
-      s'       = { flPos := pos', flSeed := seed' } s
-  in case tileAt s.flMap pos' of
-       Goal => (1.0, s', Terminated, [])
-       Hole => (0.0, s', Terminated, [])
-       _    => (0.0, s', Continue, [])
+      pos'          = moveTo s.flPos act
+      s'            = { flPos := pos', flSeed := seed' } s
+      (reward, out) = arrive s.flMap pos'
+  in (reward, s', out, [])
 
 ||| Observation: current position (0..15).
 export
 flObserve : FLState -> Nat
 flObserve s = s.flPos
+
+||| Every possible result of `action` from position `pos`: the model behind
+||| `flStep`, in the shape of Gymnasium's `env.P[pos][action]`. A hole or
+||| the goal is absorbing: it stays put, pays nothing, and is terminal.
+export
+flTransitions : Bool -> Nat -> Nat -> List (Transition Nat)
+flTransitions slip pos action =
+  case tileAt defaultMap pos of
+    Goal => [MkTransition 1.0 0.0 pos Terminated]
+    Hole => [MkTransition 1.0 0.0 pos Terminated]
+    _    =>
+      let directions = if slip then toList (slipDirections action) else [action]
+          p          = 1.0 / cast (length directions)
+      in map (\d => let pos'          = moveTo pos d
+                        (reward, out) = arrive defaultMap pos'
+                    in MkTransition p reward pos' out)
+             directions
 
 public export
 Env FLState Nat Nat where
@@ -149,3 +169,7 @@ Env FLState Nat Nat where
   actionSpace      = Discrete 4
   obsSpace         = Discrete 16
   defaultTimeLimit = Nothing
+
+public export
+ModelBasedEnv FLState Nat Nat where
+  transitions = flTransitions True

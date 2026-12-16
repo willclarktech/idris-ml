@@ -266,6 +266,12 @@ prim__releaseAllPersistentMlx : PrimIO ()
 %foreign "C:backend_reset_for_eval_mlx,libidrisml"
 export
 prim__resetForEvalMlx : PrimIO ()
+%foreign "scheme:(lambda (a0)  (when (not (top-level-bound? 'idris-ffi-tensor-keep-intermediate-mlx)) (set-top-level-value! 'idris-ffi-tensor-keep-intermediate-mlx (foreign-procedure \"tensor_keep_intermediate_mlx\" (void*) void))) ((top-level-value 'idris-ffi-tensor-keep-intermediate-mlx) (vector-ref a0 2)))"
+export
+prim__keepIntermediateMlx : AnyPtr -> PrimIO ()
+%foreign "scheme:(lambda ()  (when (not (top-level-bound? 'idris-ffi-tensor-sweep-intermediates-mlx)) (set-top-level-value! 'idris-ffi-tensor-sweep-intermediates-mlx (foreign-procedure \"tensor_sweep_intermediates_mlx\" () void))) ((top-level-value 'idris-ffi-tensor-sweep-intermediates-mlx) ))"
+export
+prim__sweepIntermediatesMlx : PrimIO ()
 %foreign "scheme:(lambda ()  (when (not (top-level-bound? 'idris-ffi-tensor-live-count-mlx)) (set-top-level-value! 'idris-ffi-tensor-live-count-mlx (foreign-procedure \"tensor_live_count_mlx\" () int))) ((top-level-value 'idris-ffi-tensor-live-count-mlx) ))"
 export
 prim__liveCountMlx : PrimIO Int

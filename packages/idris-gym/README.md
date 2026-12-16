@@ -24,6 +24,19 @@ replay buffers; deterministic envs pass it through unchanged. `Outcome` is
 `Continue | Terminated | Truncated` — the Gymnasium v0.26+ split that matters for value-function
 bootstrapping (bootstrap on the next state for `Truncated`, not `Terminated`).
 
+## Known dynamics: `ModelBasedEnv`
+
+An environment whose transition probabilities are known also implements `ModelBasedEnv`, the
+counterpart of Gymnasium's toy-text `env.P[s][a]`, for planning methods such as value iteration:
+
+```idris
+interface Env state action obs => ModelBasedEnv state action obs where
+  transitions : obs -> action -> List (Transition obs)  -- probability, reward, next, outcome
+```
+
+It is keyed by observation, so it fits environments whose observation is the whole state.
+FrozenLake implements it; `make example-value-iteration` plans on it.
+
 ## Environment catalog
 
 | Family | Environments |

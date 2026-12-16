@@ -33,4 +33,18 @@ ENTRIES = {
         c_symbol="backend_reset_for_eval",
         mlx="direct",
     ),
+    "tensor_keep_intermediate": Entry(
+        args=("T",),
+        ret="v",
+        slice="UserExecutorMemoryHygiene",
+        idris_method="primKeepIntermediate",
+        mlx="direct",
+    ),
+    "tensor_sweep_intermediates": Entry(
+        args=(),
+        ret="v",
+        slice="UserExecutorMemoryHygiene",
+        idris_method="primSweepIntermediates",
+        mlx="direct",
+    ),
 }

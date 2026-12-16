@@ -553,6 +553,17 @@ int tensor_live_count(void);
 int tensor_peak_live_count(void);
 void backend_reset_for_eval(void); /* reset tape + arena for clean eval forward */
 
+/* Step-scoped free for inference loops that carry state between steps
+ * (a decode's KV cache). `tensor_keep_intermediate` marks a handle to
+ * survive the next `tensor_sweep_intermediates`, which frees every other
+ * intermediate and clears the marks; a kept handle stays tracked, so the
+ * sweep after the one that kept it frees it unless it is kept again.
+ * The marks are a set of live handles, so they are bounded by the live
+ * count. Torch frees; tape and mlx are no-ops (tape's arena has no
+ * per-tensor free, and mlx frees through handle refcounts). */
+void tensor_keep_intermediate(TensorHandle t);
+void tensor_sweep_intermediates(void);
+
 /* Backend-controlled teardown helper. Inference programs that complete
  * with thousands of live `at::Tensor*` / `mlx::array` allocations hit a
  * libtorch CPUAllocator / OS-cleanup tail of up to tens of minutes at

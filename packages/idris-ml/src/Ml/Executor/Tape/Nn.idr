@@ -267,6 +267,12 @@ prim__releaseAllPersistentTape : PrimIO ()
 %foreign "C:backend_reset_for_eval_tape,libidrisml"
 export
 prim__resetForEvalTape : PrimIO ()
+%foreign "scheme:(lambda (a0)  (when (not (top-level-bound? 'idris-ffi-tensor-keep-intermediate-tape)) (set-top-level-value! 'idris-ffi-tensor-keep-intermediate-tape (foreign-procedure \"tensor_keep_intermediate_tape\" (void*) void))) ((top-level-value 'idris-ffi-tensor-keep-intermediate-tape) (vector-ref a0 2)))"
+export
+prim__keepIntermediateTape : AnyPtr -> PrimIO ()
+%foreign "scheme:(lambda ()  (when (not (top-level-bound? 'idris-ffi-tensor-sweep-intermediates-tape)) (set-top-level-value! 'idris-ffi-tensor-sweep-intermediates-tape (foreign-procedure \"tensor_sweep_intermediates_tape\" () void))) ((top-level-value 'idris-ffi-tensor-sweep-intermediates-tape) ))"
+export
+prim__sweepIntermediatesTape : PrimIO ()
 %foreign "scheme:(lambda ()  (when (not (top-level-bound? 'idris-ffi-tensor-live-count-tape)) (set-top-level-value! 'idris-ffi-tensor-live-count-tape (foreign-procedure \"tensor_live_count_tape\" () int))) ((top-level-value 'idris-ffi-tensor-live-count-tape) ))"
 export
 prim__liveCountTape : PrimIO Int

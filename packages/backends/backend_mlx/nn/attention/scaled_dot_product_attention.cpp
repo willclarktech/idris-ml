@@ -52,11 +52,10 @@ extern "C" TensorHandle tensor_sdpa_2d_mlx_streamed(TensorHandle hq, TensorHandl
 	// mlx::fast::scaled_dot_product_attention in the pinned mlx
 	// version (see packages/pytorch/.venv/.../mlx/include/mlx/fast.h)
 	// only accepts a string `mask_mode`, not an explicit array mask.
-	// window_size -1 means no sliding window. We trust mask_mode="causal" to do the right lower-right
-	// alignment under asymmetric q_seq != kv_seq (newer mlx kernel
-	// documentation makes this promise; mlx==0.32.5 is the pin). If a token-sequence gate
-	// ever fails on mlx-gpu with the cache-aware decode the way
-	// torch-cpu math-impl did 2026-06-04, the fix is either an mlx
+	// window_size -1 means no sliding window. We trust mask_mode="causal" to do the right
+	// lower-right alignment under asymmetric q_seq != kv_seq (newer mlx kernel documentation makes
+	// this promise; mlx==0.32.5 is the pin). If a token-sequence gate ever fails on mlx-gpu with
+	// the cache-aware decode the way torch-cpu math-impl did 2026-06-04, the fix is either an mlx
 	// version bump or a hand-rolled `mm(softmax(scale*mm(Q, K^T) +
 	// mask), V)` path here. Until then, trust the docs.
 	std::string const mask_mode = (isCausal != 0) ? "causal" : "";

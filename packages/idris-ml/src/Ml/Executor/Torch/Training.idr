@@ -69,8 +69,10 @@ public export
   -- >>> GENERATED FROM ffi_manifest.py — gen-executor-instances.py >>>
   primEpochBegin           = prim__epochBeginTorch
   primEpochEnd             = prim__epochEndTorch
+  primKeepIntermediate     = prim__keepIntermediateTorch
   primReleaseAllPersistent = prim__releaseAllPersistentTorch
   primResetForEval         = prim__resetForEvalTorch
+  primSweepIntermediates   = prim__sweepIntermediatesTorch
   -- <<< END GENERATED <<<
 
 public export

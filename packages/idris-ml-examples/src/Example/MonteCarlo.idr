@@ -261,7 +261,7 @@ main = do
     let (MkBang (epochsDone, _) # (q, n)) = infallible result
 
     (winRate, avgReward) <- liftIO1 (evalN q 10000 0 0.0 0.0 0.0)
-    liftIO1 $ do
+    liftIO1 $ Prelude.do
       putStrLn ""
       putStrLn $ "Eval (10000 hands, greedy): win_rate=" ++ show winRate
                ++ " avg_reward=" ++ show avgReward

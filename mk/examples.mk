@@ -22,7 +22,9 @@
         example-bitnet-inference test-e2e-bitnet-roundtrip \
         test-e2e-gpt2-roundtrip test-e2e-llama-roundtrip \
         test-e2e-llama-generate-roundtrip \
-        test-e2e-transformers-oracle-llama-generate example-rnn \
+        test-e2e-transformers-oracle-llama-generate \
+        profile-hfllama-decode test-e2e-hfllama-decode-host-reads \
+        example-rnn \
         example-lstm example-gru example-bring-your-own example-ntm-copy \
         example-ntm-associative-recall example-dnc-copy \
         example-dnc-recall example-transformer example-tcast-demo \
@@ -31,7 +33,7 @@
         example-mlx-stream-demo example-gpt example-gpt-full \
         example-mnist example-seq-classify example-reinforce \
         example-q-learning example-sarsa example-monte-carlo \
-        example-frozen-lake example-taxi example-dqn example-double-dqn \
+        example-frozen-lake example-value-iteration example-taxi example-dqn example-double-dqn \
         example-mountain-car example-mountain-car-cont example-a2c \
         example-ppo example-sac example-transfer example-precision-demo \
         example-checkpoint example-checkpoint-demo example-matmul-bench \
@@ -411,6 +413,42 @@ test-e2e-transformers-oracle-llama-generate: $(HF_MODELS_DIR)/unsloth/Llama-3.2-
 	cd packages/pytorch && uv run pytest \
 		../idris-transformers/scripts/test_save_oracle_llama_generate.py -v
 
+# Where HfLlama's decode spends its time and memory
+# (docs/develop/hfllama-decode-gap.md): greedy-decode
+# HFLLAMA_PROFILE_TOKENS tokens from HFLLAMA_PROMPT_IDS, the Llama 3 ids
+# of "The capital of France is" with BOS, with the torch backend's decode
+# profile on (backend_torch/training/decode_profile.h). Writes
+# HFLLAMA_PROFILE_OUT and prints its table to stderr.
+# HFLLAMA_MODEL_DIR=$(BUILD)/tiny-llama swaps in a tiny random checkpoint
+# for a CPU smoke run; its vocabulary is 256, so give it ids below that.
+HFLLAMA_MODEL_DIR ?= $(HF_MODELS_DIR)/unsloth/Llama-3.2-1B
+HFLLAMA_PROMPT_IDS ?= 128000,791,6864,315,9822,374
+HFLLAMA_PROFILE_TOKENS ?= 8
+HFLLAMA_PROFILE_MEASURES ?= all
+HFLLAMA_PROFILE_OUT ?= $(BUILD)/hfllama-decode-profile.json
+
+profile-hfllama-decode: install $(HFLLAMA_MODEL_DIR)/config.json
+	@test "$(PRIMARY)" = torch || { echo "profile-hfllama-decode: the decode profile lives in the torch backend; run with BACKEND=torch (got $(PRIMARY))" >&2; exit 1; }
+	$(IDRIS2) $(IDRIS_FLAGS) -o llama-inference $(EXAMPLE_SRC)/Example/LlamaInference.idr
+	cp $(LIB) $(BUILD)/exec/llama-inference_app/
+	IDRISML_DECODE_PROFILE=$(HFLLAMA_PROFILE_MEASURES) IDRISML_DECODE_PROFILE_OUT=$(HFLLAMA_PROFILE_OUT) \
+		./$(BUILD)/exec/llama-inference --model-dir $(HFLLAMA_MODEL_DIR) \
+		--prompt-ids $(HFLLAMA_PROMPT_IDS) --num-tokens $(HFLLAMA_PROFILE_TOKENS)
+
+# The greedy decode's argmax stays on the device: one host read a step,
+# the winning index, not one per vocabulary entry. Runs the profile on
+# the tiny checkpoint and fails on any other per-step count.
+HFLLAMA_HOST_READS_OUT := $(BUILD)/hfllama-decode-host-reads.json
+
+test-e2e-hfllama-decode-host-reads: $(BUILD)/tiny-llama/config.json
+	$(MAKE) profile-hfllama-decode HFLLAMA_MODEL_DIR=$(BUILD)/tiny-llama \
+		HFLLAMA_PROMPT_IDS=1,17,42,99,7,200 HFLLAMA_PROFILE_TOKENS=8 \
+		HFLLAMA_PROFILE_MEASURES=ops HFLLAMA_PROFILE_OUT=$(HFLLAMA_HOST_READS_OUT)
+	python3 -c 'import json, sys; reads = [s["host_reads"] for s in json.load(open(sys.argv[1]))["steps"]]; sys.exit(None if reads and all(n == 1 for n in reads) else f"host reads per decode step: {reads}, want 1 each")' $(HFLLAMA_HOST_READS_OUT)
+
+$(BUILD)/tiny-llama/config.json: packages/idris-transformers/scripts/make_tiny_llama.py | $(BUILD)
+	python3 $< $(@D)
+
 example-rnn: install
 	$(IDRIS2) $(IDRIS_FLAGS) -o rnn $(EXAMPLE_SRC)/Example/Rnn.idr
 	cp $(LIB) $(BUILD)/exec/rnn_app/
@@ -613,6 +651,13 @@ example-frozen-lake: install
 	$(IDRIS2) $(IDRIS_FLAGS) -o frozen-lake $(EXAMPLE_SRC)/Example/FrozenLake.idr
 	cp $(LIB) $(BUILD)/exec/frozen-lake_app/
 	./$(BUILD)/exec/frozen-lake $(SEED_FLAG) $(FROZEN_LAKE_ARGS)
+
+# Model-based planning from FrozenLake's transition probabilities; no
+# backend tensors, and no PyTorch peer (nothing is trained).
+example-value-iteration: install
+	$(IDRIS2) $(IDRIS_FLAGS) -o value-iteration $(EXAMPLE_SRC)/Example/ValueIteration.idr
+	cp $(LIB) $(BUILD)/exec/value-iteration_app/
+	./$(BUILD)/exec/value-iteration $(SEED_FLAG) $(VALUE_ITERATION_ARGS)
 
 example-taxi: install
 	$(IDRIS2) $(IDRIS_FLAGS) -o taxi $(EXAMPLE_SRC)/Example/Taxi.idr

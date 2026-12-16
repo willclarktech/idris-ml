@@ -10,8 +10,10 @@
  * the kernel set composes into a small MPSGraph subgraph.
  */
 #include "../../tensor.h"
+#include "../../training/decode_profile.h"
 
 extern "C" TensorHandle tensor_rms_norm_2d(TensorHandle input, TensorHandle weight, double eps) {
+	const OpClassScope scope(OpClass::Norm);
 	auto& x = *to_tensor(input);
 	auto& w = *to_tensor(weight);
 	auto variance = at::mean(at::pow(x, 2), {-1}, /*keepdim=*/true);

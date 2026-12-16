@@ -84,3 +84,28 @@ interface Env state action obs where
   ||| Truncation itself is enforced by the TimeLimited wrapper, not here.
   defaultTimeLimit : Maybe Nat
   defaultTimeLimit = Nothing
+
+----------------------------------------------------------------------
+-- Known dynamics
+----------------------------------------------------------------------
+
+||| One possible result of taking an action: its probability, the reward,
+||| the observation it lands on, and whether the episode ends there.
+||| The shape of one entry of Gymnasium's toy-text `env.P[s][a]`.
+public export
+record Transition obs where
+  constructor MkTransition
+  probability : Double
+  reward      : Double
+  next        : obs
+  outcome     : Outcome
+
+||| An environment whose dynamics are known, for model-based methods such
+||| as value and policy iteration. Only for environments whose observation
+||| is the whole Markov state (the toy-text ones), since the model is keyed
+||| by observation. `transitions o a` lists every possible result of action
+||| `a` from observation `o`; the probabilities sum to 1, and one next
+||| observation may appear more than once, as in Gymnasium.
+public export
+interface Env state action obs => ModelBasedEnv state action obs where
+  transitions : obs -> action -> List (Transition obs)
