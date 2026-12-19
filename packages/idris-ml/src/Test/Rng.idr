@@ -13,14 +13,14 @@ import Test.Harness
 tol : Double
 tol = 0.0
 
-fixture : String
-fixture = "/tmp/idris-ml-test-rng.replay"
+fixturePath : IO String
+fixturePath = tempPath "idris-ml-test-rng.replay"
 
-malformedPath : String
-malformedPath = "/tmp/idris-ml-test-rng-malformed.replay"
+malformedFixturePath : IO String
+malformedFixturePath = tempPath "idris-ml-test-rng-malformed.replay"
 
-missingPath : String
-missingPath = "/tmp/idris-ml-test-rng-missing/none.replay"
+missingFixturePath : IO String
+missingFixturePath = tempPath "idris-ml-test-rng-missing/none.replay"
 
 -- A replay file interleaves channels freely; each channel's draws come
 -- back in file order. `#` lines and blank lines are ignored.
@@ -48,6 +48,7 @@ drawEnv = Random.Source.next
 -- the fixture does not load or a draw it covers fails.
 withFixture : String -> (Replay -> Draw Bool) -> IO Bool
 withFixture name k = do
+  fixture <- fixturePath
   Right replay <- loadReplay fixture
     | Left err => check (name ++ ": " ++ show err) False
   Right ok <- runEitherT (k replay)
@@ -66,7 +67,8 @@ loadError path text = do
 export
 tests : List (IO Bool)
 tests =
-  [ do Right () <- writeFile fixture fixtureText
+  [ do fixture <- fixturePath
+       Right () <- writeFile fixture fixtureText
          | Left err => liftIO $ check ("write " ++ fixture ++ ": " ++ show err) False
        withFixture "choice channel replays decisions in order" $ \replay => do
          -- choice replays recorded decisions, ignoring the probabilities
@@ -137,7 +139,8 @@ tests =
   -- A fixture too short for the run: the draw past the end fails with the
   -- channel it ran out of and the fixture, and a draw sequenced after it in
   -- `Draw` does not run.
-  , do Right replay <- loadReplay fixture
+  , do fixture <- fixturePath
+       Right replay <- loadReplay fixture
          | Left err => check ("a short fixture stops at the draw past its end: " ++ show err) False
        ran <- newIORef (the Nat 0)
        outcome <- runEitherT $ do
@@ -153,21 +156,25 @@ tests =
          Left err                                       => check (name ++ ": " ++ show err) False
          Right ()                                       => check name False
 
-  , do Right replay <- loadReplay fixture
+  , do fixture <- fixturePath
+       Right replay <- loadReplay fixture
          | Left err => check ("a wrong-length mask reports both lengths: " ++ show err) False
        Left (MkReplayError _ (MaskLength 4 3)) <- runEitherT (replay.masks.nextMask 3)
          | _ => check "a wrong-length mask reports both lengths" False
        check "a wrong-length mask reports both lengths" True
 
-  , do Right (MkReplayError path (NotADouble "half")) <- loadError malformedPath "uniform half\n"
+  , do malformedPath <- malformedFixturePath
+       Right (MkReplayError path (NotADouble "half")) <- loadError malformedPath "uniform half\n"
          | _ => check "a malformed fixture is refused with its line" False
        check "a malformed fixture is refused with its line" (path == malformedPath)
 
-  , do Right (MkReplayError _ (UnrecognizedLine "draw 1")) <- loadError malformedPath "choice 0\ndraw 1\n"
+  , do malformedPath <- malformedFixturePath
+       Right (MkReplayError _ (UnrecognizedLine "draw 1")) <- loadError malformedPath "choice 0\ndraw 1\n"
          | _ => check "an unknown channel is refused" False
        check "an unknown channel is refused" True
 
-  , do Left (MkReplayError path (Unreadable _)) <- loadReplay missingPath
+  , do missingPath <- missingFixturePath
+       Left (MkReplayError path (Unreadable _)) <- loadReplay missingPath
          | _ => check "an unreadable fixture is refused" False
        check "an unreadable fixture is refused" (path == missingPath)
   ]

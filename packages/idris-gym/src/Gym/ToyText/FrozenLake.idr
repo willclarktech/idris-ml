@@ -4,6 +4,7 @@ import Data.Fin
 import Data.Vect
 
 import Random.Source
+import Random.SplitMix as SplitMix
 
 import Gym.Env
 import Gym.Rng
@@ -51,17 +52,19 @@ record FLState where
   flSeed     : Source
   flSlippery : Bool
 
-||| Reset from a caller-provided seed and slipperiness flag.
-||| The input Source seeds the internal `flSeed` used by slip; the returned
-||| caller-side Source is advanced one step so repeated resets diverge.
+||| Reset from a caller-provided source and slipperiness flag.
+|||
+||| The source is split: the episode's slip stream is a fresh generator seeded
+||| from one draw, and the returned caller-side source continues independently
+||| of it, so threading `reset` from one episode to the next never replays the
+||| same stream. A `Recorded` source cannot be split, so the episode takes all
+||| its draws and the caller gets an exhausted one.
 export
 initFL : Bool -> Source -> (FLState, Source)
-initFL slip src =
-  -- One draw discarded purely to advance the caller's source, exactly as the
-  -- bare-`Seed` version did with `splitMix64`: one draw from a seeded source is
-  -- source is the same single SplitMix step, so the stream is unchanged.
-  let (_, src') = Random.Source.next src
-  in (MkFL 0 defaultMap src slip, src')
+initFL slip (Seeded seed) =
+  let (episodeSeed, seed') = SplitMix.next seed
+  in (MkFL 0 defaultMap (Seeded episodeSeed) slip, Seeded seed')
+initFL slip src@(Recorded _) = (MkFL 0 defaultMap src slip, Recorded [])
 
 encodeRC : Nat -> Nat -> Nat
 encodeRC r c = r * NumCols + c

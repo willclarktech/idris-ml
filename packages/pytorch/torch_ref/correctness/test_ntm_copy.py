@@ -87,4 +87,6 @@ class TestNtmCopyConvergence:
         """
         tail_avgs = sorted(_copy_tail_avg(seed) for seed in COPY_SEEDS)
         median = tail_avgs[len(tail_avgs) // 2]
-        assert median < 0.3, f"Copy median tail-avg loss {median:.4f} should be < 0.3 (all: {tail_avgs})"
+        assert median < 0.3, (
+            f"Copy median tail-avg loss {median:.4f} should be < 0.3 (all: {tail_avgs})"
+        )

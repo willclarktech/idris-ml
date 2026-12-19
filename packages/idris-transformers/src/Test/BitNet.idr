@@ -310,7 +310,7 @@ testForwardLmSmoke = do
 
 testReadBitNetConfig : IO Bool
 testReadBitNetConfig = do
-  let path = "/tmp/idris_bitnet_config.json"
+  path <- tempPath "idris_bitnet_config.json"
   Right () <- writeFile path "{\"vocab_size\": 99, \"hidden_size\": 8, \"num_hidden_layers\": 3, \"num_attention_heads\": 4, \"num_key_value_heads\": 2, \"head_dim\": 2, \"intermediate_size\": 16, \"max_position_embeddings\": 32, \"rope_theta\": 500000.0, \"rms_norm_eps\": 1.0e-5}"
     | Left e => do putStrLn ("  FAIL: writeFile: " ++ show e); pure False
   Right cfg <- readBitNetConfig path

@@ -15,6 +15,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "backend.h"
+#include "test_helpers.h"
 #include "shared/training/port.h"
 
 extern void param_clear(void);
@@ -38,7 +39,8 @@ Test(param_checkpoint, save_by_name_then_load_with_prefix) {
 	param_load_data(1, bv, 2);
 
 	/* Save ONLY layer.weight by name (newline-separated list, count=1). */
-	const char* path = "/tmp/idrisml_ckpt_byname.safetensors";
+	char path[512];
+	test_tmp_path(path, sizeof path, "idrisml_ckpt_byname.safetensors");
 	cr_assert_eq(param_save_by_name(path, "layer.weight", 1), 0, "param_save_by_name rc");
 
 	/* Clobber in-registry, then warm-start back via the "layer." prefix. */
@@ -59,7 +61,8 @@ Test(param_checkpoint, save_renamed_then_load_renamed) {
 	param_load_data(0, av, 3);
 
 	/* Save registry "adapter.lora_A" under peft's on-disk decoration. */
-	const char* path = "/tmp/idrisml_ckpt_renamed.safetensors";
+	char path[512];
+	test_tmp_path(path, sizeof path, "idrisml_ckpt_renamed.safetensors");
 	const char* ondisk = "base_model.adapter.lora_A.default.weight";
 	cr_assert_eq(param_save_by_name_renamed(path, "adapter.lora_A", ondisk, 1), 0,
 	             "param_save_by_name_renamed rc");

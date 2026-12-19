@@ -54,7 +54,7 @@ smartCtorNames = do
 -- mode, saves, then loads into a fresh model and checks the stats came back.
 bufferRoundtrip : IO Bool
 bufferRoundtrip = do
-  let path = "/tmp/idris-ml-bn-buffer-roundtrip.safetensors"
+  path <- tempPath "idris-ml-bn-buffer-roundtrip.safetensors"
   -- Trained model: run training-mode forwards so running stats diverge.
   -- spatialDim MUST be > 1: with a single observation per channel the batch
   -- variance is undefined, and torch::batch_norm applies the Bessel n/(n-1)

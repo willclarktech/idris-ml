@@ -85,8 +85,7 @@ def cache_var(c_symbol: str) -> str:
     `idris-release-cache` / `idris-drain-once` top-level symbols.
 
     Globally unique because the C symbols themselves are globally unique
-    within libidrisml.dylib (each is suffixed `_tape` / `_torch` / `_mlx`
-    unless it's a primary-backend unified alias).
+    within the library (each is suffixed `_tape` / `_torch` / `_mlx`).
     """
     return "idris-ffi-" + c_symbol.replace("_", "-")
 
@@ -97,10 +96,7 @@ def backend_tag_of(cname: str) -> str:
     `tensor_add_tape`  → "tape"
     `tensor_add_torch` → "torch"
     `tensor_add_mlx`   → "mlx"
-    `tensor_add`       → "primary" (unified name, link-time aliased to
-                          primary backend; the drain dispatches "primary"
-                          to the unified `tensor_release_handle` so the
-                          same alias still routes correctly).
+    A name with no backend suffix has no tag and raises `ValueError`.
 
     `*_mlx_streamed` and similar variants strip the `_streamed` infix
     first via `strip_suffix` to find the backend suffix.
@@ -112,7 +108,7 @@ def backend_tag_of(cname: str) -> str:
     for suf, tag in (("_tape", "tape"), ("_torch", "torch"), ("_mlx", "mlx")):
         if base.endswith(suf):
             return tag
-    return "primary"
+    raise ValueError(f"no backend suffix on {cname!r}")
 
 
 def gen_scheme_wrapper(cname: str, arg_classes: tuple[str, ...], ret_class: str) -> str:
@@ -124,13 +120,11 @@ def gen_scheme_wrapper(cname: str, arg_classes: tuple[str, ...], ret_class: str)
 
     Wrap layout (v2): a Tensor-returning wrap returns a 3-slot vector
         `(vector 'tensor-handle-v2 <tag-string> raw_r)`
-    where tag is one of "tape", "torch", "mlx", or "primary" (for
-    unsuffixed C names that link-alias to the build's primary).
+    where tag is one of "tape", "torch" or "mlx".
 
     The drain function in Tensor.idr reads the tag at slot 1 and the
     raw pointer at slot 2, then dispatches to the matching
-    `tensor_release_handle_<tag>` (or unified `tensor_release_handle`
-    for "primary"). Retain is symmetric — each wrap calls the
+    `tensor_release_handle_<tag>`. Retain is symmetric — each wrap calls the
     suffixed retain so refcounts land on the right backend.
 
     **FFI symbol caching:** each `foreign-procedure` is lazy-cached at
@@ -171,7 +165,7 @@ def gen_scheme_wrapper(cname: str, arg_classes: tuple[str, ...], ret_class: str)
 
     if ret_class == "T":
         tag = backend_tag_of(cname)
-        retain_sym = "tensor_retain_handle" if tag == "primary" else f"tensor_retain_handle_{tag}"
+        retain_sym = f"tensor_retain_handle_{tag}"
         # Lazy-init for the per-backend retain symbol (mirrors the main
         # FFI cache; one top-level binding per distinct retain symbol).
         retain_var = cache_var(retain_sym)

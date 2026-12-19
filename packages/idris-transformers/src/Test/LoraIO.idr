@@ -41,8 +41,8 @@ import Test.Config
 
 configRoundTrip : IO Bool
 configRoundTrip = do
+  dir <- tempPath "idris-ml-l4-cfg-roundtrip"
   let cfg = MkLoraAdapterConfig 8 16.0 (the (List String) ["query", "value"]) "SEQ_CLS"
-      dir = "/tmp/idris-ml-l4-cfg-roundtrip"
   -- Register a single adapter param so saveLoraAdapter has something to write
   -- (it errors on an empty match set).
   _ <- tparam1dConst {ex=TestExecutor} {dt=TestDType} {n=1}
@@ -81,7 +81,7 @@ configRoundTrip = do
 
 nestedRankRefused : IO Bool
 nestedRankRefused = do
-  let dir = "/tmp/idris-ml-l4-cfg-nested-r"
+  dir <- tempPath "idris-ml-l4-cfg-nested-r"
   _ <- createDir dir
   Right () <- writeFile (dir ++ "/adapter_config.json")
                 "{\n  \"peft_type\": \"LORA\",\n  \"task_type\": \"SEQ_CLS\",\n  \"extra\": {\"r\": 8},\n  \"lora_alpha\": 16.0,\n  \"target_modules\": [\"query\", \"value\"]\n}\n"
@@ -102,8 +102,8 @@ nestedRankRefused = do
 
 testPeftKeyShape : IO Bool
 testPeftKeyShape = do
-  let dir = "/tmp/idris-ml-l4-keyshape"
-      cfg = MkLoraAdapterConfig 4 8.0 (the (List String) ["query"]) "SEQ_CLS"
+  dir <- tempPath "idris-ml-l4-keyshape"
+  let cfg = MkLoraAdapterConfig 4 8.0 (the (List String) ["query"]) "SEQ_CLS"
   -- Register one A + one B under the L3 HF-aligned naming convention.
   _ <- tparam1dConst {ex=TestExecutor} {dt=TestDType} {n=1}
                      "L4ks.bert.encoder.layer.0.attention.self.query.lora_A" 0.5
@@ -176,8 +176,8 @@ testNameRemap = do
 
 testRemapLoad : IO Bool
 testRemapLoad = do
-  let path    = "/tmp/idris-ml-l4-remap.safetensors"
-      regName = "L4rm.weightA"
+  path <- tempPath "idris-ml-l4-remap.safetensors"
+  let regName = "L4rm.weightA"
       diskKey = "FOREIGN.weightA.ondisk"
       xform : String -> Maybe String
       xform nm = if nm == regName then Just diskKey else Nothing

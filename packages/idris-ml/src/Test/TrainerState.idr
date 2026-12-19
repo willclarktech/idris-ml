@@ -18,7 +18,7 @@ writeSidecar path contents = do
 
 readsWrittenScalars : IO Bool
 readsWrittenScalars = do
-  let path = "/tmp/idris_trainer_state_ok.json"
+  path <- tempPath "idris_trainer_state_ok.json"
   True <- writeSidecar path "{\n  \"epoch\": 7,\n  \"best\": 0.25,\n  \"timestamp\": 1700000000\n}\n"
     | False => pure False
   res <- readTrainerState path
@@ -26,7 +26,7 @@ readsWrittenScalars = do
 
 readsNullBestAsInfinity : IO Bool
 readsNullBestAsInfinity = do
-  let path = "/tmp/idris_trainer_state_null_best.json"
+  path <- tempPath "idris_trainer_state_null_best.json"
   True <- writeSidecar path "{\n  \"epoch\": 2,\n  \"best\": null,\n  \"timestamp\": 1700000000\n}\n"
     | False => pure False
   res <- readTrainerState path
@@ -35,12 +35,13 @@ readsNullBestAsInfinity = do
 
 absentIsFreshStart : IO Bool
 absentIsFreshStart = do
-  res <- readTrainerState "/tmp/idris_trainer_state_absent_does_not_exist.json"
+  absent <- tempPath "idris_trainer_state_absent_does_not_exist.json"
+  res <- readTrainerState absent
   check "an absent sidecar is a fresh start" (res == Right Nothing)
 
 stringEpochIsRefused : IO Bool
 stringEpochIsRefused = do
-  let path = "/tmp/idris_trainer_state_string_epoch.json"
+  path <- tempPath "idris_trainer_state_string_epoch.json"
   True <- writeSidecar path "{\n  \"epoch\": \"five\",\n  \"best\": 0.5,\n  \"timestamp\": 1700000000\n}\n"
     | False => pure False
   res <- readTrainerState path
@@ -52,7 +53,7 @@ stringEpochIsRefused = do
 
 malformedIsRefused : IO Bool
 malformedIsRefused = do
-  let path = "/tmp/idris_trainer_state_malformed.json"
+  path <- tempPath "idris_trainer_state_malformed.json"
   True <- writeSidecar path "{\n  \"epoch\": 3,\n  \"best\" 0.5\n}\n"
     | False => pure False
   res <- readTrainerState path

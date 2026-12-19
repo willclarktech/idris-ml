@@ -154,4 +154,31 @@ Test(torch_device, tensor_device_stable_after_cpu_roundtrip) {
 	cr_assert(strncmp(dev, "cpu", 3) == 0, "post-roundtrip device should be cpu (got %s)", dev);
 }
 
+Test(torch_device, migrated_param_is_a_leaf_that_receives_its_grad) {
+	/* Every torch create path builds a param on the CPU, then migrates it
+	   with tensor_to_device_persistent. libtorch's `.to()` of a
+	   requires_grad leaf returns a non-leaf copy, so backward must still
+	   leave the gradient on the migrated handle, not on the orphaned CPU
+	   original. F32, so the MPS lane can run it; skips with no accelerator. */
+	double wd[] = {2.0};
+	double xd[] = {3.0};
+	int shape[] = {1};
+	const char* devs[] = {"mps", "cuda"};
+	const char* dev = NULL;
+	TensorHandle w = NULL;
+	for (int i = 0; i < 2 && w == NULL; i++) {
+		dev = devs[i];
+		w = tensor_to_device_persistent(
+		    tensor_create_f32(hcopy(wd, 1), shape, 1, /*requires_grad=*/1), dev);
+	}
+	if (w == NULL) cr_skip_test("no MPS or CUDA device available (EAFP probe -> NULL)");
+	TensorHandle x =
+	    tensor_to_device(tensor_create_f32(hcopy(xd, 1), shape, 1, /*requires_grad=*/0), dev);
+	tensor_backward(tensor_mul(w, x));
+	TensorHandle grad = tensor_grad(w);
+	cr_assert_neq(grad, NULL, "a param migrated to %s should carry a grad after backward", dev);
+	cr_assert_float_eq(tensor_item(tensor_to_device(grad, "cpu")), 3.0, 1e-6,
+	                   "d(w*x)/dw on %s should be x=3.0", dev);
+}
+
 #endif /* BACKEND_TORCH */

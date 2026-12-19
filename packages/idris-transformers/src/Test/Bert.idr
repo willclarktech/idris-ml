@@ -303,7 +303,7 @@ testMaskedLmCombinedCatalogue =
 -- `numLayers cfg == 3` fail.
 testReadBertConfig : IO Bool
 testReadBertConfig = do
-  let path = "/tmp/idris_bert_config_full.json"
+  path <- tempPath "idris_bert_config_full.json"
   Right () <- writeFile path "{\"vocab_size\": 99, \"hidden_size\": 8, \"num_hidden_layers\": 3, \"num_attention_heads\": 2, \"intermediate_size\": 16, \"max_position_embeddings\": 32, \"type_vocab_size\": 2}"
     | Left e => do putStrLn ("  FAIL: writeFile: " ++ show e); pure False
   Right cfg <- readBertConfig path
@@ -315,7 +315,7 @@ testReadBertConfig = do
 
 testReadBertConfigDefault : IO Bool
 testReadBertConfigDefault = do
-  let path = "/tmp/idris_bert_config_default.json"
+  path <- tempPath "idris_bert_config_default.json"
   Right () <- writeFile path "{\"vocab_size\": 10, \"hidden_size\": 4, \"num_hidden_layers\": 1, \"num_attention_heads\": 2, \"intermediate_size\": 8, \"max_position_embeddings\": 16}"
     | Left e => do putStrLn ("  FAIL: writeFile: " ++ show e); pure False
   Right cfg <- readBertConfig path
@@ -324,7 +324,7 @@ testReadBertConfigDefault = do
 
 testReadBertConfigMissing : IO Bool
 testReadBertConfigMissing = do
-  let path = "/tmp/idris_bert_config_missing.json"
+  path <- tempPath "idris_bert_config_missing.json"
   Right () <- writeFile path "{\"vocab_size\": 10}"
     | Left e => do putStrLn ("  FAIL: writeFile: " ++ show e); pure False
   res <- readBertConfig path
@@ -337,7 +337,7 @@ testReadBertConfigMissing = do
 
 testReadBertConfigUnparseable : IO Bool
 testReadBertConfigUnparseable = do
-  let path = "/tmp/idris_bert_config_unparseable.json"
+  path <- tempPath "idris_bert_config_unparseable.json"
   Right () <- writeFile path "{\n  \"vocab_size\": 10,\n  \"hidden_size\" 8\n}\n"
     | Left e => do putStrLn ("  FAIL: writeFile: " ++ show e); pure False
   res <- readBertConfig path

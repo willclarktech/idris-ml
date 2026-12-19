@@ -73,10 +73,10 @@ test-e2e-notebooks: install-notebook jupyter-install $(HF_MODELS_DIR)/google/ber
 		echo "--- $$nb ---"; \
 		$(JUPYTER_LDPATH)IDRIS_ML_BUILD_DIR=$(CURDIR)/$(BUILD) $(JUPYTER_VENV)/bin/jupyter nbconvert --execute --to notebook \
 			--ExecutePreprocessor.timeout=120 "$$nb" \
-			--output /tmp/test_nb_out.ipynb 2>&1 || { echo "FAIL: $$nb"; fail=1; continue; }; \
+			--output $(SCRATCH_DIR)/test_nb_out.ipynb 2>&1 || { echo "FAIL: $$nb"; fail=1; continue; }; \
 		echo "ok"; \
 	done; \
-	rm -f /tmp/test_nb_out.ipynb; \
+	rm -f $(SCRATCH_DIR)/test_nb_out.ipynb; \
 	[ $$fail -eq 0 ] && echo "All notebooks passed" || { echo "Some notebooks failed"; exit 1; }
 
 # Re-execute every notebook IN PLACE, recording outputs into the committed

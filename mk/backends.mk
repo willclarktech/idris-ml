@@ -426,7 +426,9 @@ else
 endif
 
 SAFETENSORS_OBJS := $(foreach b,$(BACKEND_LIST),$(BUILD)/safetensors_$(b).o)
-SHARED_OBJ := $(SAFETENSORS_OBJS) $(BUILD)/safetensors_raw.o $(BUILD)/cJSON.o $(BUILD)/shared_utils.o $(BUILD)/idx.o $(BUILD)/log.o $(BUILD)/probes.o
+# The core files: backend-free, compiled once, exported unsuffixed.
+CORE_OBJS := $(BUILD)/safetensors_raw.o $(BUILD)/cJSON.o $(BUILD)/shared_utils.o $(BUILD)/idx.o $(BUILD)/log.o $(BUILD)/probes.o
+SHARED_OBJ := $(SAFETENSORS_OBJS) $(CORE_OBJS)
 
 # Overridable so the coverage path can force clang on Linux (EXTRA_CFLAGS
 # carries clang-only instrumentation flags there) — same contract as the
@@ -528,11 +530,32 @@ $(BUILD)/.backends-cache-stamp: $(BUILD)/.backends-src-sha | $(BUILD)
 $(BUILD):
 	mkdir -p $(BUILD)
 
+# The export list: `*_<b>` for every linked backend, and the core files'
+# own symbols, read from their objects. Everything else (tape's
+# `make_tensor`, `arena_alloc`, `prof_*`, C++ template instantiations) is
+# local to the library, so a second loaded library cannot be shadowed by
+# it or shadow it; `make test-integration-lint-backend-symbols` checks the
+# result. GNU ld takes a version script, ld64 an exported-symbols list
+# whose names carry Mach-O's leading underscore (which nm prints).
+LIB_EXPORTS := $(BUILD)/libidrisml.exports
+ifeq ($(UNAME),Darwin)
+LIB_EXPORTS_LDFLAGS := -Wl,-exported_symbols_list,$(LIB_EXPORTS)
+$(LIB_EXPORTS): $(CORE_OBJS) $(BUILD)/.backend-stamp | $(BUILD)
+	{ printf '_*_%s\n' $(BACKEND_LIST); \
+	  nm --extern-only --defined-only $(CORE_OBJS) | awk 'NF == 3 { print $$3 }' | sort -u; } > $@
+else
+LIB_EXPORTS_LDFLAGS := -Wl,--version-script=$(LIB_EXPORTS)
+$(LIB_EXPORTS): $(CORE_OBJS) $(BUILD)/.backend-stamp | $(BUILD)
+	{ echo '{ global:'; printf '  *_%s;\n' $(BACKEND_LIST); \
+	  nm --extern-only --defined-only $(CORE_OBJS) | awk 'NF == 3 { print "  " $$3 ";" }' | sort -u; \
+	  echo '  local: *;'; echo '};'; } > $@
+endif
+
 # Final link: all listed backends' .o + shared objects (safetensors
 # once per backend). One dylib, no symlink. Every symbol is reached by its
 # suffixed name from the per-instance UserExecutor methods — no aliases.
-$(LIB): $(BACKEND_OBJS) $(SHARED_OBJ) $(BUILD)/.backend-stamp $(BUILD)/.backends-cache-stamp | $(BUILD)
-	$(LINK_CC) -O2 -shared $(EXTRA_LDFLAGS) -o $@ $(BACKEND_OBJS) $(SHARED_OBJ) $(BACKEND_LDFLAGS)
+$(LIB): $(BACKEND_OBJS) $(SHARED_OBJ) $(LIB_EXPORTS) $(BUILD)/.backend-stamp $(BUILD)/.backends-cache-stamp | $(BUILD)
+	$(LINK_CC) -O2 -shared $(EXTRA_LDFLAGS) $(LIB_EXPORTS_LDFLAGS) -o $@ $(BACKEND_OBJS) $(SHARED_OBJ) $(BACKEND_LDFLAGS)
 
 # Multi-link: one libidrisml.{so,dylib} with all listed BACKENDs in it.
 # Primary backend's symbols are exported under both unified

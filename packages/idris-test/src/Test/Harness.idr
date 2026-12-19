@@ -32,6 +32,16 @@ checkClose name expected actual tol =
                       ++ " diff=" ++ show diff)
                pure False
 
+||| A path for a test's scratch file: `name` under `$TMPDIR`, or under
+||| `/tmp` when it is unset or empty.
+export
+tempPath : String -> IO String
+tempPath name = do
+  dir <- getEnv "TMPDIR"
+  pure $ case dir of
+    Just d => if d == "" then "/tmp/" ++ name else d ++ "/" ++ name
+    Nothing => "/tmp/" ++ name
+
 export
 runSuite : String -> List (IO Bool) -> IO Nat
 runSuite name ts = do

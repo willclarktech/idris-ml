@@ -29,11 +29,7 @@ import Ml.Tensor.Internal
 --         expecting a raw pointer would get a string and crash
 --         obviously, rather than corrupt silently).
 -- slot 1: backend tag string — one of "tape" / "torch" / "mlx" (set
---         by per-backend wraps in Executor/*.idr) or "primary" (set by
---         the unsuffixed wraps in this file; they call C symbols
---         aliased at link time to whichever backend is primary, so
---         "primary" routes back through the unified
---         `tensor_release_handle` alias).
+--         by per-backend wraps in Executor/*.idr).
 -- slot 2: the raw C tensor pointer (what foreign-procedure calls
 --         actually consume).
 --
@@ -55,24 +51,18 @@ import Ml.Tensor.Internal
 -- invisible to Idris.
 -- ----------------------------------------------------------------------
 
--- Self-init: creates the guardian and ensures libidrisml is loaded with
--- RTLD_GLOBAL so subsequent `foreign-procedure` lookups for C symbols
--- (tensor_retain_handle, tensor_release_handle) succeed. The %foreign "C:..." declarations elsewhere in this file
--- also trigger libidrisml load on first call, but the wrapped-handle ABI
--- shifts many FFIs to %foreign "scheme:..." with embedded
--- foreign-procedure calls; loading the lib here removes the ordering
--- dependency on a stray %foreign "C:..." call firing first.
-%foreign "scheme:(lambda (dummy) (if (top-level-bound? 'idris-tensor-guardian) 0 (begin (load-shared-object \"libidrisml.dylib\") (set-top-level-value! 'idris-tensor-guardian (make-guardian)) 1)))"
+-- Self-init: creates the guardian. The library is loaded by the
+-- %foreign "C:..." declarations on their first call.
+%foreign "scheme:(lambda (dummy) (if (top-level-bound? 'idris-tensor-guardian) 0 (begin (set-top-level-value! 'idris-tensor-guardian (make-guardian)) 1)))"
 prim__initGuardianC : Int -> PrimIO Int
 
 -- Install `idris-drain-once`: a top-level Scheme procedure that pops
 -- one dead wrap from the guardian (or returns #f if none), reads the
 -- backend tag at slot 1 and the raw pointer at slot 2, and calls the
--- matching `tensor_release_handle_<tag>` (or unified
--- `tensor_release_handle` for "primary"). Caches the foreign-procedure
+-- matching `tensor_release_handle_<tag>`. Caches the foreign-procedure
 -- per tag in `idris-release-cache` so tight eval loops don't re-resolve.
 -- Idempotent — running again replaces the same top-level binding.
-%foreign "scheme:(lambda (dummy) (when (not (top-level-bound? 'idris-release-cache)) (set-top-level-value! 'idris-release-cache (make-hashtable string-hash string=?))) (set-top-level-value! 'idris-drain-once (lambda () (when (not (top-level-bound? 'idris-tensor-guardian)) (set-top-level-value! 'idris-tensor-guardian (make-guardian))) (when (not (top-level-bound? 'idris-drain-once)) (when (not (top-level-bound? 'idris-release-cache)) (set-top-level-value! 'idris-release-cache (make-hashtable string-hash string=?))) (set-top-level-value! 'idris-drain-once (lambda () (when (not (top-level-bound? 'idris-tensor-guardian)) (set-top-level-value! 'idris-tensor-guardian (make-guardian))) (let ((d ((top-level-value 'idris-tensor-guardian)))) (if (not d) #f (let ((tag (vector-ref d 1)) (raw (vector-ref d 2)) (cache (top-level-value 'idris-release-cache))) (let ((rel (or (hashtable-ref cache tag #f) (let ((sym (if (string=? tag \"primary\") \"tensor_release_handle\" (string-append \"tensor_release_handle_\" tag)))) (let ((fp (foreign-procedure sym (void*) void))) (hashtable-set! cache tag fp) fp))))) (rel raw) #t))))))) (let ((d ((top-level-value 'idris-tensor-guardian)))) (if (not d) #f (let ((tag (vector-ref d 1)) (raw (vector-ref d 2)) (cache (top-level-value 'idris-release-cache))) (let ((rel (or (hashtable-ref cache tag #f) (let ((sym (if (string=? tag \"primary\") \"tensor_release_handle\" (string-append \"tensor_release_handle_\" tag)))) (let ((fp (foreign-procedure sym (void*) void))) (hashtable-set! cache tag fp) fp))))) (rel raw) #t)))))) 1)"
+%foreign "scheme:(lambda (dummy) (when (not (top-level-bound? 'idris-release-cache)) (set-top-level-value! 'idris-release-cache (make-hashtable string-hash string=?))) (set-top-level-value! 'idris-drain-once (lambda () (when (not (top-level-bound? 'idris-tensor-guardian)) (set-top-level-value! 'idris-tensor-guardian (make-guardian))) (when (not (top-level-bound? 'idris-drain-once)) (when (not (top-level-bound? 'idris-release-cache)) (set-top-level-value! 'idris-release-cache (make-hashtable string-hash string=?))) (set-top-level-value! 'idris-drain-once (lambda () (when (not (top-level-bound? 'idris-tensor-guardian)) (set-top-level-value! 'idris-tensor-guardian (make-guardian))) (let ((d ((top-level-value 'idris-tensor-guardian)))) (if (not d) #f (let ((tag (vector-ref d 1)) (raw (vector-ref d 2)) (cache (top-level-value 'idris-release-cache))) (let ((rel (or (hashtable-ref cache tag #f) (let ((sym (string-append \"tensor_release_handle_\" tag))) (let ((fp (foreign-procedure sym (void*) void))) (hashtable-set! cache tag fp) fp))))) (rel raw) #t))))))) (let ((d ((top-level-value 'idris-tensor-guardian)))) (if (not d) #f (let ((tag (vector-ref d 1)) (raw (vector-ref d 2)) (cache (top-level-value 'idris-release-cache))) (let ((rel (or (hashtable-ref cache tag #f) (let ((sym (string-append \"tensor_release_handle_\" tag))) (let ((fp (foreign-procedure sym (void*) void))) (hashtable-set! cache tag fp) fp))))) (rel raw) #t)))))) 1)"
 prim__installDrainHelperC : Int -> PrimIO Int
 
 -- Drain the guardian: repeatedly pop + release until empty. Returns the
@@ -117,10 +107,10 @@ forceMajorGc = do
 -- step spares them. Tape/torch retains are no-op stubs, so this is free
 -- on those backends. The wrap layout (`(vector 'tensor-handle-v2 tag raw)`)
 -- is uniform across backends.
-%foreign "scheme:(lambda (wr) (let ((tag (vector-ref wr 1)) (raw (vector-ref wr 2))) (let ((sym (if (string=? tag \"primary\") \"tensor_retain_handle\" (string-append \"tensor_retain_handle_\" tag)))) ((foreign-procedure sym (void*) void) raw))) 0)"
+%foreign "scheme:(lambda (wr) (let ((tag (vector-ref wr 1)) (raw (vector-ref wr 2))) (let ((sym (string-append \"tensor_retain_handle_\" tag))) ((foreign-procedure sym (void*) void) raw))) 0)"
 prim__retainHandleC : AnyPtr -> PrimIO Int
 
-%foreign "scheme:(lambda (wr) (let ((tag (vector-ref wr 1)) (raw (vector-ref wr 2))) (let ((sym (if (string=? tag \"primary\") \"tensor_release_handle\" (string-append \"tensor_release_handle_\" tag)))) ((foreign-procedure sym (void*) void) raw))) 0)"
+%foreign "scheme:(lambda (wr) (let ((tag (vector-ref wr 1)) (raw (vector-ref wr 2))) (let ((sym (string-append \"tensor_release_handle_\" tag))) ((foreign-procedure sym (void*) void) raw))) 0)"
 prim__releaseHandleC : AnyPtr -> PrimIO Int
 
 -- EAFP availability gate: a device-pinned construction whose backend
@@ -229,9 +219,9 @@ prim__idxImageDoubles : AnyPtr -> Int -> AnyPtr
 -- the sole entry. Each backend's instance wraps the returned handle
 -- with its OWN tag ("tape"/"torch"/"mlx") and retains via the
 -- suffixed `tensor_retain_handle_<b>`. The former unified-name
--- `prim__paramRegister` here hardcoded the wrap tag to "primary" and
--- bound `param_register_return` / `tensor_retain_handle` unaliased —
--- a latent bug for non-primary backends in a multi-link build.
+-- `prim__paramRegister` here hardcoded one wrap tag and bound
+-- `param_register_return` / `tensor_retain_handle` unaliased —
+-- a latent bug for the other backends in a multi-link build.
 
 -- In-place scalar subtract on a tensor (under no_grad). Returns tensor for threading.
 

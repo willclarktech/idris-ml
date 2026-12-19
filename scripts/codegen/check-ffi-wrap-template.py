@@ -22,10 +22,8 @@ For each `%foreign` declaration in the file set:
     * For T return: the body contains
         `(vector 'tensor-handle-v2 "TAG" …)`
       where TAG is the expected backend tag (derived from the C name's
-      suffix: `_tape` → "tape", `_torch` → "torch", `_mlx` → "mlx",
-      unsuffixed → "primary"). It also has a retain call to
-      `tensor_retain_handle_<tag>` (or unified `tensor_retain_handle`
-      when tag is "primary") and registers with idris-tensor-guardian.
+      suffix: `_tape` → "tape", `_torch` → "torch", `_mlx` → "mlx"). It
+      also has a retain call to `tensor_retain_handle_<tag>` and registers with idris-tensor-guardian.
     * No body may contain the legacy v1 sentinel `'tensor-handle ` —
       the migration to v2 is committed and stale consumers reading
       slot 1 for a raw pointer would see a tag string instead.
@@ -126,15 +124,15 @@ def lint_scheme_body(
 
     # 5. T return → wrap + retain + register; non-T return → no wrap.
     has_wrap = "vector 'tensor-handle-v2" in body
-    expected_tag = backend_tag_of(cname)
-    expected_retain = (
-        "tensor_retain_handle"
-        if expected_tag == "primary"
-        else f"tensor_retain_handle_{expected_tag}"
-    )
-    has_retain = expected_retain in body
     has_guardian = "idris-tensor-guardian" in body
     if manifest_ret == "T":
+        try:
+            expected_tag = backend_tag_of(cname)
+        except ValueError:
+            issues.append(f"T return: C name {cname!r} carries no backend suffix")
+            return issues
+        expected_retain = f"tensor_retain_handle_{expected_tag}"
+        has_retain = expected_retain in body
         if not has_wrap:
             issues.append(
                 "T return: missing (vector 'tensor-handle-v2 …) — the C "

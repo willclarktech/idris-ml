@@ -181,7 +181,7 @@ testDerivedGparamsMatchesCatalogue = do
 
 testReadLlamaConfig : IO Bool
 testReadLlamaConfig = do
-  let path = "/tmp/idris_llama_config.json"
+  path <- tempPath "idris_llama_config.json"
   Right () <- writeFile path "{\"vocab_size\": 99, \"hidden_size\": 8, \"num_hidden_layers\": 3, \"num_attention_heads\": 4, \"num_key_value_heads\": 2, \"head_dim\": 2, \"intermediate_size\": 16, \"max_position_embeddings\": 32, \"rope_theta\": 500000.0, \"rms_norm_eps\": 1.0e-5}"
     | Left e => do putStrLn ("  FAIL: writeFile: " ++ show e); pure False
   Right cfg <- readLlamaConfig path
@@ -194,7 +194,7 @@ testReadLlamaConfig = do
 
 testReadLlamaConfigHeadDimDefault : IO Bool
 testReadLlamaConfigHeadDimDefault = do
-  let path = "/tmp/idris_llama_config_nohd.json"
+  path <- tempPath "idris_llama_config_nohd.json"
   Right () <- writeFile path "{\"vocab_size\": 10, \"hidden_size\": 16, \"num_hidden_layers\": 1, \"num_attention_heads\": 4, \"num_key_value_heads\": 2, \"intermediate_size\": 8, \"max_position_embeddings\": 16, \"rope_theta\": 10000.0, \"rms_norm_eps\": 1.0e-6}"
     | Left e => do putStrLn ("  FAIL: writeFile: " ++ show e); pure False
   Right cfg <- readLlamaConfig path

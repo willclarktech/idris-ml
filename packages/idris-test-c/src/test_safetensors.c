@@ -14,6 +14,7 @@
  */
 #include <criterion/criterion.h>
 #include "backend.h"
+#include "test_helpers.h"
 #include "shared_utils.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -70,7 +71,8 @@ Test(safetensors, round_trip_basic) {
 	}
 
 	/* Save */
-	const char* path = "/tmp/idrisml_test.safetensors";
+	char path[512];
+	test_tmp_path(path, sizeof path, "idrisml_test.safetensors");
 	int rc = param_save(path);
 	ASSERT_TRUE("param_save returns 0", rc == 0);
 
@@ -171,7 +173,8 @@ Test(safetensors, optimizer_state_round_trip) {
 	ASSERT_TRUE("v[0] != 0 (populated)", v_buf[0] != 0.0);
 
 	/* Save optimizer state */
-	const char* opt_path = "/tmp/idrisml_test.optimizer.safetensors";
+	char opt_path[512];
+	test_tmp_path(opt_path, sizeof opt_path, "idrisml_test.optimizer.safetensors");
 	int orc = optimizer_save(opt, opt_path);
 	ASSERT_TRUE("optimizer_save returns 0", orc == 0);
 
@@ -226,7 +229,8 @@ Test(safetensors, raw_bytes_reader) {
 	param_register("raw_test_tensor", t);
 	param_register("other_tensor", tensor_create_param_1d_f64(2, tensor_alloc_doubles(2)));
 
-	const char* path = "/tmp/idrisml_raw_bytes.safetensors";
+	char path[512];
+	test_tmp_path(path, sizeof path, "idrisml_raw_bytes.safetensors");
 	ASSERT_TRUE("raw: param_save returns 0", param_save(path) == 0);
 
 	/* Happy path — read into a sufficient buffer. */
@@ -251,8 +255,9 @@ Test(safetensors, raw_bytes_reader) {
 	ASSERT_TRUE("raw: out_cap too small returns negative", small < 0);
 
 	/* Negative — bogus file path. */
-	int64_t bogus =
-	    safetensors_read_raw_bytes("/tmp/no-such-file-zzz.st", "raw_test_tensor", out, sizeof(out));
+	char missing_raw[512];
+	test_tmp_path(missing_raw, sizeof missing_raw, "no-such-file-zzz.st");
+	int64_t bogus = safetensors_read_raw_bytes(missing_raw, "raw_test_tensor", out, sizeof(out));
 	ASSERT_TRUE("raw: missing file returns negative", bogus < 0);
 
 	remove(path);
@@ -297,16 +302,20 @@ Test(safetensors, load_typed_error_codes) {
 	const double v4[] = {0.0, 0.0, 0.0, 0.0};
 
 	/* -1: open failure */
-	cr_assert_eq(param_load("/tmp/idrisml-no-such-file.safetensors"), -1,
+	char missing_param[512];
+	test_tmp_path(missing_param, sizeof missing_param, "idrisml-no-such-file.safetensors");
+	cr_assert_eq(param_load(missing_param), -1,
 	             "missing file must return -1");
 
 	/* -2: malformed — unparseable JSON header */
-	const char* p_bad = "/tmp/idrisml_ec_badjson.safetensors";
+	char p_bad[512];
+	test_tmp_path(p_bad, sizeof p_bad, "idrisml_ec_badjson.safetensors");
 	write_st_file(p_bad, "this is not json at all!!", NULL, 0);
 	cr_assert_eq(param_load(p_bad), -2, "garbage JSON header must return -2");
 
 	/* -2: malformed — file shorter than the 8-byte size prelude */
-	const char* p_tiny = "/tmp/idrisml_ec_tiny.safetensors";
+	char p_tiny[512];
+	test_tmp_path(p_tiny, sizeof p_tiny, "idrisml_ec_tiny.safetensors");
 	FILE* tf = fopen(p_tiny, "wb");
 	cr_assert(tf != NULL, "open tiny file");
 	fwrite("AB", 1, 2, tf);
@@ -315,7 +324,8 @@ Test(safetensors, load_typed_error_codes) {
 
 	/* Good file: ec_w as F64 [3]. */
 	param_register("ec_w", mk_param_f64(3, v3));
-	const char* p_good = "/tmp/idrisml_ec_good.safetensors";
+	char p_good[512];
+	test_tmp_path(p_good, sizeof p_good, "idrisml_ec_good.safetensors");
 	cr_assert_eq(param_save(p_good), 0, "param_save of the good file");
 
 	/* -3: dtype gate — same name re-registered as F32 (dtag 14). */
@@ -337,14 +347,16 @@ Test(safetensors, load_typed_error_codes) {
 	/* -5: unsupported on-disk dtype. */
 	param_clear();
 	param_register("ec_w", mk_param_f64(3, v3));
-	const char* p_baddt = "/tmp/idrisml_ec_baddtype.safetensors";
+	char p_baddt[512];
+	test_tmp_path(p_baddt, sizeof p_baddt, "idrisml_ec_baddtype.safetensors");
 	uint8_t zeros24[24] = {0};
 	write_st_file(p_baddt, "{\"ec_w\":{\"dtype\":\"Q4\",\"shape\":[3],\"data_offsets\":[0,24]}}",
 	              zeros24, 24);
 	cr_assert_eq(param_load(p_baddt), -5, "unsupported on-disk dtype must return -5");
 
 	/* -6: data section truncated below data_offsets' claim. */
-	const char* p_trunc = "/tmp/idrisml_ec_trunc.safetensors";
+	char p_trunc[512];
+	test_tmp_path(p_trunc, sizeof p_trunc, "idrisml_ec_trunc.safetensors");
 	write_st_file(p_trunc, "{\"ec_w\":{\"dtype\":\"F64\",\"shape\":[3],\"data_offsets\":[0,24]}}",
 	              zeros24, 8);
 	cr_assert_eq(param_load(p_trunc), -6, "short data read must return -6");
@@ -365,7 +377,8 @@ Test(safetensors, load_first_error_wins) {
 	/* Save ec_a + ec_b (file order follows registry order). */
 	param_register("ec_a", mk_param_f64(2, v2));
 	param_register("ec_b", mk_param_f64(2, v2));
-	const char* path = "/tmp/idrisml_ec_two.safetensors";
+	char path[512];
+	test_tmp_path(path, sizeof path, "idrisml_ec_two.safetensors");
 	cr_assert_eq(param_save(path), 0, "param_save of the two-entry file");
 
 	/* Re-register: ec_a dtype-mismatched (F32), ec_b count-mismatched. */
@@ -389,7 +402,8 @@ Test(safetensors, load_registry_miss_is_not_error) {
 	const double v2[] = {7.0, 8.0};
 
 	param_register("ec_solo", mk_param_f64(2, v2));
-	const char* path = "/tmp/idrisml_ec_solo.safetensors";
+	char path[512];
+	test_tmp_path(path, sizeof path, "idrisml_ec_solo.safetensors");
 	cr_assert_eq(param_save(path), 0, "param_save of the solo file");
 
 	/* A registry that lacks the file's key: skip, not an error. */
@@ -421,7 +435,8 @@ static void dtype_roundtrip(const char* label, const char* expect_dtype, TensorH
 	snprintf(msg, sizeof(msg), "%s: on-disk dtype is %s", label, expect_dtype);
 	ASSERT_TRUE(msg, strcmp(tensor_dtype_name(param_tensor(0)), expect_dtype) == 0);
 
-	const char* path = "/tmp/idrisml_test_dtype.safetensors";
+	char path[512];
+	test_tmp_path(path, sizeof path, "idrisml_test_dtype.safetensors");
 	snprintf(msg, sizeof(msg), "%s: param_save returns 0", label);
 	ASSERT_TRUE(msg, param_save(path) == 0);
 
@@ -513,7 +528,8 @@ Test(safetensors, i64_exact_round_trip) {
 	}
 
 	/* Round-trip through file. */
-	const char* path = "/tmp/idrisml_test_i64_exact.safetensors";
+	char path[512];
+	test_tmp_path(path, sizeof path, "idrisml_test_i64_exact.safetensors");
 	ASSERT_TRUE("w_i64_big: param_save returns 0", param_save(path) == 0);
 
 	/* Zero via the same loader (also exercises param_load_data_int64). */

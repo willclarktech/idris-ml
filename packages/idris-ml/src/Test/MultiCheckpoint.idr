@@ -26,8 +26,8 @@ import Test.Harness
 export
 roundTrip : {0 ex : Executor} -> Backend ex F64 => (label : String) -> IO Bool
 roundTrip label = do
-  let path = "/tmp/idris-ml-multi-checkpoint-" ++ label ++ ".safetensors"
-      name = "multi_checkpoint." ++ label
+  path <- tempPath ("idris-ml-multi-checkpoint-" ++ label ++ ".safetensors")
+  let name = "multi_checkpoint." ++ label
   _      <- tparam1dConst {ex} {dt=F64} {n=1} name 1.5
   saved  <- saveAll {ex} path
   p      <- tparam1dConst {ex} {dt=F64} {n=1} name 99.0

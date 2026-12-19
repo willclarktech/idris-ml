@@ -42,13 +42,14 @@ mkVecParam n name xs = do
 
 fileNotFound : IO Bool
 fileNotFound = do
-  r <- load {ex=TestExecutor} "/tmp/idrisml-lo-missing.safetensors" defaultLoadOpts
+  missing <- tempPath "idrisml-lo-missing.safetensors"
+  r <- load {ex=TestExecutor} missing defaultLoadOpts
   check ("missing file -> Left FileNotFound (got " ++ show r ++ ")")
         (r == Left FileNotFound)
 
 malformedFile : IO Bool
 malformedFile = do
-  let path = "/tmp/idrisml-lo-tiny.safetensors"
+  path <- tempPath "idrisml-lo-tiny.safetensors"
   Right () <- writeFile path "AB"
     | Left err => check ("write tiny file: " ++ show err) False
   r <- load {ex=TestExecutor} path defaultLoadOpts
@@ -57,7 +58,7 @@ malformedFile = do
 
 shapeMismatch : IO Bool
 shapeMismatch = do
-  let path = "/tmp/idrisml-lo-shape.safetensors"
+  path <- tempPath "idrisml-lo-shape.safetensors"
   _ <- mkVecParam 2 "lo_shape_w" [1.0, 2.0]
   Right () <- saveAll {ex=TestExecutor} path
     | Left _ => check "saveAll for shape test" False
@@ -68,7 +69,7 @@ shapeMismatch = do
 
 dtypeMismatchAndCast : IO Bool
 dtypeMismatchAndCast = do
-  let path = "/tmp/idrisml-lo-dtype.safetensors"
+  path <- tempPath "idrisml-lo-dtype.safetensors"
   _ <- tparamScalar {ex=TestExecutor} {dt=F64} "lo_dt_w" 1.5
   Right () <- saveAll {ex=TestExecutor} path
     | Left _ => check "saveAll for dtype test" False
@@ -83,7 +84,7 @@ dtypeMismatchAndCast = do
 
 onlyPrefixFilters : IO Bool
 onlyPrefixFilters = do
-  let path = "/tmp/idrisml-lo-only.safetensors"
+  path <- tempPath "idrisml-lo-only.safetensors"
   _ <- tparamScalar {ex=TestExecutor} {dt=TestDType} "lo_only_a" 1.0
   _ <- tparamScalar {ex=TestExecutor} {dt=TestDType} "lo_only_b" 2.0
   Right () <- saveAll {ex=TestExecutor} path

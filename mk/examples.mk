@@ -516,10 +516,10 @@ example-dtype-serialize:
 	$(MAKE) BACKEND=torch install >/dev/null
 	$(IDRIS2) $(IDRIS_FLAGS) -o dtype-serialize $(EXAMPLE_SRC)/Example/DTypeSerialize.idr
 	cp $(LIB) $(BUILD)/exec/dtype-serialize_app/
-	./$(BUILD)/exec/dtype-serialize /tmp/idrisml-dtypes.safetensors
+	./$(BUILD)/exec/dtype-serialize $(SCRATCH_DIR)/idrisml-dtypes.safetensors
 	@if [ -x packages/pytorch/.venv/bin/python3 ]; then \
 		echo "=== cross-language verify (safetensors.torch) ==="; \
-		packages/pytorch/.venv/bin/python3 packages/idris-ml-examples/scripts/verify_dtypes.py /tmp/idrisml-dtypes.safetensors; \
+		packages/pytorch/.venv/bin/python3 packages/idris-ml-examples/scripts/verify_dtypes.py $(SCRATCH_DIR)/idrisml-dtypes.safetensors; \
 	else \
 		echo "=== cross-language verify SKIPPED (pytorch venv not found) ==="; \
 	fi
@@ -560,21 +560,21 @@ example-dtype-pitch: install
 #   3. Load-cast in F64 (BACKEND=mlx): expects to PASS — bytes widened
 #      f32 -> f64 at load time, eval loss reproduces the trained loss.
 example-precision-checkpoint:
-	@rm -f /tmp/precision-checkpoint.safetensors
+	@rm -f $(SCRATCH_DIR)/precision-checkpoint.safetensors
 	@echo "=== Step 1: save F32 (BACKEND=mlx MLX_DEVICE=gpu) ==="
 	$(MAKE) BACKEND=mlx MLX_DEVICE=gpu install >/dev/null
 	$(IDRIS2) $(IDRIS_FLAGS) -o precision-checkpoint $(EXAMPLE_SRC)/Example/PrecisionCheckpoint.idr
 	cp $(LIB) $(BUILD)/exec/precision-checkpoint_app/
-	./$(BUILD)/exec/precision-checkpoint --mode save --path /tmp/precision-checkpoint.safetensors --expect pass
+	./$(BUILD)/exec/precision-checkpoint --mode save --path $(SCRATCH_DIR)/precision-checkpoint.safetensors --expect pass
 	@echo ""
 	@echo "=== Step 2: load-strict into F64 (BACKEND=mlx), expect FAIL ==="
 	$(MAKE) BACKEND=mlx install >/dev/null
 	$(IDRIS2) $(IDRIS_FLAGS) -o precision-checkpoint $(EXAMPLE_SRC)/Example/PrecisionCheckpoint.idr
 	cp $(LIB) $(BUILD)/exec/precision-checkpoint_app/
-	./$(BUILD)/exec/precision-checkpoint --mode load-strict --path /tmp/precision-checkpoint.safetensors --expect fail
+	./$(BUILD)/exec/precision-checkpoint --mode load-strict --path $(SCRATCH_DIR)/precision-checkpoint.safetensors --expect fail
 	@echo ""
 	@echo "=== Step 3: load-cast into F64 (BACKEND=mlx), expect PASS ==="
-	./$(BUILD)/exec/precision-checkpoint --mode load-cast --path /tmp/precision-checkpoint.safetensors --expect pass
+	./$(BUILD)/exec/precision-checkpoint --mode load-cast --path $(SCRATCH_DIR)/precision-checkpoint.safetensors --expect pass
 	@echo ""
 	@echo "All three steps passed (PrecisionCheckpoint L63 round-trip)."
 
@@ -747,13 +747,13 @@ example-checkpoint: install
 
 example-checkpoint-demo:
 	@echo "=== Phase 1: Train on tape ==="
-	$(MAKE) BACKEND=tape example-checkpoint CHECKPOINT_ARGS="--mode train --epochs 500 --save /tmp/checkpoint.safetensors"
+	$(MAKE) BACKEND=tape example-checkpoint CHECKPOINT_ARGS="--mode train --epochs 500 --save $(SCRATCH_DIR)/checkpoint.safetensors"
 	@echo ""
 	@echo "=== Phase 2: Continue on mlx ==="
-	$(MAKE) BACKEND=mlx example-checkpoint CHECKPOINT_ARGS="--mode continue --load /tmp/checkpoint.safetensors --epochs 500 --save /tmp/checkpoint2.safetensors"
+	$(MAKE) BACKEND=mlx example-checkpoint CHECKPOINT_ARGS="--mode continue --load $(SCRATCH_DIR)/checkpoint.safetensors --epochs 500 --save $(SCRATCH_DIR)/checkpoint2.safetensors"
 	@echo ""
 	@echo "=== Phase 3: Infer on torch ==="
-	$(MAKE) BACKEND=torch example-checkpoint CHECKPOINT_ARGS="--mode infer --load /tmp/checkpoint2.safetensors"
+	$(MAKE) BACKEND=torch example-checkpoint CHECKPOINT_ARGS="--mode infer --load $(SCRATCH_DIR)/checkpoint2.safetensors"
 
 example-matmul-bench: install
 	$(IDRIS2) $(IDRIS_FLAGS) -o matmul-bench $(EXAMPLE_SRC)/Example/MatmulBench.idr

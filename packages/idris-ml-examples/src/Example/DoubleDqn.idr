@@ -39,7 +39,7 @@ NumActions : Nat; NumActions = 2
 MaxSteps   : Nat; MaxSteps = cartPoleMaxSteps
 
 ||| Parallel envs collecting transitions in lockstep. Mirrors PyTorch's
-||| `gym.vector.SyncVectorEnv`. Env-0 is the "primary" (its episode
+||| `gym.vector.SyncVectorEnv`. Env-0 is the lead env (its episode
 ||| boundary marks the end of an Idris epoch).
 NumEnvs : Nat; NumEnvs = 4
 
@@ -295,7 +295,7 @@ trainIfReadyL rng opt buffer cfgBatch gamma online target = do
 ----------------------------------------------------------------------
 -- Batched episode rollout: NumEnvs parallel envs collect transitions
 -- in lockstep; one batched action-selection forward per outer step.
--- env-0 is the "primary" env — its episode boundary marks the end of
+-- env-0 is the lead env — its episode boundary marks the end of
 -- a training epoch.
 ----------------------------------------------------------------------
 

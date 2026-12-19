@@ -28,13 +28,11 @@ Forgetting `--source-dir src` or `-p contrib` produces confusing import errors. 
 idris2 --source-dir src -p contrib -o <name> src/Example/<Name>.idr
 ```
 
-### Top-level `build/ttc/` cache goes stale on where-clause body changes
+### A restored build cache hides library edits from Idris's mtime check
 
-Idris 2's interface-hash dependency tracking invalidates downstream TTCs only when a module's public interface changes. When you edit the body of a where-clause local inside a public function (e.g. `logEpoch` inside `runTrainingIO`), the interface hash is unchanged and `build/ttc/<ver>/Example/*.ttc` are considered fresh — but they have the old inlined code baked into their Chez-compiled `.so`. Result: library changes install correctly (`~/.idris2/.../idris-ml-0/...`) but single-file `idris2 -o` example builds reuse stale code.
+Idris 2 re-checks a module when its source is newer than its `.ttc`, and a downstream module only when the interface hash of something it imports changed. An edit to a `where` body or another internal leaves the interface hash unchanged, so `Example/*.ttc` are not rebuilt, and that is correct: an executable's code generator reads each library definition from the library's own `.ttc`, so the example binary runs the new code. `make test-integration-build-ttc-invalidation` holds this on a fixture library and program.
 
-Symptom: you edit a library internal, `make install` succeeds, `make example-foo` succeeds, but the binary runs old behavior. `rm -rf build/ttc` makes the change take effect.
-
-Mitigation: the Makefile has a `build/.library-cache-stamp` sentinel depending on every library `.idr` file. When any is newer than the stamp, the recipe wipes `build/ttc`. `install` depends on the stamp, so every `make example-<name>` / `make check-examples` / `make test-examples` path gets the fresh-cache guarantee transparently. If invoking `idris2` directly outside the Makefile, run `rm -rf build/ttc` after editing library internals.
+What the mtime check cannot see is a tree restored from CI's cross-commit cache, whose `.ttc` files are newer than every source. The `$(BUILD)/.library-cache-stamp` rule in `mk/config.mk` handles it: when the library sources' content changes (the `.library-src-sha` sidecar) or their mtimes move, it deletes the `.ttc` and `.ttm` of every module in `LIBRARY_SRCS`, in every tree under `$(BUILD)`. Each library module is then re-checked, and Idris's interface-hash check decides which examples follow. Every `install-*` target depends on the stamp. If invoking `idris2` directly outside the Makefile on such a tree, delete the library's `.ttc` files yourself.
 
 ### Running an example binary directly picks up the dylib copy, not the fresh build
 
@@ -981,7 +979,8 @@ Implications:
   *excludes* the generated `Ml/HwConfig.idr` / `Ml/HwExecutors.idr`.
   Including them would defeat
   the per-set cache: cross-set rewrites would look like "library
-  source changed" and wipe the active set's ttc on every switch.
+  source changed" and delete the active set's library ttc on every
+  switch.
 
 ### Test suite
 

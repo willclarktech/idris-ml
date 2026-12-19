@@ -4,6 +4,7 @@
  * tolerances live in port_assert.h.
  */
 #include "port_assert.h"
+#include "test_helpers.h"
 
 /* ================================================================
    T11: SafeTensors serialization round-trip
@@ -40,7 +41,8 @@ Test(tensor_misc, safetensors_roundtrip) {
 	ASSERT_TRUE("param_count == 2", param_count() == 2);
 
 	/* Save */
-	const char* path = "/tmp/idrisml_test.safetensors";
+	char path[512];
+	test_tmp_path(path, sizeof path, "idrisml_test.safetensors");
 	int rc = param_save(path);
 	ASSERT_TRUE("param_save returns 0", rc == 0);
 

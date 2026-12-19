@@ -33,7 +33,7 @@ readScalar1d t = primItem1d {ex=TestExecutor} t.tensorPtr 0
 
 subsetLoadTest : IO Bool
 subsetLoadTest = do
-  let path = "/tmp/idris-ml-ft1-subset.safetensors"
+  path <- tempPath "idris-ml-ft1-subset.safetensors"
   -- Create 4 params (1-element each) with known values.
   _   <- tparam1dConst {ex=TestExecutor} {dt=TestDType} {n=1} "ft1.aa.0" 1.0
   _   <- tparam1dConst {ex=TestExecutor} {dt=TestDType} {n=1} "ft1.aa.1" 2.0

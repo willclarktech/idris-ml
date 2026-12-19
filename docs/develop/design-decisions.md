@@ -1715,12 +1715,12 @@ generated files themselves re-elaborating (~4 s total) — downstream modules
 with matching interface hashes don't cascade.
 
 **Why `LIBRARY_SRCS` excludes the generated `.idr` files:** the
-`.library-cache-stamp` recipe wipes the per-set ttc on any
-LIBRARY_SRCS change (compensates for Idris's interface-hash check
-missing where-clause body changes). Including the generated files
-would defeat the per-set cache — a cross-set switch would look like
-"library source changed" and wipe the just-switched-to set's warm
-ttc. Their own per-set ttc + interface-hash check is sufficient.
+`.library-cache-stamp` recipe deletes the library modules' ttc on any
+LIBRARY_SRCS change (so a tree restored from CI's cache, whose ttc
+look newer than every source, cannot keep a stale library module).
+Including the generated files would defeat the per-set cache — a
+cross-set switch would look like "library source changed" and make
+the just-switched-to set re-check its whole library. Their own per-set ttc + interface-hash check is sufficient.
 
 **Why write-if-different (cmp-then-mv) on the generated files:**
 within a single set's reruns, a `make` re-evaluation regenerates the
@@ -2862,3 +2862,9 @@ On torch every op's result is tracked as an intermediate and freed only by `free
 
 So `UserExecutorMemoryHygiene` has two more methods. `primKeepIntermediate` marks a handle, and `primSweepIntermediates` frees every unmarked intermediate and clears the marks. A kept handle stays tracked, so a step's old cache is freed by the sweep after the one that kept it, once the new cache has replaced it. `genLoopCached` keeps the cache (`keepKVCache`) and sweeps after each step. Torch frees; tape and mlx are no-ops, because tape's arena has no per-tensor free and mlx frees through handle refcounts.
 
+
+## A library edit deletes only the library modules' ttc (2026-12-17)
+
+The `.library-cache-stamp` rule used to remove every `ttc` tree under `$(BUILD)` when a library source changed, so a one-line library edit re-checked every example. Its stated reason was that a `where`-body edit, which leaves the interface hash unchanged, left stale inlined code in `Example/*.ttc`. That does not happen with the pinned Idris 2 0.8.0: the importing module's `.ttc` holds no copy of the library's code, and the code generator reads each library definition from the library's own `.ttc`. A fixture probe (exported, `public export`, `%inline` and interface-method `where` bodies, and a module importing the edited one) ran the new code each time with the importer's `.ttc` left untouched.
+
+The rule still has one job that Idris's mtime check cannot do: a tree restored from CI's cross-commit cache, whose `.ttc` look newer than every source. So it now deletes the `.ttc` and `.ttm` of each module in `LIBRARY_SRCS`, in every tree, and leaves the examples' and tests' modules to Idris's interface-hash check. The candidates that `test-integration-build-ttc-invalidation` rejects: no deletion (a library edit hidden from mtimes stays stale), deleting only the examples' and tests' trees (the same), and the old full wipe and a wipe of importers as well (both correct, but both rebuild a program whose imports did not change). Removing the whole `ttc-*` package trees also passes the fixture, but in the repository it includes the examples package's tree, which is most of the cost.

@@ -59,6 +59,20 @@ countRights seed (S k) acc =
       (_, seed') = Random.Source.next seed
   in countRights seed' k acc'
 
+-- The first `n` slip draws an episode's state would make.
+slipStream : FLState -> Nat -> List Double
+slipStream s n = fst (Random.Source.take s.flSeed n)
+
+-- Two episodes threaded from one source: the second's slip stream must not be
+-- the first's shifted by a draw.
+threadedResetsDiffer : Bool
+threadedResetsDiffer =
+  let (e1, src1) = initFL True (Seeded 7)
+      (e2, _) = initFL True src1
+      first   = slipStream e1 8
+      second  = slipStream e2 7
+  in drop 1 first /= second && first /= slipStream e2 8
+
 export
 tests : List (IO Bool)
 tests =
@@ -113,6 +127,8 @@ tests =
   , check "a hole is absorbing" $
       sameSummaries (map summary (model 5 1))
         [(1.0, 0.0, 5, Terminated)]
+
+  , check "threaded resets share no slip draws beyond a shift" threadedResetsDiffer
 
   , check "obsSpace Discrete 16" $
       case obsSpace {state=FLState} {action=Nat} {obs=Nat} of

@@ -40,8 +40,8 @@ fileExistsAndNonEmpty path = do
 
 mechanicsRoundTrip : IO Bool
 mechanicsRoundTrip = do
-  let dir  = "/tmp/idrisml-act-test"
-      path = dir ++ "/mech.safetensors"
+  dir <- tempPath "idrisml-act-test"
+  let path = dir ++ "/mech.safetensors"
   _ <- createDir dir   -- ignore "already exists"
   -- Register two wrap-on-return scalar handles under synthetic
   -- activation names. The Scheme-side FFI template wraps + retains

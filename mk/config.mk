@@ -345,12 +345,16 @@ IDRIS_FLAGS := --build-dir $(BUILD) --source-dir $(EXAMPLE_SRC) -p contrib -p li
 # default goal; the explicit `print-torch` (mk/tests.mk) still wins for
 # that name.
 print-%: ; @echo '$($*)'
-# Idris 2's interface-hash dependency tracking doesn't invalidate downstream
-# TTCs when a module's public interface is unchanged but a where-clause body
-# (or other inlined internal) changed. Single-file `idris2 -o <name>` example
-# builds then reuse stale `$(BUILD)/ttc-*/.../Example/*.ttc` with old inlined
-# code baked in. Wiping the per-set ttc when any library source is newer than
-# this stamp forces a clean rebuild. See docs/develop/gotchas.md.
+# Library sources whose `.ttc` the stamp below deletes when they change.
+# Idris 2 already re-checks a module whose source is newer than its `.ttc`,
+# and a downstream module only when an import's interface hash changed; an
+# executable's code generator reads each library definition from the
+# library's own `.ttc`, so an edit to a `where` body or other internal
+# reaches an example binary without its `Example/*.ttc` being rebuilt (the
+# build test `test-integration-build-ttc-invalidation` holds that). What
+# mtimes cannot see is a tree restored from CI's cross-commit cache, so the
+# stamp deletes the library modules' own `.ttc` and leaves the examples'
+# and tests' trees to Idris's tracking. See docs/develop/gotchas.md.
 #
 # The generated `.idr` files (HwConfig, HwExecutors) get *rewritten on backend-set
 # switch* — their mtime bumps even when their per-set content is stable. Including
@@ -362,6 +366,10 @@ print-%: ; @echo '$($*)'
 LIBRARY_SRCS := $(filter-out packages/idris-ml/src/Ml/HwConfig.idr packages/idris-ml/src/Ml/HwExecutors.idr, \
                   $(shell find packages/idris-ml/src packages/idris-gym/src packages/idris-transformers/src -name '*.idr' 2>/dev/null)) \
                 packages/idris-ml-examples/src/Generate.idr
+
+# Each source's module path below its `src/` directory (`Ml/Tensor`), which
+# is where its `.ttc` and `.ttm` sit under every tree's `ttc/<version>/`.
+LIBRARY_MODULE_PATHS = $(foreach source,$(LIBRARY_SRCS),$(basename $(lastword $(subst /src/, ,$(source)))))
 
 # Content guard for the stamp rule below. Pure mtime invalidation is
 # sound locally but not under CI's cross-commit ttc cache restore +
@@ -381,7 +389,10 @@ $(BUILD)/.library-src-sha: FORCE
 		cat $(LIBRARY_SRCS) | shasum -a 256 | cut -d' ' -f1 > $@
 
 $(BUILD)/.library-cache-stamp: $(LIBRARY_SRCS) $(BUILD)/.library-src-sha
-	@echo "[$(BUILD_KEY)] Library source changed — invalidating ttc caches"
-	@rm -rf $(BUILD)/ttc-* $(BUILD)/ttc
+	@echo "[$(BUILD_KEY)] Library source changed — deleting the library modules' ttc"
+	@rm -f $(foreach module,$(LIBRARY_MODULE_PATHS),$(BUILD)/ttc-*/ttc/*/$(module).tt[cm] $(BUILD)/ttc/*/$(module).tt[cm])
 	@mkdir -p $(BUILD)
 	@touch $@
+
+# Scratch directory for make targets: $(TMPDIR), or /tmp when it is unset.
+SCRATCH_DIR := $(or $(TMPDIR),/tmp)

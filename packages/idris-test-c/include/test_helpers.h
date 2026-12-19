@@ -26,9 +26,17 @@
 #ifndef BACKENDS_TEST_HELPERS_H
 #define BACKENDS_TEST_HELPERS_H
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "backend.h"
+
+/* Scratch-file path for a test: `name` under $TMPDIR, or under /tmp when it
+   is unset or empty. `buf` must hold the whole path. */
+static inline void test_tmp_path(char* buf, size_t cap, const char* name) {
+	const char* dir = getenv("TMPDIR");
+	snprintf(buf, cap, "%s/%s", (dir && *dir) ? dir : "/tmp", name);
+}
 
 /* Heap-copy `n` doubles. The shaped tensor creators — tensor_create_{1,2}d_*,
    tensor_create_param_*, tensor_create_state_*, tensor_create_*_streamed — OWN

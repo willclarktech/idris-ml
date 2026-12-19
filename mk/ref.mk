@@ -43,9 +43,9 @@ ref-bert-classify-sst2-lora-finetune: models/google/bert_uncased_L-2_H-128_A-2/c
 
 # Cross-tool gate: load an idris-ml-saved LoRA adapter via peft and run a
 # forward pass. ADAPTER_DIR points at the directory written by the
-# `--save-adapter` flag on the worked example. Default = /tmp/idris-ml-lora-out;
+# `--save-adapter` flag on the worked example. Default = $(SCRATCH_DIR)/idris-ml-lora-out;
 # override on the command line: `make validate-lora-adapter ADAPTER_DIR=...`.
-ADAPTER_DIR ?= /tmp/idris-ml-lora-out
+ADAPTER_DIR ?= $(SCRATCH_DIR)/idris-ml-lora-out
 validate-lora-adapter: models/google/bert_uncased_L-2_H-128_A-2/config.json
 	cd packages/pytorch && uv run python torch_ref/scripts/validate_lora_adapter.py \
 		--adapter-dir $(realpath $(ADAPTER_DIR)) \

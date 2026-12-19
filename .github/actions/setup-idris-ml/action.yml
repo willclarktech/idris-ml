@@ -137,6 +137,7 @@ runs:
       # cache restore (see the .build-commit soundness note below).
       run: |
         nix develop "$GITHUB_WORKSPACE#default" --command bash -euo pipefail <<'NIXSH'
+        [ -f "$HOME/.local/state/pack/db/$(sed -n 's/^collection = "\(.*\)"/\1/p' pack.toml).toml" ] || pack update-db
         pack info
         # SOUNDNESS — purge STALE local packages from the pack store. The pack
         # cache is restored via prefix fallback from an earlier commit, so its

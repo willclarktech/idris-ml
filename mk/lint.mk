@@ -8,6 +8,7 @@
 .PHONY: rename-headers test-integration-lint-rename-headers \
         test-integration-lint-ci-workflow \
         test-integration-lint-ci-coverage \
+        test-integration-lint-backend-symbols \
         test-integration-lint-ffi-wrap-template \
         test-integration-lint-non-io-side-effects \
         test-integration-lint-paired-defaults test-integration-lint-example-pairing \
@@ -81,6 +82,16 @@ test-integration-lint-ci-workflow:
 # JSON. See the spec's _coverage_comment.
 test-integration-lint-ci-coverage:
 	@python3 scripts/check-ci-gate-coverage.py
+
+# Gate: every symbol the built library exports ends in `_<b>` for a
+# linked backend or is defined by a core file, and no two libraries
+# built together export one name (the one loaded last would win). Its
+# fixture tests run first. Not yet in `test-integration`: the CI step
+# that runs it is still to be added to test.yml.spec.json.
+test-integration-lint-backend-symbols: backend
+	@python3 scripts/tests/test_check_backend_symbols.py
+	@python3 scripts/check-backend-symbols.py $(addprefix --core-object ,$(CORE_OBJS)) \
+	  $(LIB)=core,$(subst $(space),$(comma),$(BACKEND_LIST))
 
 # Verify every Tensor-touching %foreign declaration matches the
 # wrap-on-return Scheme template. See docs/develop/tensor-lifecycle.md

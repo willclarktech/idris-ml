@@ -33,7 +33,7 @@ readScalar1d t = primItem1d {ex=TestExecutor} t.tensorPtr 0
 
 saveMatchingExactNameTest : IO Bool
 saveMatchingExactNameTest = do
-  let path = "/tmp/idris-ml-l2-savematch-exact.safetensors"
+  path <- tempPath "idris-ml-l2-savematch-exact.safetensors"
   -- Register two params with distinct names and known values.
   _ <- tparam1dConst {ex=TestExecutor} {dt=TestDType} {n=1} "L2.exact.alpha" 1.5
   _ <- tparam1dConst {ex=TestExecutor} {dt=TestDType} {n=1} "L2.exact.beta"  2.5
@@ -61,7 +61,7 @@ saveMatchingExactNameTest = do
 
 saveBySuffixesPicksAdaptersTest : IO Bool
 saveBySuffixesPicksAdaptersTest = do
-  let path = "/tmp/idris-ml-l2-savematch-suffixes.safetensors"
+  path <- tempPath "idris-ml-l2-savematch-suffixes.safetensors"
   -- A backbone weight + two LoRA-style adapter params (matches the
   -- L3 HF-aligned naming convention).
   let wName = "L2.sfx.bert.encoder.layer.0.self.query.weight"
@@ -94,7 +94,7 @@ saveBySuffixesPicksAdaptersTest = do
 
 emptyMatchFailsTest : IO Bool
 emptyMatchFailsTest = do
-  let path = "/tmp/idris-ml-l2-savematch-empty.safetensors"
+  path <- tempPath "idris-ml-l2-savematch-empty.safetensors"
   ok <- saveModelMatching {ex=TestExecutor} path (\_ => False)
   check "empty predicate returns False" (not ok)
 

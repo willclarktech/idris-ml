@@ -356,7 +356,8 @@ Test(training_optimizer_buffer, buffer_saved_but_not_stepped) {
 	optimizer_free(opt);
 
 	/* Save (must include the buffer), wipe, re-register fresh, reload. */
-	const char* path = "/tmp/idris-ml-c-buffer-roundtrip.safetensors";
+	char path[512];
+	test_tmp_path(path, sizeof path, "idris-ml-c-buffer-roundtrip.safetensors");
 	cr_assert_eq(param_save(path), 0, "param_save ok");
 	param_clear();
 	TensorHandle w2 = tensor_create_scalar(9.0, 1);

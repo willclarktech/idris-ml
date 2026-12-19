@@ -115,9 +115,9 @@ done
 # Restore mtimes of tracked files that are byte-identical to the parent
 # checkout. A fresh checkout stamps every file with "now", which is
 # newer than the cloned build/ trees' .library-cache-stamp — so the
-# first make would decide "library source changed" and wipe the warm
-# ttc. Files that genuinely differ between the two HEADs keep their
-# fresh mtimes (their rebuilds are wanted).
+# first make would decide "library source changed" and delete the
+# library's warm ttc. Files that genuinely differ between the two HEADs
+# keep their fresh mtimes (their rebuilds are wanted).
 PARENT_HEAD="$(git rev-parse HEAD)"
 CHANGED="$(mktemp)"
 {

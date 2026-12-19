@@ -188,7 +188,7 @@ testDerivedGparamsMatchesCatalogue = do
 -- is derived (n_embd / n_head = 8 / 2 = 4); n_inner is present here.
 testReadGpt2Config : IO Bool
 testReadGpt2Config = do
-  let path = "/tmp/idris_gpt2_config_full.json"
+  path <- tempPath "idris_gpt2_config_full.json"
   Right () <- writeFile path "{\"vocab_size\": 99, \"n_embd\": 8, \"n_layer\": 3, \"n_head\": 2, \"n_inner\": 16, \"n_positions\": 32}"
     | Left e => do putStrLn ("  FAIL: writeFile: " ++ show e); pure False
   Right cfg <- readGpt2Config path
@@ -200,7 +200,7 @@ testReadGpt2Config = do
 
 testReadGpt2ConfigInnerDefault : IO Bool
 testReadGpt2ConfigInnerDefault = do
-  let path = "/tmp/idris_gpt2_config_noinner.json"
+  path <- tempPath "idris_gpt2_config_noinner.json"
   Right () <- writeFile path "{\"vocab_size\": 50257, \"n_embd\": 768, \"n_layer\": 6, \"n_head\": 12, \"n_positions\": 1024}"
     | Left e => do putStrLn ("  FAIL: writeFile: " ++ show e); pure False
   Right cfg <- readGpt2Config path

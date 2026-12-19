@@ -243,17 +243,19 @@ TensorHandle tensor_absmean_per_row_2d(TensorHandle hw) {
    (HF encoding: value+1 packed in 2-bit slots, low bits = row 0..row_dim-1,
    etc.) and produces our `[o, (i+3)/4]` packed-ternary tensor with the
    two's-complement codes the rest of the kernels expect. One-shot at
-   load time; not a hot path. */
+   load time; not a hot path.
+
+   The result is a loaded weight that outlives every decode step, so it is
+   heap-allocated and persistent: `backend_reset_for_eval` rewinds the arena,
+   and arena storage would be reused by the next forward's scratch. */
 TensorHandle tensor_create_ternary_from_hf_packed_2d(const uint8_t* hf_packed_bytes, int o,
                                                      int i_dim) {
 	int hf_row_dim = (o + 3) / 4;
 	int our_bytes_per_row = (i_dim + 3) / 4;
 	int total_bytes = o * our_bytes_per_row;
-	Tensor* t = arena_alloc(sizeof(Tensor));
-	memset(t, 0, sizeof(Tensor));
-	uint8_t* packed = arena_alloc((size_t)total_bytes);
-	memset(packed, 0, (size_t)total_bytes);
-	int* shape_out = arena_alloc(2 * sizeof(int));
+	Tensor* t = calloc(1, sizeof(Tensor));
+	uint8_t* packed = calloc((size_t)total_bytes, 1);
+	int* shape_out = malloc(2 * sizeof(int));
 	shape_out[0] = o;
 	shape_out[1] = i_dim;
 	t->data = packed;
@@ -263,7 +265,7 @@ TensorHandle tensor_create_ternary_from_hf_packed_2d(const uint8_t* hf_packed_by
 	t->requires_grad = 0;
 	t->tape_idx = -1;
 	t->grad = NULL;
-	t->persistent = 0;
+	t->persistent = 1;
 	t->dtype_tag = DT_TERNARY;
 	for (int j = 0; j < o; j++) {
 		int hf_chunk = j / hf_row_dim;

@@ -15,9 +15,26 @@
 #include <cstdio>
 #include <string>
 
+/* libtorch's `.to()` of a requires_grad leaf (a param) on another device
+   returns a non-leaf copy: backward then fills the grad of the orphaned
+   source and the migrated handle's `.grad` stays undefined, so a param
+   created on the CPU and moved to MPS or CUDA never trained. Re-leaf the
+   copy, as `nn.Module.to()` does for its params. A tensor with autograd
+   history still migrates through the graph, and a same-device `.to()`
+   returns the leaf itself, so neither changes. */
+static torch::Tensor migrate(const torch::Tensor& t, const char* device) {
+	torch::Tensor out = t.to(std::string(device));
+	if (t.is_leaf() && t.requires_grad() && !out.is_leaf()) {
+		// GCOVR_EXCL_START — a non-leaf copy needs an MPS or CUDA target; CI runs the CPU device
+		out = out.detach().requires_grad_(true);
+		// GCOVR_EXCL_STOP
+	}
+	return out;
+}
+
 extern "C" TensorHandle tensor_to_device(TensorHandle h, const char* device) {
 	try {
-		return from_tensor(to_tensor(h)->to(std::string(device)));
+		return from_tensor(migrate(*to_tensor(h), device));
 		// GCOVR_EXCL_START — c10::Error catch fires only on absent/invalid device (MPS/CUDA); CI
 		// runs the CPU device
 	} catch (const std::exception& e) {
@@ -40,7 +57,7 @@ extern "C" TensorHandle tensor_to_device(TensorHandle h, const char* device) {
    root-caused 2026-06-12). */
 extern "C" TensorHandle tensor_to_device_persistent(TensorHandle h, const char* device) {
 	try {
-		return from_tensor_persistent(to_tensor(h)->to(std::string(device)));
+		return from_tensor_persistent(migrate(*to_tensor(h), device));
 		// GCOVR_EXCL_START — c10::Error catch fires only on absent/invalid device (MPS/CUDA); CI
 		// runs the CPU device
 	} catch (const std::exception& e) {

@@ -25,7 +25,7 @@
         test-unit-gym test-unit-args \
         test-unit-random \
         test-unit-idris-transformers bench-gym test-unit-examples \
-        test-unit-fmt
+        test-unit-fmt test-integration-build-ttc-invalidation
 
 # Criterion discovery. Order: explicit CRITERION_PREFIX override, then
 # pkg-config (the nix dev shell + most distros ship criterion.pc), then a
@@ -92,8 +92,17 @@ TEST_C_INCLUDES := -I$(BACKENDS_DIR) -I$(TEST_C_DIR)/include
 LSAN_SUPP := $(TEST_C_DIR)/lsan.supp
 TEST_RUN_ENV := $(if $(ASAN),LSAN_OPTIONS=suppressions=$(abspath $(LSAN_SUPP)))
 
+# The suite links the library's objects rather than the shared library,
+# which exports only `*_<b>` and the core files' symbols: the tests also
+# call backend internals (`tape_elem_size`, `tape_reset`, ...). A C++
+# backend's objects then need the C++ runtime on the test's own link.
+TEST_LINK_OBJS = $(BACKEND_OBJS) $(SHARED_OBJ)
+ifneq ($(filter torch mlx,$(BACKEND_LIST)),)
+TEST_CXX_RUNTIME := $(if $(filter Darwin,$(UNAME)),-lc++,-lstdc++)
+endif
+
 test-unit-c: $(CRITERION_TEST_SRCS) $(BACKEND_RENAME_H) backend | $(BUILD)
-	$(TEST_CC) -o $(BUILD)/test_criterion_smoke $(EXTRA_CFLAGS) -include $(BACKEND_RENAME_H) $(TEST_C_INCLUDES) $(CRITERION_TEST_SRCS) -DBACKEND_$(shell echo $(PRIMARY) | tr a-z A-Z) $(CRITERION_CFLAGS) -L$(BUILD) -lidrisml -Wl,-rpath,$(BUILD) $(EXTRA_LDFLAGS) $(CRITERION_LDFLAGS) $(BACKEND_LDFLAGS) -lm
+	$(TEST_CC) -o $(BUILD)/test_criterion_smoke $(EXTRA_CFLAGS) -include $(BACKEND_RENAME_H) $(TEST_C_INCLUDES) $(CRITERION_TEST_SRCS) -DBACKEND_$(shell echo $(PRIMARY) | tr a-z A-Z) $(CRITERION_CFLAGS) $(TEST_LINK_OBJS) $(EXTRA_LDFLAGS) $(CRITERION_LDFLAGS) $(BACKEND_LDFLAGS) $(TEST_CXX_RUNTIME) -lm
 	$(TEST_RUN_ENV) ./$(BUILD)/test_criterion_smoke $(CRITERION_FLAGS) --xml=$(BUILD)/test-criterion-$(PRIMARY).xml
 	$(TAPE_BLAS_PATHS_CHECK)
 
@@ -269,7 +278,7 @@ test-coverage-backend:
 # (EXTRA_CFLAGS carries the --coverage instrumentation flags).
 TEST_CC := cc
 $(COV_BUILD)/test_criterion_smoke: $(CRITERION_TEST_SRCS) $(BACKEND_RENAME_H) $(LIB) | $(COV_BUILD)
-	$(TEST_CC) -o $@ $(EXTRA_CFLAGS) -include $(BACKEND_RENAME_H) $(TEST_C_INCLUDES) $(CRITERION_TEST_SRCS) -DBACKEND_$(shell echo $(PRIMARY) | tr a-z A-Z) $(CRITERION_CFLAGS) -L$(BUILD) -lidrisml -Wl,-rpath,$(PWD)/$(BUILD) $(EXTRA_LDFLAGS) $(CRITERION_LDFLAGS) $(BACKEND_LDFLAGS) -lm
+	$(TEST_CC) -o $@ $(EXTRA_CFLAGS) -include $(BACKEND_RENAME_H) $(TEST_C_INCLUDES) $(CRITERION_TEST_SRCS) -DBACKEND_$(shell echo $(PRIMARY) | tr a-z A-Z) $(CRITERION_CFLAGS) $(TEST_LINK_OBJS) $(EXTRA_LDFLAGS) $(CRITERION_LDFLAGS) $(BACKEND_LDFLAGS) $(TEST_CXX_RUNTIME) -lm
 
 # No `$(COV_BUILD):` dir rule here — the coverage recipe runs a sub-make with
 # BUILD=$(COV_BUILD), so backends.mk's `$(BUILD): mkdir -p $(BUILD)` already
@@ -421,6 +430,12 @@ check-examples: install
 		$(IDRIS2) $(IDRIS_FLAGS) --build-dir $(BUILD) -o "check-$$slug" "$$f" || exit 1; \
 	done
 	@echo "All examples type-check."
+
+# Build test for the library ttc invalidation in mk/config.mk: an edit to
+# a fixture library's `where` body reaches a fixture program rebuilt the
+# way examples are, without its own ttc being rebuilt. Needs only idris2.
+test-integration-build-ttc-invalidation:
+	@MAKE="$(MAKE)" bash scripts/test-ttc-invalidation.sh
 
 # Unit test layer — see docs/develop/testing-taxonomy.md.
 #
