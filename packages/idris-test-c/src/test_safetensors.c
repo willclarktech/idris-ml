@@ -305,8 +305,7 @@ Test(safetensors, load_typed_error_codes) {
 	/* -1: open failure */
 	char missing_param[512];
 	test_tmp_path(missing_param, sizeof missing_param, "idrisml-no-such-file.safetensors");
-	cr_assert_eq(param_load(missing_param), -1,
-	             "missing file must return -1");
+	cr_assert_eq(param_load(missing_param), -1, "missing file must return -1");
 
 	/* -2: malformed — unparseable JSON header */
 	char p_bad[512];
