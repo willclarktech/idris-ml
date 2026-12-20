@@ -10,7 +10,7 @@
 ||| `make test` (single-backend) does NOT include this module: the
 ||| per-backend `UserExecutorTransfer` instances reach tape and torch
 ||| C symbols by name, and a single-backend build links only one set.
-||| The cases that also need mlx or Metal live in `Test.TransferMlx`.
+||| The cases that also need mlx live in `Test.TransferMlx`.
 module Test.Transfer
 
 import Data.List
@@ -78,6 +78,15 @@ matchesExpected (a, b, c, d) =
       delta = abs (a - ea) + abs (b - eb) + abs (c - ec) + abs (d - ed)
   in delta < 0.000001
 
+||| A case whose move onto MPS was refused by the host (no Metal
+||| device, or a libtorch built without MPS) is skipped, not run on the
+||| null handle the refusal returns.
+export
+skipWithoutMps : String -> ExecutorError -> IO Bool
+skipWithoutMps name err = do
+  putStrLn ("  SKIP: " ++ name ++ ": MPS is unavailable (" ++ show err ++ ")")
+  pure True
+
 ----------------------------------------------------------------------
 -- Intra-backend smoke (matching backendTag → primIntraMigrate)
 ----------------------------------------------------------------------
@@ -92,6 +101,25 @@ intraTapeSmoke = do
   src <- makeVec4 {ex=TapeExecutor} {dt = F64} expected
   dst <- toExecutor TapeExecutor src
   check "intra-backend TapeExecutor→TapeExecutor preserves value"
+        (matchesExpected (read4 dst))
+
+||| Intra-Torch fast path: TorchExecutor TCpu → TorchExecutor TMps. Exercises
+||| libtorch's `.to("mps")` in-place migration via primIntraMigrate,
+||| and skips on a host without MPS.
+||| Requires the F32 source — libtorch's MPS rejects F64
+||| construction (the `Compatible (TorchExecutor TMps) F64` non-instance
+||| pre-empts the type, but we still need to land on F32 at runtime).
+export
+intraTorchHwSmoke : IO Bool
+intraTorchHwSmoke = do
+  -- Build F64 then narrow to F32 via tcastUnsafe — keeps the cast
+  -- path exercised alongside the direct F32 create the
+  -- f32StorageProbe / roundtripF32Smoke tests below use.
+  src64 <- makeVec4 {ex=TorchExecutor TCpu} {dt = F64} expected
+  src   <- tcastUnsafe F32 src64
+  Right dst <- toExecutorChecked (TorchExecutor TMps) src
+    | Left err => skipWithoutMps "intra-torch TorchExecutor TCpu→TMps" err
+  check "intra-torch TorchExecutor TCpu→TMps preserves value"
         (matchesExpected (read4 dst))
 
 ----------------------------------------------------------------------
@@ -152,6 +180,7 @@ export
 tests : List (IO Bool)
 tests =
   [ intraTapeSmoke
+  , intraTorchHwSmoke
   , crossTapeToTorchSmoke
   , crossTorchToTapeSmoke
   , f32StorageProbe {ex=TapeExecutor} "TapeExecutor"

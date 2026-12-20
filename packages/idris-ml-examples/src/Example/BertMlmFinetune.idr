@@ -26,6 +26,7 @@ import Data.Vect
 import System
 import System.File
 
+import Example.Common.CheckpointSizes
 import Ml.Array
 import Ml.Checkpoint
 import Ml.Compat.Random
@@ -45,7 +46,7 @@ import Generate
 ----------------------------------------------------------------------
 
 Vocab : Nat
-Vocab = 30522
+Vocab = BertTinyVocab
 
 Hidden : Nat
 Hidden = 128

@@ -100,7 +100,7 @@ buildNonDiagMask n =
   where
     -- `remaining` counts the elements left to fill from `idx`.
     fillOffDiag : AnyPtr -> Int -> Int -> (remaining : Nat) -> AnyPtr
-    fillOffDiag b _ _ Z = b
+    fillOffDiag b _ _ Z                = b
     fillOffDiag b idx nn (S remaining) =
       let val = if (idx `div` nn) == (idx `mod` nn) then 0.0 else 1.0
       in fillOffDiag (prim__setDouble b idx val) (idx + 1) nn remaining

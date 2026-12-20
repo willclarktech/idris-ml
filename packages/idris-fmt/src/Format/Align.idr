@@ -126,8 +126,8 @@ alignWith match okPre extends src = concat (map (++ "\n") (go (length (lines src
     -- Fuel (one step per input line) makes the recursion structural:
     -- `rest` is a suffix, which the totality checker cannot see.
     go : Nat -> List String -> List String
-    go Z _             = []
-    go _ []            = []
+    go Z _                = []
+    go _ []               = []
     go (S fuel) (l :: ls) = case key l of
       Nothing => l :: go fuel ls
       Just _  =>

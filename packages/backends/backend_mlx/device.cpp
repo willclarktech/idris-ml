@@ -24,3 +24,8 @@ extern "C" const char* tensor_device(TensorHandle t) {
 	(void)t;
 	return "gpu";
 }
+
+/* mlx targets the CPU and Metal, never CUDA. */
+extern "C" int cuda_device_count(void) {
+	return 0;
+}

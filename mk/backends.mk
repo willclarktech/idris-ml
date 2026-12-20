@@ -401,7 +401,8 @@ vendor-deps: $(CJSON_C) $(CJSON_H)
 # Everything else is pure C with no tensor surface and compiles once
 # with no rename header: cJSON, `safetensors_raw.c` (the unified
 # `safetensors_read_raw_bytes`, kept out of safetensors.c so the
-# per-backend copies don't define it twice), and shared_utils.c (the
+# per-backend copies don't define it twice), `safetensors_convert.c`
+# (`safetensors_convert_f32`, the F32 checkpoint converter), and shared_utils.c (the
 # `index_array_*` + `get_rss_mb` symbols, intentionally unified — they
 # don't dispatch per backend).
 # IDRISML_LOG: build-time level ceiling for the C/Idris log scheme.
@@ -427,7 +428,7 @@ endif
 
 SAFETENSORS_OBJS := $(foreach b,$(BACKEND_LIST),$(BUILD)/safetensors_$(b).o)
 # The core files: backend-free, compiled once, exported unsuffixed.
-CORE_OBJS := $(BUILD)/safetensors_raw.o $(BUILD)/cJSON.o $(BUILD)/shared_utils.o $(BUILD)/idx.o $(BUILD)/log.o $(BUILD)/probes.o
+CORE_OBJS := $(BUILD)/safetensors_raw.o $(BUILD)/safetensors_convert.o $(BUILD)/cJSON.o $(BUILD)/shared_utils.o $(BUILD)/idx.o $(BUILD)/log.o $(BUILD)/probes.o
 SHARED_OBJ := $(SAFETENSORS_OBJS) $(CORE_OBJS)
 
 # Overridable so the coverage path can force clang on Linux (EXTRA_CFLAGS
@@ -440,6 +441,19 @@ $(SAFETENSORS_OBJS): $(BUILD)/safetensors_%.o: $(BACKENDS_DIR)/safetensors.c $(B
 
 $(BUILD)/safetensors_raw.o: $(BACKENDS_DIR)/safetensors_raw.c $(BACKENDS_DIR)/backend.h $(CJSON_H) $(BUILD)/.backends-cache-stamp | $(BUILD)
 	$(SHARED_CC) -O2 -fPIC $(EXTRA_CFLAGS) -I$(CJSON_DIR) -c -o $@ $<
+
+$(BUILD)/safetensors_convert.o: $(BACKENDS_DIR)/safetensors_convert.c $(BACKENDS_DIR)/backend.h $(BACKENDS_DIR)/shared_utils.h $(CJSON_H) $(BUILD)/.backends-cache-stamp | $(BUILD)
+	$(SHARED_CC) -O2 -fPIC $(EXTRA_CFLAGS) -I$(CJSON_DIR) -c -o $@ $<
+
+# An F32 copy of a safetensors checkpoint, for a parameter mapped from
+# the file: make safetensors-to-f32 SAFETENSORS_IN=<file> SAFETENSORS_OUT=<file>
+SAFETENSORS_TO_F32 := $(BUILD)/safetensors-to-f32
+$(SAFETENSORS_TO_F32): $(BACKENDS_DIR)/safetensors_to_f32.c $(BUILD)/safetensors_convert.o $(BUILD)/cJSON.o $(BUILD)/shared_utils.o | $(BUILD)
+	$(SHARED_CC) -O2 $(EXTRA_CFLAGS) -I$(BACKENDS_DIR) -o $@ $^ $(EXTRA_LDFLAGS) -lm
+
+safetensors-to-f32: $(SAFETENSORS_TO_F32)
+	./$(SAFETENSORS_TO_F32) "$(SAFETENSORS_IN)" "$(SAFETENSORS_OUT)"
+.PHONY: safetensors-to-f32
 
 $(BUILD)/cJSON.o: $(CJSON_C) $(CJSON_H) $(BUILD)/.backends-cache-stamp | $(BUILD)
 	$(SHARED_CC) -O2 -fPIC $(EXTRA_CFLAGS) -c -o $@ $<
@@ -530,8 +544,10 @@ $(BUILD)/.backends-cache-stamp: $(BUILD)/.backends-src-sha | $(BUILD)
 $(BUILD):
 	mkdir -p $(BUILD)
 
-# The export list: `*_<b>` for every linked backend, and the core files'
-# own symbols, read from their objects. Everything else (tape's
+# The export list: `*_<b>` and `*_<b>_streamed` (mlx's stream-tagged
+# kernels) for every linked backend, and the core files' own symbols, read
+# from their objects. It depends on this file so a change to the patterns
+# relinks existing build trees. Everything else (tape's
 # `make_tensor`, `arena_alloc`, `prof_*`, C++ template instantiations) is
 # local to the library, so a second loaded library cannot be shadowed by
 # it or shadow it; `make test-integration-lint-backend-symbols` checks the
@@ -540,13 +556,13 @@ $(BUILD):
 LIB_EXPORTS := $(BUILD)/libidrisml.exports
 ifeq ($(UNAME),Darwin)
 LIB_EXPORTS_LDFLAGS := -Wl,-exported_symbols_list,$(LIB_EXPORTS)
-$(LIB_EXPORTS): $(CORE_OBJS) $(BUILD)/.backend-stamp | $(BUILD)
-	{ printf '_*_%s\n' $(BACKEND_LIST); \
+$(LIB_EXPORTS): $(CORE_OBJS) $(BUILD)/.backend-stamp mk/backends.mk | $(BUILD)
+	{ printf '_*_%s\n_*_%s_streamed\n' $(foreach b,$(BACKEND_LIST),$(b) $(b)); \
 	  nm --extern-only --defined-only $(CORE_OBJS) | awk 'NF == 3 { print $$3 }' | sort -u; } > $@
 else
 LIB_EXPORTS_LDFLAGS := -Wl,--version-script=$(LIB_EXPORTS)
-$(LIB_EXPORTS): $(CORE_OBJS) $(BUILD)/.backend-stamp | $(BUILD)
-	{ echo '{ global:'; printf '  *_%s;\n' $(BACKEND_LIST); \
+$(LIB_EXPORTS): $(CORE_OBJS) $(BUILD)/.backend-stamp mk/backends.mk | $(BUILD)
+	{ echo '{ global:'; printf '  *_%s;\n  *_%s_streamed;\n' $(foreach b,$(BACKEND_LIST),$(b) $(b)); \
 	  nm --extern-only --defined-only $(CORE_OBJS) | awk 'NF == 3 { print "  " $$3 ";" }' | sort -u; \
 	  echo '  local: *;'; echo '};'; } > $@
 endif

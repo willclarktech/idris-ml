@@ -1,6 +1,5 @@
-||| Tests for `toExecutor` that need mlx or torch on Metal: the
-||| intra-torch CPU→MPS fast path, the hops through mlx, and the F32
-||| round-trip across both GPUs.
+||| Tests for `toExecutor` that need mlx: the hops through mlx, and the
+||| F32 round-trip across both GPUs, which skips on a host without MPS.
 |||
 ||| Requires a build that links tape, torch and mlx on macOS:
 |||
@@ -21,22 +20,6 @@ import Test.Transfer
 ----------------------------------------------------------------------
 -- Intra-backend smoke (matching backendTag → primIntraMigrate)
 ----------------------------------------------------------------------
-
-||| Intra-Torch fast path: TorchExecutor TCpu → TorchExecutor TMps. Exercises
-||| libtorch's `.to("mps")` in-place migration via primIntraMigrate.
-||| Requires the F32 source — libtorch's MPS rejects F64
-||| construction (the `Compatible (TorchExecutor TMps) F64` non-instance
-||| pre-empts the type, but we still need to land on F32 at runtime).
-intraTorchHwSmoke : IO Bool
-intraTorchHwSmoke = do
-  -- Build F64 then narrow to F32 via tcastUnsafe — keeps the cast
-  -- path exercised alongside the direct F32 create the
-  -- f32StorageProbe / roundtripF32Smoke tests below use.
-  src64 <- makeVec4 {ex=TorchExecutor TCpu} {dt = F64} expected
-  src   <- tcastUnsafe F32 src64
-  dst   <- toExecutor (TorchExecutor TMps) src
-  check "intra-torch TorchExecutor TCpu→TMps preserves value"
-        (matchesExpected (read4 dst))
 
 -- (intra-mlx fast path is exercised by `roundtripF32Smoke` below,
 -- whose MGpu→MCpu leg goes through the intra-mlx primIntraMigrate;
@@ -89,7 +72,8 @@ roundtripF64Smoke = do
 roundtripF32Smoke : IO Bool
 roundtripF32Smoke = do
   v0 <- makeVec4 {ex=TorchExecutor TCpu} {dt = F32} expected
-  v1 <- toExecutor (TorchExecutor TMps) v0
+  Right v1 <- toExecutorChecked (TorchExecutor TMps) v0
+    | Left err => skipWithoutMps "F32 roundtrip Torch TCpu→TMps→MlxGpu→MlxCpu→TCpu" err
   v2 <- toExecutor (MlxExecutor MGpu) v1
   v3 <- toExecutor (MlxExecutor MCpu) v2
   v4 <- toExecutor (TorchExecutor TCpu) v3

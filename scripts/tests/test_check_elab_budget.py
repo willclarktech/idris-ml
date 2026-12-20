@@ -28,7 +28,10 @@ def run(budget: str, text: str) -> subprocess.CompletedProcess[str]:
         log = Path(directory) / "build.log"
         log.write_text(text)
         return subprocess.run(
-            [sys.executable, str(SCRIPT), budget, str(log)], capture_output=True, text=True, check=False
+            [sys.executable, str(SCRIPT), budget, str(log)],
+            capture_output=True,
+            text=True,
+            check=False,
         )
 
 

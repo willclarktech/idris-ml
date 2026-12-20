@@ -28,6 +28,7 @@ import Test.RL.ReplayBuffer
 import Test.Sampler
 import Test.Schedule
 
+import Test.Discovery
 import Test.MultiCheckpointMlx
 import Test.MultiExecutorRegistry
 import Test.TransferMlx
@@ -44,6 +45,7 @@ main = runAll
   , ("RL.ReplayBuffer", Test.RL.ReplayBuffer.tests)
   , ("Hpo.LrFinder",    Test.Hpo.LrFinder.tests)
   , ("ManagedHandle",   Test.ManagedHandle.tests)
+  , ("Discovery",       Test.Discovery.tests)
   , ("Transfer",        Test.TransferMlx.tests)
   , ("MultiExecutorRegistry", Test.MultiExecutorRegistry.tests)
   , ("MultiCheckpoint",       Test.MultiCheckpointMlx.tests)

@@ -129,7 +129,6 @@ loraInjectBert pfx numLayers rank alpha = do
 -- Forward
 ----------------------------------------------------------------------
 
-
 -- Compute the LoRA delta for a single 2D linear: x[seq, hidden] +
 -- (α/r) · B · A · x → returns delta only (not added to base yet).
 -- Encoded as primMm + primTranspose2d to avoid materialising a

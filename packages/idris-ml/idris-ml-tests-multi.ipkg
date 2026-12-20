@@ -12,6 +12,7 @@ depends = contrib
 
 modules = Test.MainMulti
         , Test.Config
+        , Test.Discovery
         , Test.Transfer
         , Test.TransferMlx
         , Test.MultiCheckpoint

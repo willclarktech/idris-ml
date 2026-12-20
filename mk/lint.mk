@@ -83,14 +83,16 @@ test-integration-lint-ci-workflow:
 test-integration-lint-ci-coverage:
 	@python3 scripts/check-ci-gate-coverage.py
 
-# Gate: every symbol the built library exports ends in `_<b>` for a
-# linked backend or is defined by a core file, and no two libraries
-# built together export one name (the one loaded last would win). Its
-# fixture tests run first. Not yet in `test-integration`: the CI step
-# that runs it is still to be added to test.yml.spec.json.
+# Gate: every symbol the built library exports ends in `_<b>` (or mlx's
+# `_<b>_streamed`) for a linked backend or is defined by a core file, no
+# two libraries built together export one name (the one loaded last would
+# win), and every backend name the library's Idris bindings pass to
+# `foreign-procedure` is exported (a missing one aborts at its first
+# call). Its fixture tests run first.
 test-integration-lint-backend-symbols: backend
 	@python3 scripts/tests/test_check_backend_symbols.py
 	@python3 scripts/check-backend-symbols.py $(addprefix --core-object ,$(CORE_OBJS)) \
+	  --bindings packages/idris-ml/src \
 	  $(LIB)=core,$(subst $(space),$(comma),$(BACKEND_LIST))
 
 # Verify every Tensor-touching %foreign declaration matches the
@@ -306,6 +308,7 @@ lint-c: lint-c-tape lint-c-torch lint-c-mlx
 LINT_C_CORE_SRCS := packages/backends/idx.c packages/backends/log.c packages/backends/probes.c \
                     packages/backends/shared_utils.c packages/backends/safetensors.c \
                     packages/backends/safetensors_raw.c \
+                    packages/backends/safetensors_convert.c \
                     $(SHARED_TRAINING_SRCS)
 # $(CJSON_H) prereq: safetensors.c (in LINT_C_CORE_SRCS) #includes cJSON.h,
 # which is vendored on demand. The lint job doesn't build the backend, so the

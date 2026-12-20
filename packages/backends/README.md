@@ -136,10 +136,20 @@ suffixed symbols and the dylib supports multi-link with no collisions.
 
 Shared TUs (`shared/training/*.c`, `safetensors.c`) compile per
 backend in their respective opt-in lists (`safetensors.c` for every
-linked backend). `shared_utils.c`, `safetensors_raw.c` and `idx.c`
-are the exceptions — compile-once with no rename, intentionally
-unified (`_wall_ms`, the bit-cast helpers, index-array helpers,
-`safetensors_read_raw_bytes`, IDX-format dataset loader).
+linked backend). `shared_utils.c`, `safetensors_raw.c`,
+`safetensors_convert.c` and `idx.c` are the exceptions — compile-once
+with no rename, intentionally unified (`_wall_ms`, the bit-cast
+helpers, index-array helpers, `safetensors_read_raw_bytes`,
+`safetensors_convert_f32`, IDX-format dataset loader).
+
+`safetensors_convert_f32` writes an F32 copy of a safetensors file,
+the form a parameter can point into once the file is mapped. It
+streams each tensor through a fixed 12 MiB buffer, so an HfLlama
+checkpoint converts in megabytes of memory:
+
+```bash
+make safetensors-to-f32 SAFETENSORS_IN=model.safetensors SAFETENSORS_OUT=model-f32.safetensors
+```
 
 ## Adding a new op to an existing backend
 

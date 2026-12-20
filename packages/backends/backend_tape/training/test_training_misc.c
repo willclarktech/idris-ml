@@ -284,4 +284,10 @@ Test(training_misc, helpers_device_shims) {
 	cr_assert_str_eq(tensor_device(t), "cpu");
 }
 
+/* Tape never targets CUDA: discovery lists no `TCuda n` candidates for it. */
+Test(training_misc, cuda_device_count_is_zero) {
+	cr_assert_eq(cuda_device_count(), 0, "tape reports no CUDA devices (got %d)",
+	             cuda_device_count());
+}
+
 #endif /* BACKEND_TAPE */

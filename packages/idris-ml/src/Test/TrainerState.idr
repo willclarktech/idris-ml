@@ -59,8 +59,8 @@ malformedIsRefused = do
   res <- readTrainerState path
   case res of
     Left (JsonUnparseable _) => check "a malformed sidecar is an error, not a fresh start" True
-    Left e  => do putStrLn ("  FAIL: wrong error variant: " ++ show e); pure False
-    Right r => do putStrLn ("  FAIL: expected an error, got " ++ show r); pure False
+    Left e                   => do putStrLn ("  FAIL: wrong error variant: " ++ show e); pure False
+    Right r                  => do putStrLn ("  FAIL: expected an error, got " ++ show r); pure False
 
 export
 tests : List (IO Bool)

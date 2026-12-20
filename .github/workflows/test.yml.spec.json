@@ -445,6 +445,20 @@
           "notebooks-refresh depends on the warn-level suppression for",
           "deterministic committed notebook outputs."
         ]
+      },
+      {
+        "name": "Verify a library edit rebuilds only what it must (ttc invalidation)",
+        "run": "make test-integration-build-ttc-invalidation",
+        "comment": [
+          "Builds a fixture library and program through the real stamp rule, edits a where-body and then an edit hidden from mtimes, and checks the output is current and the program's ttc is kept."
+        ]
+      },
+      {
+        "name": "Verify the shared library exports only its backend surface",
+        "run": "make test-integration-lint-backend-symbols",
+        "comment": [
+          "Runs the gate's self-test, then checks libidrisml exports only *_<backend> symbols plus the core objects' symbols, and that no two libraries export one name."
+        ]
       }
     ],
     "test-e2e-examples": [

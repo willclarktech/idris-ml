@@ -251,6 +251,11 @@ TensorHandle tensor_to_device(TensorHandle t, const char* device); /* "cpu", "mp
    SIGABRT class, root-caused 2026-06-12). */
 TensorHandle tensor_to_device_persistent(TensorHandle t, const char* device);
 const char* tensor_device(TensorHandle t);
+/* Number of CUDA devices the backend can place tensors on: "cuda:0" ..
+   "cuda:<n-1>". 0 on a host without CUDA, a CPU-only libtorch, and on
+   backends that never target CUDA (tape, mlx). Bounds the `TCuda n`
+   candidates device discovery lists. */
+int cuda_device_count(void);
 
 /* ---------- GRU ---------- */
 
@@ -708,6 +713,9 @@ int param_save_by_name_renamed(const char* path, const char* lookup_names_nl,
      -3 dtype mismatch (gate)  -4 element-count mismatch
      -5 unsupported on-disk dtype
      -6 data read / alloc failure
+     -7 on tape, the checkpoint's F64 parameters need more bytes than
+        available_memory_bytes() reports (IDRISML_MEMORY_LIMIT_BYTES
+        overrides it); nothing is loaded
    Strict mode: errors out if any tensor's on-disk dtype differs from
    the destination param's dtype. Use param_load_with_policy() to opt
    in to silent precision conversion. */
@@ -861,6 +869,24 @@ void tensor_mlx_compile_reset_stats(void);
    per-backend. */
 int64_t safetensors_read_raw_bytes(const char* path, const char* tensor_name, uint8_t* out_buf,
                                    size_t out_cap);
+
+/* Writes an F32 copy of the safetensors file at `in_path` to `out_path`.
+   Every F64, F32, BF16 and F16 tensor is stored as F32 (BF16 and F16
+   widen exactly, F64 rounds to nearest); any other dtype is copied byte
+   for byte. Names, shapes, header order and data order are kept, and
+   `__metadata__` passes through. The header is space-padded to a
+   multiple of 8, so every tensor's absolute offset is a multiple of 4.
+   Tensors stream through a fixed 12 MiB buffer, so memory does not grow
+   with the checkpoint or any tensor in it. The copy is written to
+   `<out_path>.partial` and renamed over `out_path` only on success, so
+   `out_path` may equal `in_path`. Returns 0 on success; -1 when the
+   input cannot be opened, -2 for a malformed header or a tensor whose
+   byte span disagrees with its shape, -5 when a non-float tensor's
+   length would leave a later tensor at an offset that is not a
+   multiple of 4, -6 for a read or allocation failure, -7 for a write
+   failure. Backend-agnostic file I/O, so the symbol is not renamed
+   per backend. */
+int safetensors_convert_f32(const char* in_path, const char* out_path);
 
 /* ---------- Debug ---------- */
 

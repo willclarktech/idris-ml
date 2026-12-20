@@ -81,7 +81,7 @@ collect_param_tensors_filtered(const std::unordered_set<std::string>& owned) {
 	for (int i_ = 0; i_ < param_count(); i_++) {
 		if (param_is_buffer(i_)) continue; /* buffers contribute no grad to clip */
 		auto* tensor = (at::Tensor*)param_tensor(i_);
-		if (owned.empty() || owned.count(param_name(i_)) > 0) {
+		if (owned.empty() || owned.contains(param_name(i_))) {
 			params.push_back(*tensor);
 		}
 	}

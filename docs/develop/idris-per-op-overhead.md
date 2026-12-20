@@ -256,6 +256,20 @@ to 750 µs per call on `dqn`, in both runs). That region is one item read and
 one `native_train_step` call, with no Idris code between them, so the growth
 is in the C train step and outside this record.
 
+A follow-up measurement on 2026-12-19 (tape, linux, 2 cores, `--seed 42`)
+places the growth in the tape optimizer's update, not in backward or
+clipping. Parameters with an exactly zero gradient (dead ReLU units) decay
+Adam's first moment by 0.9 per step. After about 7,000 steps it is
+subnormal, and the smallest subnormal times 0.9 rounds back to itself, so the
+moment stays subnormal and every later step does subnormal arithmetic on
+those parameters. Timed inside `native_train_step` over 500-call windows on
+`dqn`, the update went from 120 to between 520 and 660 µs per call after call
+6,500, while backward stayed at 200 to 250 µs. The tape optimizer now sets a
+moment entry below the smallest normal double to zero. With that change the
+update stays at 119 to 142 µs per call from the first window to the last
+(38,880 calls), and the run's per-epoch losses, returns and `RESULT` line are
+unchanged.
+
 ### Instrumentation
 
 A local module, `Example.Common.Stamp`, accumulated monotonic `clockTime`

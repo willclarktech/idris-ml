@@ -264,8 +264,11 @@ instance ladder.
   embedding fusion have shipped), tracked in TODO's "Match PyTorch's
   fused-op catalogue on torch backend" row.
 - **Tape F64 large-LM OOM** — default tape (F64) doesn't fit
-  Llama-1B on a 16 GB VM; use `TAPE_DTYPE=F32`. Tracked in TODO's
-  "Tape F64 large-LM OOM (HfLlama + HfBitNet)" row.
+  Llama-1B on a 16 GB VM; use `TAPE_DTYPE=F32`. The checkpoint loader
+  on tape adds up the F64 parameter bytes from the checkpoint's shapes
+  before loading, and when they exceed the memory available it loads
+  nothing, prints the estimate and returns `InsufficientMemory`.
+  `IDRISML_MEMORY_LIMIT_BYTES` replaces the machine's figure.
 
 ## References
 

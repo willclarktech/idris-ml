@@ -16,7 +16,7 @@ TIMING_LINE = re.compile(r"^TIMING\s+\+\s+Elaborating\s+\S+:\s+([0-9.]+)(ms|s)\s
 
 
 def module_times(log_text: str) -> dict[str, float]:
-    """Seconds per module: each `Elaborating` line belongs to the `Building <module>` line before it."""
+    """Seconds per module: each `Elaborating` line belongs to the `Building <module>` before it."""
     times: dict[str, float] = {}
     module = ""
     for line in log_text.splitlines():
@@ -53,11 +53,17 @@ def main(argv: list[str]) -> int:
         return 1
     offenders = over_budget(times, budget)
     for module, seconds in offenders:
-        print(f"check-elab-budget: {module} took {seconds:.1f} s, over the {budget:g} s budget", file=sys.stderr)
+        print(
+            f"check-elab-budget: {module} took {seconds:.1f} s, over the {budget:g} s budget",
+            file=sys.stderr,
+        )
     slowest = max(times.items(), key=lambda item: item[1])
     if offenders:
         return 1
-    print(f"check-elab-budget: {len(times)} modules, slowest {slowest[0]} at {slowest[1]:.1f} s, budget {budget:g} s")
+    print(
+        f"check-elab-budget: {len(times)} modules, "
+        f"slowest {slowest[0]} at {slowest[1]:.1f} s, budget {budget:g} s"
+    )
     return 0
 
 

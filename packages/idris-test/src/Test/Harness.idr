@@ -39,7 +39,7 @@ tempPath : String -> IO String
 tempPath name = do
   dir <- getEnv "TMPDIR"
   pure $ case dir of
-    Just d => if d == "" then "/tmp/" ++ name else d ++ "/" ++ name
+    Just d  => if d == "" then "/tmp/" ++ name else d ++ "/" ++ name
     Nothing => "/tmp/" ++ name
 
 export

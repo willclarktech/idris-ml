@@ -195,7 +195,7 @@ runDecodeIds cfg model tables idsArg numTokens =
 ||| The value after `flag` in argv, if any.
 extractOption : (flag : String) -> List String -> Maybe String
 extractOption flag (f :: v :: rest) = if f == flag then Just v else extractOption flag (v :: rest)
-extractOption _ _ = Nothing
+extractOption _ _                   = Nothing
 
 buildTables : Clock Monotonic -> (cfg : LlamaConfig)
            -> IO (RoPETables MaxPos (headDim cfg) ExampleExecutor ExampleDType)
@@ -287,7 +287,7 @@ main = do
   args <- getArgs
   let dumpHidden = elem "--dump-final-hidden" args
   let dumpTokens = elem "--dump-tokens" args
-  let dir = fromMaybe modelDir (extractOption "--model-dir" args)
+  let dir        = fromMaybe modelDir (extractOption "--model-dir" args)
   t0 <- clockTime Monotonic
 
   -- Load the full Llama 3.2 1B state straight from the HF checkpoint

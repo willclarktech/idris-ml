@@ -21,6 +21,7 @@
 #include <string.h>
 #include <stdint.h>
 #include <math.h>
+#include <sys/resource.h>
 
 #define ASSERT_NEAR(msg, got, expected, tol)                                                       \
 	do {                                                                                           \
@@ -554,3 +555,171 @@ Test(safetensors, i64_exact_round_trip) {
 	param_clear();
 }
 #endif /* BACKEND_TORCH */
+
+/* ================================================================
+   F32 checkpoint converter
+   ================================================================ */
+
+typedef struct {
+	char* json;
+	long data_start;
+} StHeader;
+
+static StHeader read_st_header(FILE* f) {
+	cr_assert(f != NULL, "converted: file opened");
+	uint64_t hs = 0;
+	cr_assert(fread(&hs, sizeof hs, 1, f) == 1, "converted: header size");
+	char* json = (char*)malloc(hs + 1);
+	cr_assert(json != NULL);
+	cr_assert(fread(json, 1, hs, f) == hs, "converted: header");
+	json[hs] = '\0';
+	return (StHeader){json, 8 + (long)hs};
+}
+
+/* Pulls `"name":{...,"data_offsets":[start,end]}` out of a header written
+   by cJSON_PrintUnformatted, whose key order the converter keeps. */
+static void entry_offsets(const char* json, const char* name, long* start, long* end) {
+	char key[128];
+	snprintf(key, sizeof key, "\"%s\":", name);
+	const char* at = strstr(json, key);
+	cr_assert(at != NULL, "converted header lacks '%s'", name);
+	const char* offsets = strstr(at, "\"data_offsets\":[");
+	cr_assert(offsets != NULL, "'%s' has no data_offsets", name);
+	cr_assert(sscanf(offsets, "\"data_offsets\":[%ld,%ld]", start, end) == 2);
+}
+
+static void read_f32_at(FILE* f, long pos, float* out, size_t n) {
+	cr_assert(f != NULL, "converted: file opened");
+	cr_assert(fseek(f, pos, SEEK_SET) == 0);
+	cr_assert(fread(out, sizeof(float), n, f) == n, "converted: tensor bytes");
+}
+
+Test(safetensors, convert_f32_widens_bf16_and_aligns) {
+	/* "odd" (3 BF16 = 6 bytes) comes first so a converter that kept BF16
+	   or wrote an unpadded header would put "bias" off a 4-byte boundary. */
+	const double odd_vals[] = {1.5, -0.375, 3.0e38};
+	const double bias_vals[] = {0.1, -2.75, 1.0e-3, 65504.0, -0.0};
+	uint16_t data[8];
+	for (int i = 0; i < 3; i++)
+		data[i] = double_to_bf16_bits(odd_vals[i]);
+	for (int i = 0; i < 5; i++)
+		data[3 + i] = double_to_bf16_bits(bias_vals[i]);
+	const char* json = "{\"__metadata__\":{\"format\":\"pt\"},"
+	                   "\"odd\":{\"dtype\":\"BF16\",\"shape\":[3],\"data_offsets\":[0,6]},"
+	                   "\"bias\":{\"dtype\":\"BF16\",\"shape\":[1,5],\"data_offsets\":[6,16]}}";
+	char in_path[512], out_path[512];
+	test_tmp_path(in_path, sizeof in_path, "idrisml_convert_in.safetensors");
+	test_tmp_path(out_path, sizeof out_path, "idrisml_convert_out.safetensors");
+	write_st_file(in_path, json, data, sizeof data);
+
+	cr_assert_eq(safetensors_convert_f32(in_path, out_path), 0, "convert returns 0");
+
+	FILE* f = fopen(out_path, "rb");
+	cr_assert(f != NULL, "converted file exists");
+	StHeader h = read_st_header(f);
+	cr_assert(strstr(h.json, "BF16") == NULL, "no BF16 left: %s", h.json);
+	cr_assert(strstr(h.json, "\"format\":\"pt\"") != NULL, "metadata kept: %s", h.json);
+	cr_assert(strstr(h.json, "\"odd\"") < strstr(h.json, "\"bias\""), "order kept: %s", h.json);
+	cr_assert(strstr(h.json, "\"shape\":[1,5]") != NULL, "shape kept: %s", h.json);
+
+	long odd_start, odd_end, bias_start, bias_end;
+	entry_offsets(h.json, "odd", &odd_start, &odd_end);
+	entry_offsets(h.json, "bias", &bias_start, &bias_end);
+	cr_assert_eq(odd_end - odd_start, 12, "odd spans 3 F32");
+	cr_assert_eq(bias_end - bias_start, 20, "bias spans 5 F32");
+	cr_assert_eq((h.data_start + odd_start) % 4, 0, "odd 4-aligned at %ld",
+	             h.data_start + odd_start);
+	cr_assert_eq((h.data_start + bias_start) % 4, 0, "bias 4-aligned at %ld",
+	             h.data_start + bias_start);
+
+	float odd[3], bias[5];
+	read_f32_at(f, h.data_start + odd_start, odd, 3);
+	read_f32_at(f, h.data_start + bias_start, bias, 5);
+	for (int i = 0; i < 3; i++)
+		cr_assert_eq((double)odd[i], bf16_bits_to_double(data[i]), "odd[%d]: %g", i,
+		             (double)odd[i]);
+	for (int i = 0; i < 5; i++)
+		cr_assert_eq((double)bias[i], bf16_bits_to_double(data[3 + i]), "bias[%d]: %g", i,
+		             (double)bias[i]);
+	fclose(f);
+	free(h.json);
+	remove(in_path);
+	remove(out_path);
+}
+
+static long peak_rss_kib(void) {
+	struct rusage usage;
+	cr_assert(getrusage(RUSAGE_SELF, &usage) == 0);
+#ifdef __APPLE__
+	return usage.ru_maxrss / 1024;
+#else
+	return usage.ru_maxrss;
+#endif
+}
+
+/* Four BF16 tensors of 8 Mi elements each: one at F32 is 32 MiB, so a
+   converter that held a whole tensor (or the checkpoint) would raise the
+   peak by more than that. The input is written in 64 KiB pieces so the
+   test's own memory stays below the bound. */
+Test(safetensors, convert_f32_memory_below_largest_tensor) {
+	enum { TENSORS = 4 };
+	const size_t numel = (size_t)8 << 20;
+	char json[1024];
+	int len = snprintf(json, sizeof json, "{");
+	for (int t = 0; t < TENSORS; t++)
+		len += snprintf(json + len, sizeof json - (size_t)len,
+		                "%s\"w%d\":{\"dtype\":\"BF16\",\"shape\":[%zu],\"data_offsets\":[%zu,%zu]}",
+		                t ? "," : "", t, numel, (size_t)t * numel * 2, (size_t)(t + 1) * numel * 2);
+	snprintf(json + len, sizeof json - (size_t)len, "}");
+
+	char in_path[512], out_path[512];
+	test_tmp_path(in_path, sizeof in_path, "idrisml_convert_big_in.safetensors");
+	test_tmp_path(out_path, sizeof out_path, "idrisml_convert_big_out.safetensors");
+	FILE* f = fopen(in_path, "wb");
+	cr_assert(f != NULL);
+	uint64_t hs = (uint64_t)strlen(json);
+	cr_assert(fwrite(&hs, sizeof hs, 1, f) == 1 && fwrite(json, 1, hs, f) == hs);
+	static uint16_t piece[32768];
+	for (size_t i = 0; i < 32768; i++)
+		piece[i] = double_to_bf16_bits((double)(i % 251) - 125.0);
+	for (size_t written = 0; written < TENSORS * numel; written += 32768)
+		cr_assert(fwrite(piece, sizeof piece, 1, f) == 1);
+	fclose(f);
+
+	long before = peak_rss_kib();
+	cr_assert_eq(safetensors_convert_f32(in_path, out_path), 0, "convert returns 0");
+	long grown = peak_rss_kib() - before;
+	long largest_f32_kib = (long)(numel * 4 / 1024);
+	cr_assert_lt(grown, largest_f32_kib, "peak grew %ld KiB, largest tensor at F32 is %ld KiB",
+	             grown, largest_f32_kib);
+
+	FILE* out = fopen(out_path, "rb");
+	cr_assert(out != NULL);
+	StHeader h = read_st_header(out);
+	long start, end;
+	entry_offsets(h.json, "w3", &start, &end);
+	cr_assert_eq(end - start, (long)(numel * 4), "w3 spans its F32 bytes");
+	float last;
+	read_f32_at(out, h.data_start + end - 4, &last, 1);
+	cr_assert_eq((double)last, bf16_bits_to_double(piece[32767]), "w3 last element: %g",
+	             (double)last);
+	fclose(out);
+	free(h.json);
+	remove(in_path);
+	remove(out_path);
+}
+
+Test(safetensors, convert_f32_refuses_unalignable_layout) {
+	const uint8_t data[3 + 4] = {1, 2, 3, 0, 0, 0x80, 0x3f};
+	const char* json = "{\"mask\":{\"dtype\":\"U8\",\"shape\":[3],\"data_offsets\":[0,3]},"
+	                   "\"w\":{\"dtype\":\"F32\",\"shape\":[1],\"data_offsets\":[3,7]}}";
+	char in_path[512], out_path[512];
+	test_tmp_path(in_path, sizeof in_path, "idrisml_convert_u8_in.safetensors");
+	test_tmp_path(out_path, sizeof out_path, "idrisml_convert_u8_out.safetensors");
+	write_st_file(in_path, json, data, sizeof data);
+	cr_assert_eq(safetensors_convert_f32(in_path, out_path), -5, "unalignable layout returns -5");
+	FILE* left = fopen(out_path, "rb");
+	if (left) fclose(left);
+	cr_assert(left == NULL, "no output left behind");
+	remove(in_path);
+}

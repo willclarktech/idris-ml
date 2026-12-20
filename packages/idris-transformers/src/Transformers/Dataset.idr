@@ -76,7 +76,7 @@ parseIdList s =
 parseLine : (lineNumber : Nat) -> String -> Either DatasetError TokenizedExample
 parseLine lineNumber line =
   case break (== '\t') (unpack line) of
-    (_, [])                => Left (MissingTab lineNumber line)
+    (_, [])                    => Left (MissingTab lineNumber line)
     (labelChars, _ :: idChars) =>
       let labelStr = pack labelChars
           idsStr   = pack idChars
@@ -87,7 +87,7 @@ parseLine lineNumber line =
              Just ids => Right (MkTokenizedExample ids lbl)
 
 parseLines : Nat -> List String -> Either DatasetError (List TokenizedExample)
-parseLines _ [] = Right []
+parseLines _ []        = Right []
 parseLines n (l :: ls) =
   if null (trim l)
     then parseLines (S n) ls

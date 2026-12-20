@@ -95,7 +95,7 @@ data-sst2: $(SST2_DATA_DIR)/train.tsv $(SST2_DATA_DIR)/validation.tsv
 # — hardcode `models/...` since HF_MODELS_DIR := assignment lands later
 # in the file) plus the SST-2 TSV files (via the dataset rule above).
 example-bert-classify-sst2-finetune: install install-transformers \
-		models/google/bert_uncased_L-2_H-128_A-2/config.json \
+		models/google/bert_uncased_L-2_H-128_A-2/model.safetensors \
 		$(SST2_DATA_DIR)/train.tsv $(SST2_DATA_DIR)/validation.tsv
 	$(IDRIS2) $(IDRIS_FLAGS) -p idris-transformers -o bert-classify-sst2-finetune \
 		$(EXAMPLE_SRC)/Example/BertClassifySst2Finetune.idr
@@ -109,7 +109,7 @@ example-bert-classify-sst2-finetune: install install-transformers \
 # adapter is ~80KB on disk and round-trips with HF peft via
 # `make validate-lora-adapter` (cross-tool gate).
 example-bert-classify-sst2-lora: install install-transformers \
-		models/google/bert_uncased_L-2_H-128_A-2/config.json \
+		models/google/bert_uncased_L-2_H-128_A-2/model.safetensors \
 		$(SST2_DATA_DIR)/train.tsv $(SST2_DATA_DIR)/validation.tsv
 	$(IDRIS2) $(IDRIS_FLAGS) -p idris-transformers -o bert-classify-sst2-lora \
 		$(EXAMPLE_SRC)/Example/BertClassifySst2Lora.idr
@@ -141,28 +141,28 @@ data-tinyshakespeare-bert-tiny: data/tinyshakespeare/input.bert-tiny.tokens
 # next-token CE loss on Tiny Shakespeare. Deps on the distilgpt2
 # checkpoint (HF pattern rule) + the tokenized corpus.
 example-gpt2-lm-finetune: install install-transformers \
-		models/distilgpt2/config.json \
+		models/distilgpt2/model.safetensors \
 		data/tinyshakespeare/input.distilgpt2.tokens
 	$(IDRIS2) $(IDRIS_FLAGS) -p idris-transformers -o gpt2-lm-finetune \
 		$(EXAMPLE_SRC)/Example/Gpt2LmFinetune.idr
 	cp $(LIB) $(BUILD)/exec/gpt2-lm-finetune_app/
 	./$(BUILD)/exec/gpt2-lm-finetune $(SEED_FLAG) $(GPT2_LM_ARGS)
 
-ref-gpt2-lm-finetune: models/distilgpt2/config.json \
+ref-gpt2-lm-finetune: models/distilgpt2/model.safetensors \
 		data/tinyshakespeare/input.distilgpt2.tokens
 	cd packages/pytorch && uv run python -m torch_ref.scripts.gpt2_lm_finetune $(GPT2_LM_ARGS)
 
 # BERT MLM continued pretraining: bert-tiny backbone + MLM head; 80/10/10
 # masking + position-selective CE loss on Tiny Shakespeare-via-WordPiece.
 example-bert-mlm-finetune: install install-transformers \
-		models/google/bert_uncased_L-2_H-128_A-2/config.json \
+		models/google/bert_uncased_L-2_H-128_A-2/model.safetensors \
 		data/tinyshakespeare/input.bert-tiny.tokens
 	$(IDRIS2) $(IDRIS_FLAGS) -p idris-transformers -o bert-mlm-finetune \
 		$(EXAMPLE_SRC)/Example/BertMlmFinetune.idr
 	cp $(LIB) $(BUILD)/exec/bert-mlm-finetune_app/
 	./$(BUILD)/exec/bert-mlm-finetune $(SEED_FLAG) $(BERT_MLM_ARGS)
 
-ref-bert-mlm-finetune: models/google/bert_uncased_L-2_H-128_A-2/config.json \
+ref-bert-mlm-finetune: models/google/bert_uncased_L-2_H-128_A-2/model.safetensors \
 		data/tinyshakespeare/input.bert-tiny.tokens
 	cd packages/pytorch && uv run python -m torch_ref.scripts.bert_mlm_finetune $(BERT_MLM_ARGS)
 
@@ -171,8 +171,12 @@ ref-bert-mlm-finetune: models/google/bert_uncased_L-2_H-128_A-2/config.json \
 # and dumps the 128-dim pooled [CLS] output to stdout, one value per line.
 # The checkpoint is fetched on demand via the pattern rule below.
 # Pattern rule for any HuggingFace single-file checkpoint. Make-native
-# dep tracking: each example/gate declares the safetensors path as a
-# prerequisite; Make skips the recipe when the file is already on disk.
+# dep tracking: each example/gate declares the weights file as a
+# prerequisite; Make skips the recipe when the weights are already on
+# disk. The target is the weights, not config.json: a download that died
+# after its first file (or a cache saved from one) leaves config.json
+# alone, and that directory must still count as missing. A failed
+# download removes the weights so the next run fetches again.
 # Replaces the older shape (unconditional `bash hf-download.sh …` in
 # every recipe + an internal cache check inside the script).
 #
@@ -183,7 +187,7 @@ ref-bert-mlm-finetune: models/google/bert_uncased_L-2_H-128_A-2/config.json \
 # (HF_MODELS_DIR itself is defined in mk/config.mk — tests.mk parses
 # before this fragment and declares fixture prerequisites under it.)
 
-$(HF_MODELS_DIR)/%/config.json:
+$(HF_MODELS_DIR)/%/model.safetensors:
 	@if echo "$*" | grep -q '^meta-llama/' && [ -z "$$HF_TOKEN" ]; then \
 		echo "ERR: HF_TOKEN must be set ($* is gated)."; \
 		echo "     1. Accept the license at https://huggingface.co/$*"; \
@@ -191,7 +195,7 @@ $(HF_MODELS_DIR)/%/config.json:
 		echo "     3. export HF_TOKEN=hf_..."; \
 		exit 1; \
 	fi
-	bash packages/idris-transformers/scripts/hf-download.sh $*
+	bash packages/idris-transformers/scripts/hf-download.sh $* || { rm -f $@; exit 1; }
 
 # Prefetch the small tokenizer-test fixtures (bert-tiny + distilgpt2)
 # without building anything. Run by the CI HF job so the shared
@@ -199,7 +203,7 @@ $(HF_MODELS_DIR)/%/config.json:
 .PHONY: hf-fixtures
 hf-fixtures: $(TRANSFORMERS_TEST_FIXTURES)
 
-example-bert-inference: install $(HF_MODELS_DIR)/google/bert_uncased_L-2_H-128_A-2/config.json
+example-bert-inference: install $(HF_MODELS_DIR)/google/bert_uncased_L-2_H-128_A-2/model.safetensors
 	$(IDRIS2) $(IDRIS_FLAGS) -o bert-inference $(EXAMPLE_SRC)/Example/BertInference.idr
 	cp $(LIB) $(BUILD)/exec/bert-inference_app/
 	./$(BUILD)/exec/bert-inference
@@ -207,7 +211,7 @@ example-bert-inference: install $(HF_MODELS_DIR)/google/bert_uncased_L-2_H-128_A
 # Cross-language correctness gate for HfBert: regenerates the Python
 # oracle via save_oracle.py, then runs the Idris example and compares
 # stdout against the oracle within F32 tolerance.
-test-e2e-bert-roundtrip: install $(HF_MODELS_DIR)/google/bert_uncased_L-2_H-128_A-2/config.json
+test-e2e-bert-roundtrip: install $(HF_MODELS_DIR)/google/bert_uncased_L-2_H-128_A-2/model.safetensors
 	cd packages/pytorch && uv run pytest \
 		../idris-transformers/scripts/test_save_oracle.py -v
 	$(IDRIS2) $(IDRIS_FLAGS) -o bert-inference $(EXAMPLE_SRC)/Example/BertInference.idr
@@ -221,7 +225,7 @@ test-e2e-bert-roundtrip: install $(HF_MODELS_DIR)/google/bert_uncased_L-2_H-128_
 
 # Build + run Example/Gpt2Inference. Fetches distilgpt2 once via the
 # pattern rule above.
-example-gpt2-inference: install $(HF_MODELS_DIR)/distilgpt2/config.json
+example-gpt2-inference: install $(HF_MODELS_DIR)/distilgpt2/model.safetensors
 	$(IDRIS2) $(IDRIS_FLAGS) -o gpt2-inference $(EXAMPLE_SRC)/Example/Gpt2Inference.idr
 	cp $(LIB) $(BUILD)/exec/gpt2-inference_app/
 	./$(BUILD)/exec/gpt2-inference
@@ -254,7 +258,7 @@ example-gpt2-inference: install $(HF_MODELS_DIR)/distilgpt2/config.json
 # example. Splitting the two heavy forward chains across processes
 # caps the per-process Chez elaboration peak (the "Reduce idris2/Chez
 # elaboration memory peak" TODO row, lever (a)).
-example-llama-inference: install $(HF_MODELS_DIR)/unsloth/Llama-3.2-1B/config.json
+example-llama-inference: install $(HF_MODELS_DIR)/unsloth/Llama-3.2-1B/model.safetensors
 	$(IDRIS2) $(IDRIS_FLAGS) --check $(EXAMPLE_SRC)/Example/LlamaCacheGen.idr
 	$(IDRIS2) $(IDRIS_FLAGS) -o llama-inference $(EXAMPLE_SRC)/Example/LlamaInference.idr
 	cp $(LIB) $(BUILD)/exec/llama-inference_app/
@@ -315,7 +319,7 @@ test-integration-lint-hf-finetune: install
 # Tape lane (F64) won't fit in 16 GB; build with
 # `BACKEND=torch TORCH_DEVICE=mps make example-bitnet-inference` or
 # `BACKEND=mlx MLX_DEVICE=gpu make example-bitnet-inference`.
-example-bitnet-inference: install $(HF_MODELS_DIR)/microsoft/bitnet-b1.58-2B-4T/config.json
+example-bitnet-inference: install $(HF_MODELS_DIR)/microsoft/bitnet-b1.58-2B-4T/model.safetensors
 	$(IDRIS2) $(IDRIS_FLAGS) -o bitnet-inference $(EXAMPLE_SRC)/Example/BitNetInference.idr
 	cp $(LIB) $(BUILD)/exec/bitnet-inference_app/
 	./$(BUILD)/exec/bitnet-inference
@@ -330,7 +334,7 @@ example-bitnet-inference: install $(HF_MODELS_DIR)/microsoft/bitnet-b1.58-2B-4T/
 # The argmax-match assertion catches the meaningful regression class
 # (the model picking a different next token) without burdening the
 # gate with the per-element noise floor.
-test-e2e-bitnet-roundtrip: install $(HF_MODELS_DIR)/microsoft/bitnet-b1.58-2B-4T/config.json
+test-e2e-bitnet-roundtrip: install $(HF_MODELS_DIR)/microsoft/bitnet-b1.58-2B-4T/model.safetensors
 	cd packages/pytorch && uv run python \
 		../idris-transformers/scripts/save_oracle_bitnet.py
 	$(IDRIS2) $(IDRIS_FLAGS) -o bitnet-inference $(EXAMPLE_SRC)/Example/BitNetInference.idr
@@ -342,7 +346,7 @@ test-e2e-bitnet-roundtrip: install $(HF_MODELS_DIR)/microsoft/bitnet-b1.58-2B-4T
 		../../models/bitnet-2b-4t-oracle.safetensors \
 		1.0 --argmax-match
 
-test-e2e-gpt2-roundtrip: install $(HF_MODELS_DIR)/distilgpt2/config.json
+test-e2e-gpt2-roundtrip: install $(HF_MODELS_DIR)/distilgpt2/model.safetensors
 	cd packages/pytorch && uv run pytest \
 		../idris-transformers/scripts/test_save_oracle_gpt2.py -v
 	$(IDRIS2) $(IDRIS_FLAGS) -o gpt2-inference $(EXAMPLE_SRC)/Example/Gpt2Inference.idr
@@ -364,7 +368,7 @@ test-e2e-gpt2-roundtrip: install $(HF_MODELS_DIR)/distilgpt2/config.json
 # is catching macro regressions (broken forward, broken param load,
 # bad RoPE), not pinning numerics to BF16-noise-floor precision.
 # Tighten if measurements show consistent tighter alignment.
-test-e2e-llama-roundtrip: install $(HF_MODELS_DIR)/unsloth/Llama-3.2-1B/config.json
+test-e2e-llama-roundtrip: install $(HF_MODELS_DIR)/unsloth/Llama-3.2-1B/model.safetensors
 	cd packages/pytorch && uv run pytest \
 		../idris-transformers/scripts/test_save_oracle_llama.py -v
 	$(IDRIS2) $(IDRIS_FLAGS) -o llama-inference $(EXAMPLE_SRC)/Example/LlamaInference.idr
@@ -394,7 +398,7 @@ test-e2e-llama-roundtrip: install $(HF_MODELS_DIR)/unsloth/Llama-3.2-1B/config.j
 # `BACKEND=torch TORCH_DEVICE=cpu` for CI or
 # `BACKEND=torch TORCH_DEVICE=mps` / `BACKEND=mlx MLX_DEVICE=gpu`
 # for paired-lane dev verification.
-test-e2e-llama-generate-roundtrip: install $(HF_MODELS_DIR)/unsloth/Llama-3.2-1B/config.json
+test-e2e-llama-generate-roundtrip: install $(HF_MODELS_DIR)/unsloth/Llama-3.2-1B/model.safetensors
 	cd packages/pytorch && uv run pytest \
 		../idris-transformers/scripts/test_save_oracle_llama_generate.py -v
 	$(IDRIS2) $(IDRIS_FLAGS) -o llama-inference $(EXAMPLE_SRC)/Example/LlamaInference.idr
@@ -409,7 +413,7 @@ test-e2e-llama-generate-roundtrip: install $(HF_MODELS_DIR)/unsloth/Llama-3.2-1B
 # Manual oracle-regen entry point (pytest harness pairs with
 # `test-e2e-llama-generate-roundtrip` above). Useful when bumping
 # the budget after KV cache lands.
-test-e2e-transformers-oracle-llama-generate: $(HF_MODELS_DIR)/unsloth/Llama-3.2-1B/config.json
+test-e2e-transformers-oracle-llama-generate: $(HF_MODELS_DIR)/unsloth/Llama-3.2-1B/model.safetensors
 	cd packages/pytorch && uv run pytest \
 		../idris-transformers/scripts/test_save_oracle_llama_generate.py -v
 
@@ -427,7 +431,7 @@ HFLLAMA_PROFILE_TOKENS ?= 8
 HFLLAMA_PROFILE_MEASURES ?= all
 HFLLAMA_PROFILE_OUT ?= $(BUILD)/hfllama-decode-profile.json
 
-profile-hfllama-decode: install $(HFLLAMA_MODEL_DIR)/config.json
+profile-hfllama-decode: install $(HFLLAMA_MODEL_DIR)/model.safetensors
 	@test "$(PRIMARY)" = torch || { echo "profile-hfllama-decode: the decode profile lives in the torch backend; run with BACKEND=torch (got $(PRIMARY))" >&2; exit 1; }
 	$(IDRIS2) $(IDRIS_FLAGS) -o llama-inference $(EXAMPLE_SRC)/Example/LlamaInference.idr
 	cp $(LIB) $(BUILD)/exec/llama-inference_app/
@@ -440,13 +444,13 @@ profile-hfllama-decode: install $(HFLLAMA_MODEL_DIR)/config.json
 # the tiny checkpoint and fails on any other per-step count.
 HFLLAMA_HOST_READS_OUT := $(BUILD)/hfllama-decode-host-reads.json
 
-test-e2e-hfllama-decode-host-reads: $(BUILD)/tiny-llama/config.json
+test-e2e-hfllama-decode-host-reads: $(BUILD)/tiny-llama/model.safetensors
 	$(MAKE) profile-hfllama-decode HFLLAMA_MODEL_DIR=$(BUILD)/tiny-llama \
 		HFLLAMA_PROMPT_IDS=1,17,42,99,7,200 HFLLAMA_PROFILE_TOKENS=8 \
 		HFLLAMA_PROFILE_MEASURES=ops HFLLAMA_PROFILE_OUT=$(HFLLAMA_HOST_READS_OUT)
 	python3 -c 'import json, sys; reads = [s["host_reads"] for s in json.load(open(sys.argv[1]))["steps"]]; sys.exit(None if reads and all(n == 1 for n in reads) else f"host reads per decode step: {reads}, want 1 each")' $(HFLLAMA_HOST_READS_OUT)
 
-$(BUILD)/tiny-llama/config.json: packages/idris-transformers/scripts/make_tiny_llama.py | $(BUILD)
+$(BUILD)/tiny-llama/model.safetensors: packages/idris-transformers/scripts/make_tiny_llama.py | $(BUILD)
 	python3 $< $(@D)
 
 example-rnn: install

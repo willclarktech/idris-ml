@@ -132,6 +132,49 @@ int get_current_rss_mb(void) {
 	return get_rss_mb();
 }
 
+static uint64_t machine_available_memory_bytes(void) {
+#ifdef __APPLE__
+	vm_statistics64_data_t vm;
+	mach_msg_type_number_t count = HOST_VM_INFO64_COUNT;
+	vm_size_t page_size = 0;
+	/* host_statistics64() fills `vm` via the pointer on KERN_SUCCESS; cppcheck can't see the
+	 * syscall */
+	/* cppcheck-suppress uninitvar */
+	if (host_statistics64(mach_host_self(), HOST_VM_INFO64, (host_info64_t)&vm, &count) !=
+	        KERN_SUCCESS ||
+	    host_page_size(mach_host_self(), &page_size) != KERN_SUCCESS)
+		return 0;
+	return ((uint64_t)vm.free_count + vm.inactive_count + vm.purgeable_count) * page_size;
+#else
+	FILE* f = fopen("/proc/meminfo", "r");
+	if (!f) return 0;
+	static const char key[] = "MemAvailable:";
+	char line[256];
+	unsigned long long kb = 0;
+	while (fgets(line, sizeof(line), f))
+		if (strncmp(line, key, sizeof(key) - 1) == 0) {
+			kb = strtoull(line + sizeof(key) - 1, NULL, 10);
+			break;
+		}
+	fclose(f);
+	return (uint64_t)kb * 1024;
+#endif
+}
+
+uint64_t available_memory_bytes(void) {
+	const char* limit = getenv("IDRISML_MEMORY_LIMIT_BYTES");
+	if (limit && *limit) {
+		char* end = NULL;
+		unsigned long long bytes = strtoull(limit, &end, 10);
+		if (*end == '\0') return (uint64_t)bytes;
+		fprintf(stderr,
+		        "IDRISML_MEMORY_LIMIT_BYTES='%s' is not a whole number of bytes; using the "
+		        "machine's figure\n",
+		        limit);
+	}
+	return machine_available_memory_bytes();
+}
+
 /* --- Process-global PRNG ---
  *
  * SplitMix64 (Steele, Lea, Flood 2014) rather than libc `rand()`, whose

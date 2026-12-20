@@ -10,6 +10,7 @@ depends = contrib
         , idris-test
 
 modules = Test.MainMultiLinux
+        , Test.Discovery
         , Test.Transfer
         , Test.MultiCheckpoint
         , Test.MultiExecutorRegistry

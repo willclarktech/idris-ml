@@ -502,7 +502,6 @@ hfBitnetModel pfx = do
 -- tBitlinearFwdHfQuant for the BitLinears)
 ----------------------------------------------------------------------
 
-
 ||| BitNet uses plain RoPE (no NTK / Llama-3 scaling). `factor=1.0`
 ||| in the LlamaRopeScaling record is the no-op short-circuit in
 ||| `applyLlamaFreqScaling`, so we get the standard RoPE table.
@@ -569,7 +568,7 @@ bitlinearHfFoldRows : {0 ex : Executor} -> UserExecutorLinear ex
                    (biasTPtr : AnyPtr) -> (rmsTPtr : AnyPtr) ->
                    (xPtr : AnyPtr) -> (iI : Int) -> (oI : Int) ->
                    (remaining : Nat) -> (r : Int) -> (acc : AnyPtr) -> AnyPtr
-bitlinearHfFoldRows _ _ _ _ _ _ _ Z _ acc = acc
+bitlinearHfFoldRows _ _ _ _ _ _ _ Z _ acc                                               = acc
 bitlinearHfFoldRows weightTPtr scaleVal biasTPtr rmsTPtr xPtr iI oI (S remaining) r acc =
   bitlinearHfFoldRows {ex} weightTPtr scaleVal biasTPtr rmsTPtr xPtr iI oI remaining (r + 1)
     (primCat2 {ex} acc
@@ -788,7 +787,6 @@ hfBitnetForwardLm {numHeads} {numKvHeads} {headDim} {intermediate} eps model tab
 --
 -- This pass returns a new model state with the ternary weights
 -- overwritten; the float params are mutated in place by the C side.
-
 
 ||| Load one HF-packed-uint8 ternary BitLinear weight by name. The
 ||| on-disk layout is `[(out+3)/4, in]` uint8 = `((out+3)/4) * in`

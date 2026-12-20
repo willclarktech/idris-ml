@@ -67,7 +67,7 @@ One trap: the compiler's standard output is fully buffered when redirected, so a
 
 A warm rebuild of the library with nothing changed takes 3.9 s wall.
 
-Not measured: the example files that are built only by their own `make example-*` targets and are not in the ipkg's module list (the BERT, GPT-2, Llama and BitNet examples among them), the test ipkgs, and `idris-ml-notebook`.
+Not measured: the example files that are built only by their own `make example-*` targets and are not in the ipkg's module list (the BERT, GPT-2, Llama and BitNet examples among them), the test ipkgs, and `idris-ml-notebook`. The BERT, GPT-2, Llama and BitNet examples are measured in [transformers-build-time.md](transformers-build-time.md).
 
 ## Core library: per-module timings
 

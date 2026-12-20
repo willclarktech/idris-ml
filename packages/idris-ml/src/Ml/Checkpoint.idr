@@ -27,8 +27,10 @@ import Ml.Tensor
 -- Typed save/load surface
 ----------------------------------------------------------------------
 
-||| Why a load or save failed. The first six constructors mirror
-||| `param_load`'s C return codes (see backend.h); `UnknownLoadCode`
+||| Why a load or save failed. The first seven constructors mirror
+||| `param_load`'s C return codes (see backend.h); `InsufficientMemory`
+||| is tape refusing F64 parameters larger than the memory available,
+||| whose estimate the loader prints; `UnknownLoadCode`
 ||| is the total escape hatch for codes this vocabulary doesn't know
 ||| yet. `SaveFailed` carries a nonzero `param_save` return code. The
 ||| `Json*` constructors are raised Idris-side while reading a JSON file
@@ -49,6 +51,7 @@ data LoadError : Type where
   ShapeMismatch             : LoadError
   UnsupportedDtype          : LoadError
   ReadFailed                : LoadError
+  InsufficientMemory        : LoadError
   UnknownLoadCode           : (code : Int) -> LoadError
   SaveFailed                : (code : Int) -> LoadError
   JsonUnparseable           : (err : ParseError Void) -> LoadError
@@ -68,6 +71,7 @@ Eq LoadError where
   ShapeMismatch                   == ShapeMismatch                   = True
   UnsupportedDtype                == UnsupportedDtype                = True
   ReadFailed                      == ReadFailed                      = True
+  InsufficientMemory              == InsufficientMemory              = True
   UnknownLoadCode a               == UnknownLoadCode b               = a == b
   SaveFailed a                    == SaveFailed b                    = a == b
   JsonUnparseable a               == JsonUnparseable b               = a == b
@@ -88,6 +92,7 @@ Show LoadError where
   show ShapeMismatch                   = "ShapeMismatch"
   show UnsupportedDtype                = "UnsupportedDtype"
   show ReadFailed                      = "ReadFailed"
+  show InsufficientMemory              = "InsufficientMemory: build with TAPE_DTYPE=F32"
   show (UnknownLoadCode code)          = "UnknownLoadCode " ++ show code
   show (SaveFailed code)               = "SaveFailed " ++ show code
   show (JsonUnparseable err)           = "JsonUnparseable " ++ show err
@@ -106,6 +111,7 @@ decodeLoadError (-3) = DtypeMismatch
 decodeLoadError (-4) = ShapeMismatch
 decodeLoadError (-5) = UnsupportedDtype
 decodeLoadError (-6) = ReadFailed
+decodeLoadError (-7) = InsufficientMemory
 decodeLoadError n    = UnknownLoadCode n
 
 ----------------------------------------------------------------------
@@ -288,7 +294,7 @@ collectMatchingNames pred = do
     -- the end so we don't repeatedly concat-with-newline mid-walk.
     -- `remaining` counts the registry entries left to visit from `i`.
     go : (remaining : Nat) -> Int -> List String -> IO (String, Int)
-    go Z _ acc = pure (joinNewlines (reverse acc), cast (length acc))
+    go Z _ acc             = pure (joinNewlines (reverse acc), cast (length acc))
     go (S remaining) i acc = do
       nm <- getParamName {ex} i
       let acc' = if pred nm then nm :: acc else acc

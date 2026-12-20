@@ -58,8 +58,11 @@ fi
 # Run via the pytorch package's uv venv (huggingface_hub lives there
 # alongside transformers). `cd`-ing in is the established pattern (see
 # `save_oracle.py` invocation).
+# HF_HUB_DISABLE_XET: plain HTTP download. The Xet transport first asks
+# /api/models/<repo>/xet-read-token for a token, and that route answers
+# 404 for `distilgpt2`, killing the download after its first file.
 cd "$REPO_ROOT/packages/pytorch"
-uv run python - "$REPO" "$DEST_DIR" <<PYEOF
+HF_HUB_DISABLE_XET=1 uv run python - "$REPO" "$DEST_DIR" <<PYEOF
 import os, sys
 from huggingface_hub import snapshot_download
 

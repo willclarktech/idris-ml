@@ -394,7 +394,6 @@ hfLlamaModel pfx = do
 -- Forward (composed from existing 2D primitives + Nn.RoPE)
 ----------------------------------------------------------------------
 
-
 ||| Per-position RmsNorm on a `[seqLen, hidden]` tensor. Thin wrapper
 ||| around `Transformers.Common.applyRmsNorm2dRaw` that pattern-matches the
 ||| `LlamaRmsNorm` wrapper. The body lives in `Transformers/Common.idr` so

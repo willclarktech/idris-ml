@@ -11,13 +11,15 @@ module Test.MainMultiLinux
 
 import Test.Harness
 
+import Test.Discovery
 import Test.MultiCheckpoint
 import Test.MultiExecutorRegistry
 import Test.Transfer
 
 main : IO ()
 main = runAll
-  [ ("Transfer",              Test.Transfer.tests)
+  [ ("Discovery",             Test.Discovery.tests)
+  , ("Transfer",              Test.Transfer.tests)
   , ("MultiExecutorRegistry", Test.MultiExecutorRegistry.tests)
   , ("MultiCheckpoint",       Test.MultiCheckpoint.tests)
   ]

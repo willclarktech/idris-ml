@@ -83,3 +83,7 @@ const char* tensor_device(TensorHandle t) {
 	(void)t;
 	return "cpu";
 }
+/* Tape is CPU-only: no CUDA devices. */
+int cuda_device_count(void) {
+	return 0;
+}

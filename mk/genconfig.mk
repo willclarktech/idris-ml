@@ -23,7 +23,7 @@ HWCONFIG_KEY := $(BACKEND)
 HWCONFIG_IDR := packages/idris-ml/src/Ml/HwConfig.idr
 HWCONFIG_IN  := packages/idris-ml/src/Ml/HwConfig.idr.in
 
-# Generated `builtinExecutors : List SomeExecutor` — the value-level mirror of
+# Generated `builtinExecutors : IO (List SomeExecutor)` — the value-level mirror of
 # HwConfig's `Linked` instances (one `someExecutor` candidate per linked
 # backend's admissible (device, dtype) cells). Lives downstream of `Tensor`
 # (where `someExecutor` is defined), unlike HwConfig which the Executor barrel
@@ -225,25 +225,30 @@ $(HWCONFIG_IDR): $(HWCONFIG_IN) $(BUILD)/.hwconfig-stamp
 	@if cmp -s $@.tmp $@ 2>/dev/null; then rm $@.tmp; else mv $@.tmp $@; fi
 	@echo "[HwConfig] BACKEND=$(BACKEND) → Linked instances for: $(BACKEND_LIST)"
 
-# Emit `builtinExecutors` as `[] ++ <per-backend candidate lists>`. Seeding
-# with `[]` keeps every backend fragment a uniform `++ [...]`, so a
-# tape-only build is `[] ++ [TapeExecutor/F64]` and the empty BACKEND case is a
-# well-typed `[]`. Each `someExecutor {ex} {dt}` resolves its Linked /
-# Compatible / HardwareClassed / UserExecutorTape constraints from the
-# instances brought in via `import Executor` / `import Tensor`. torch lists
-# all three hw variants (TCpu/TMps/TCuda 0) — EAFP filters to what's
-# present (multi-GPU `TCuda n` enumeration via cuda_device_count is a
-# separate follow-up).
+# Emit `builtinExecutors : IO (List SomeExecutor)` as the concatenation of
+# one `IO (List SomeExecutor)` per linked backend, seeded with `pure []` so
+# the empty BACKEND case is a well-typed `pure []`. Each `someExecutor {ex}
+# {dt}` resolves its Linked / Compatible / HardwareClassed / UserExecutorTape
+# constraints from the instances brought in via `import Executor` / `import
+# Tensor`. torch lists TCpu and TMps, then one `TCuda n` per CUDA device that
+# `cuda_device_count` reports (0 without CUDA), which is why the list is an
+# IO action; EAFP then filters the candidates to what's present.
 $(HWDEVICES_IDR): $(HWDEVICES_IN) $(BUILD)/.hwconfig-stamp
 	@{ cat $(HWDEVICES_IN); \
-	   printf 'public export\nbuiltinExecutors : List SomeExecutor\nbuiltinExecutors = []\n'; \
 	   for b in $(BACKEND_LIST); do \
 	     case $$b in \
-	       tape)  printf '  ++ [someExecutor {ex = TapeExecutor} {dt = F64}]\n' ;; \
-	       torch) printf '  ++ [ someExecutor {ex = TorchExecutor TCpu} {dt = F64}\n     , someExecutor {ex = TorchExecutor TMps} {dt = F32}\n     , someExecutor {ex = TorchExecutor (TCuda 0)} {dt = F64} ]\n' ;; \
-	       mlx)   printf '  ++ [ someExecutor {ex = MlxExecutor MCpu} {dt = F64}\n     , someExecutor {ex = MlxExecutor MGpu} {dt = F32} ]\n' ;; \
+	       torch) printf '||| One torch candidate per CUDA device libtorch counts:\n||| `TCuda 0` .. `TCuda (k - 1)`, none without CUDA.\ntorchCudaExecutors : IO (List SomeExecutor)\ntorchCudaExecutors = do\n  k <- primIO prim__cudaDeviceCountTorch\n  pure $$ if k <= 0 then [] else map cuda [0 .. cast (k - 1)]\n  where\n    cuda : Nat -> SomeExecutor\n    cuda i = someExecutor {ex = TorchExecutor (TCuda i)} {dt = F64}\n\n' ;; \
 	     esac; \
 	   done; \
+	   printf 'public export\nbuiltinExecutors : IO (List SomeExecutor)\nbuiltinExecutors = map concat $$ sequence\n  [ pure []\n'; \
+	   for b in $(BACKEND_LIST); do \
+	     case $$b in \
+	       tape)  printf '  , pure [someExecutor {ex = TapeExecutor} {dt = F64}]\n' ;; \
+	       torch) printf '  , pure [ someExecutor {ex = TorchExecutor TCpu} {dt = F64}\n         , someExecutor {ex = TorchExecutor TMps} {dt = F32} ]\n  , torchCudaExecutors\n' ;; \
+	       mlx)   printf '  , pure [ someExecutor {ex = MlxExecutor MCpu} {dt = F64}\n         , someExecutor {ex = MlxExecutor MGpu} {dt = F32} ]\n' ;; \
+	     esac; \
+	   done; \
+	   printf '  ]\n'; \
 	 } > $@.tmp
 	@if cmp -s $@.tmp $@ 2>/dev/null; then rm $@.tmp; else mv $@.tmp $@; fi
 	@echo "[HwExecutors] BACKEND=$(BACKEND) → builtinExecutors for: $(BACKEND_LIST)"

@@ -66,4 +66,10 @@ Test(mlx_device_query, gpu_for_multidim_tensor) {
 	                 "device string should be 'gpu' for a 2x2 tensor as well");
 }
 
+/* mlx never targets CUDA: discovery lists no `TCuda n` candidates for it. */
+Test(mlx_device_query, cuda_device_count_is_zero) {
+	cr_assert_eq(cuda_device_count(), 0, "mlx reports no CUDA devices (got %d)",
+	             cuda_device_count());
+}
+
 #endif /* BACKEND_MLX */

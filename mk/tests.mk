@@ -493,6 +493,8 @@ test-integration: \
 		test-integration-checkpoint-resume \
 		test-integration-log-level-profile-gate \
 		test-integration-jupyter-cellparser \
+		test-integration-build-ttc-invalidation \
+		test-integration-lint-backend-symbols \
 		test-integration-py-scripts
 
 # E2E test layer — see docs/develop/testing-taxonomy.md.
@@ -625,8 +627,8 @@ test-unit-random:
 # when missing (Make's existence check IS the cache; CI run
 # 27373449876's Ubuntu leg failed 0/3 on the missing dirs).
 TRANSFORMERS_TEST_FIXTURES := \
-	$(HF_MODELS_DIR)/google/bert_uncased_L-2_H-128_A-2/config.json \
-	$(HF_MODELS_DIR)/distilgpt2/config.json
+	$(HF_MODELS_DIR)/google/bert_uncased_L-2_H-128_A-2/model.safetensors \
+	$(HF_MODELS_DIR)/distilgpt2/model.safetensors
 
 test-unit-idris-transformers: backend $(HWCONFIG_IDR) $(HWDEVICES_IDR) $(MLCONFIG_IDR) $(IDRIS_TRANSFORMERS_TESTCONFIG_IDR) $(TRANSFORMERS_TEST_FIXTURES)
 	cd packages/idris-transformers && pack --no-prompt install-deps idris-transformers-tests.ipkg

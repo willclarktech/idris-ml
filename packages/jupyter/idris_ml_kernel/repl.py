@@ -36,6 +36,28 @@ def _idris2_bin() -> str:
     return "idris2"
 
 
+_LIBRARY_LOAD_MODULE = "Ml.Util.Log"
+_EXEC = ":exec "
+
+
+def with_library_load(cmd: str) -> str:
+    """Make an `:exec` load `libidrisml` before it runs.
+
+    idris2's Chez code generator emits `load-shared-object` only for the
+    `C:` foreign declarations an `:exec` reaches, and the backends' kernels
+    are bound through `scheme:` wrappers that name their symbol inside
+    Scheme, so a cell calling only backend prims would find no symbol.
+    `getLogLevel` is bound through `C:` and has no effect beyond caching
+    the log level, so running it first loads the library for every cell.
+    The lambda's body runs to the end of the line, so the cell's own text
+    needs no closing parenthesis after it.
+    """
+    if not cmd.startswith(_EXEC):
+        return cmd
+    body = cmd[len(_EXEC) :]
+    return f"{_EXEC}{_LIBRARY_LOAD_MODULE}.getLogLevel >>= \\_ => {body}"
+
+
 class Idris2REPL:
     """Manage a persistent idris2 REPL subprocess with FFI dylib support."""
 
@@ -190,10 +212,12 @@ class Idris2REPL:
         termios.tcsetattr(self.child.child_fd, termios.TCSANOW, attrs)
         # Load the notebook prelude module
         self.send(":module Notebook.Prelude")
+        self.send(f":module {_LIBRARY_LOAD_MODULE}")
 
     def send(self, cmd: str, timeout: int | None = None) -> str:
         """Send a command and return the output (text between send and next prompt)."""
         t = timeout if timeout is not None else self.timeout
+        cmd = with_library_load(cmd)
         self.child.sendline(cmd)
         self.child.expect(self.PROMPT_RE, timeout=t)
         output = self.child.before or ""

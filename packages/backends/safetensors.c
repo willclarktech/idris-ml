@@ -478,6 +478,53 @@ int param_save_by_name_renamed(const char* path, const char* lookup_names_nl,
    Load
    ================================================================ */
 
+/* Elements in an entry's "shape"; 0 when it has none. */
+static uint64_t entry_numel(cJSON* entry) {
+	cJSON* shape = cJSON_GetObjectItem(entry, "shape");
+	if (!cJSON_IsArray(shape)) return 0;
+	uint64_t numel = 1;
+	cJSON* dim = NULL;
+	cJSON_ArrayForEach(dim, shape) {
+		numel *= (uint64_t)dim->valuedouble;
+	}
+	return numel;
+}
+
+/* Elements `entry` writes into registry param `pidx` when that param is
+   stored at F64, else 0. */
+static uint64_t f64_numel_into(cJSON* entry, int pidx) {
+	return strcmp(tensor_dtype_name(param_tensor(pidx)), "F64") == 0 ? entry_numel(entry) : 0;
+}
+
+/* Tape stores an F64 parameter as one double per element, so a
+   billion-parameter checkpoint outgrows a 16 GB machine and the
+   shortfall surfaces later as Chez's `invalid memory reference`.
+   Returns -7, having said why, when the checkpoint's F64 parameters
+   alone need more than the memory available; 0 otherwise, and always
+   0 on another backend or when the platform reports no figure. */
+static int refuse_tape_f64_over_memory(const char* path, uint64_t f64_numel) {
+	if (strcmp(backend_name(), "tape") != 0) return 0;
+	uint64_t needed = f64_numel * sizeof(double);
+	uint64_t available = available_memory_bytes();
+	if (available == 0 || needed <= available) return 0;
+	const double gb = 1e9;
+	fprintf(stderr,
+	        "param_load: '%s' needs an estimated %.2f GB (%llu bytes) for its parameters at "
+	        "F64 on the tape backend, more than the %.2f GB (%llu bytes) of memory available. "
+	        "Build with TAPE_DTYPE=F32, which halves it.\n",
+	        path, (double)needed / gb, (unsigned long long)needed, (double)available / gb,
+	        (unsigned long long)available);
+	return -7;
+}
+
+/* Registry index of the param called `name`, or -1. */
+static int registry_index(const char* name) {
+	int n = param_count();
+	for (int i = 0; i < n; i++)
+		if (strcmp(param_name(i), name) == 0) return i;
+	return -1;
+}
+
 /* Load one file `entry`'s tensor data into registry param `pidx`.
    `name` is the on-disk key (used only for diagnostics). Returns 1 if
    the tensor was loaded, 0 if it was skipped or errored; first-error
@@ -631,6 +678,7 @@ static int load_entry_into(FILE* f, cJSON* entry, long data_start, int pidx, int
      -3 dtype mismatch (gate)  -4 element-count mismatch
      -5 unsupported on-disk dtype
      -6 data read / alloc failure
+     -7 tape F64 parameters larger than the memory available
    Per-entry errors are first-error-wins (set-if-zero) and the loop
    continues, so one bad entry doesn't abort the rest of the load.
    A file key missing from the registry is a SKIP, not an error —
@@ -678,10 +726,23 @@ static int param_load_core(const char* path, int allow_cast, const char* prefix)
 
 	int n = param_count();
 	int loaded = 0;
-	int rc = 0;
+	cJSON* entry = NULL;
+
+	uint64_t f64_numel = 0;
+	cJSON_ArrayForEach(entry, root) {
+		const char* name = entry->string;
+		if (!name || (prefix && strncmp(name, prefix, prefix_len) != 0)) continue;
+		int pidx = registry_index(name);
+		if (pidx >= 0) f64_numel += f64_numel_into(entry, pidx);
+	}
+	int rc = refuse_tape_f64_over_memory(path, f64_numel);
+	if (rc != 0) {
+		cJSON_Delete(root);
+		fclose(f);
+		return rc;
+	}
 
 	/* For each tensor in the file, find matching param */
-	cJSON* entry = NULL;
 	int considered = 0;
 	cJSON_ArrayForEach(entry, root) {
 		const char* name = entry->string;
@@ -693,14 +754,7 @@ static int param_load_core(const char* path, int allow_cast, const char* prefix)
 		if (prefix && strncmp(name, prefix, prefix_len) != 0) continue;
 		considered++;
 
-		/* Look up in param registry */
-		int pidx = -1;
-		for (int i = 0; i < n; i++) {
-			if (strcmp(param_name(i), name) == 0) {
-				pidx = i;
-				break;
-			}
-		}
+		int pidx = registry_index(name);
 		if (pidx < 0) {
 			fprintf(stderr, "param_load: skipping '%s' (not in registry)\n", name);
 			continue;
@@ -888,8 +942,15 @@ int param_load_renamed(const char* path, int allow_cast, const char* registry_na
 		return -2;
 	}
 
-	int loaded = 0;
+	uint64_t f64_numel = 0;
 	for (int i = 0; i < count; i++) {
+		cJSON* entry = cJSON_GetObjectItem(root, ondisks[i]);
+		if (entry) f64_numel += f64_numel_into(entry, indices[i]);
+	}
+	rc = refuse_tape_f64_over_memory(path, f64_numel);
+
+	int loaded = 0;
+	for (int i = 0; i < count && rc == 0; i++) {
 		cJSON* entry = cJSON_GetObjectItem(root, ondisks[i]);
 		if (!entry) {
 			fprintf(stderr, "param_load_renamed: skipping '%s' (not in file)\n", ondisks[i]);

@@ -182,8 +182,8 @@ fitStopsAtShortMaskSource = do
                ++ show ran ++ " forward passes)"
     case outcome of
       Left (MkReplayError "two masks" (RanOut MaskDraws)) => liftIO1 (check name (ran == 3))
-      Left err          => liftIO1 (check (name ++ ": " ++ show err) False)
-      Right (epochs, _) => liftIO1 (check (name ++ ": finished " ++ show epochs ++ " epochs") False))
+      Left err                                            => liftIO1 (check (name ++ ": " ++ show err) False)
+      Right (epochs, _)                                   => liftIO1 (check (name ++ ": finished " ++ show epochs ++ " epochs") False))
 
 -- P1 regression: in-memory training data across epochs. `fromVect` of
 -- device tensors caches one fixed handle per index; the backend frees

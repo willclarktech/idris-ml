@@ -33,6 +33,7 @@
  * no Wengert list (torch/mlx) skip the reset.
  */
 
+#include <float.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -81,6 +82,18 @@ static int opt_owns_param(TapeOptimizer* opt, int i) {
 	for (int k = 0; k < opt->owned_count; k++)
 		if (strcmp(nm, opt->owned[k]) == 0) return 1;
 	return 0;
+}
+
+/* A moment entry that decays below the normal doubles is set to zero. A
+ * param whose gradient stays exactly zero (a dead ReLU unit's weights)
+ * decays m by beta1 every step; once m is subnormal, the smallest
+ * subnormal times 0.9 rounds back to itself, so it never reaches zero and
+ * every later step pays for subnormal arithmetic on that param (the step
+ * on `dqn` went from 120 to 520 µs per call after about 7,000 steps). The
+ * update a subnormal moment would make is below the rounding of any
+ * weight above about 1e-287, so flushing it changes no result. */
+static inline double flush_subnormal(double x) {
+	return fabs(x) < DBL_MIN ? 0.0 : x;
 }
 
 static int param_total_elements(void) {
@@ -239,10 +252,11 @@ static void adamw_foreach_param(TapeOptimizer* opt, Tensor* t, int base, double 
 			m[j] = opt->beta1 * m[j] + (1.0 - opt->beta1) * g[j];
 	}
 
-	/* v ← β2·v + (1-β2)·g² — single scalar pass; compiler autovectorizes,
-	   no scratch buffer required. */
+	/* v ← β2·v + (1-β2)·g² — single scalar pass that also flushes both
+	   moments; compiler autovectorizes, no scratch buffer required. */
 	for (int j = 0; j < n; j++) {
-		v[j] = opt->beta2 * v[j] + (1.0 - opt->beta2) * g[j] * g[j];
+		m[j] = flush_subnormal(m[j]);
+		v[j] = flush_subnormal(opt->beta2 * v[j] + (1.0 - opt->beta2) * g[j] * g[j]);
 	}
 
 	/* Per-element weight update — same expression as the scalar path so
@@ -318,10 +332,11 @@ void tape_optimizer_step(void* h) {
 				tape_store_d(t, j, w - lr * g);
 				break;
 			case 1: {
-				opt->v[idx] = opt->alpha * opt->v[idx] + (1.0 - opt->alpha) * g * g;
+				opt->v[idx] =
+				    flush_subnormal(opt->alpha * opt->v[idx] + (1.0 - opt->alpha) * g * g);
 				double avg = sqrt(opt->v[idx]) + opt->eps;
 				if (opt->momentum > 0) {
-					opt->m[idx] = opt->momentum * opt->m[idx] + g / avg;
+					opt->m[idx] = flush_subnormal(opt->momentum * opt->m[idx] + g / avg);
 					tape_store_d(t, j, w - lr * opt->m[idx]);
 				} else {
 					tape_store_d(t, j, w - lr * g / avg);
@@ -329,16 +344,18 @@ void tape_optimizer_step(void* h) {
 				break;
 			}
 			case 2: {
-				opt->m[idx] = opt->beta1 * opt->m[idx] + (1.0 - opt->beta1) * g;
-				opt->v[idx] = opt->beta2 * opt->v[idx] + (1.0 - opt->beta2) * g * g;
+				opt->m[idx] = flush_subnormal(opt->beta1 * opt->m[idx] + (1.0 - opt->beta1) * g);
+				opt->v[idx] =
+				    flush_subnormal(opt->beta2 * opt->v[idx] + (1.0 - opt->beta2) * g * g);
 				double mhat = opt->m[idx] / (1.0 - pow(opt->beta1, opt->t));
 				double vhat = opt->v[idx] / (1.0 - pow(opt->beta2, opt->t));
 				tape_store_d(t, j, w - lr * mhat / (sqrt(vhat) + opt->eps));
 				break;
 			}
 			case 3: {
-				opt->m[idx] = opt->beta1 * opt->m[idx] + (1.0 - opt->beta1) * g;
-				opt->v[idx] = opt->beta2 * opt->v[idx] + (1.0 - opt->beta2) * g * g;
+				opt->m[idx] = flush_subnormal(opt->beta1 * opt->m[idx] + (1.0 - opt->beta1) * g);
+				opt->v[idx] =
+				    flush_subnormal(opt->beta2 * opt->v[idx] + (1.0 - opt->beta2) * g * g);
 				double mhat = opt->m[idx] / (1.0 - pow(opt->beta1, opt->t));
 				double vhat = opt->v[idx] / (1.0 - pow(opt->beta2, opt->t));
 				/* Decoupled wd on the PRE-step weight, then Adam update

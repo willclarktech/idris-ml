@@ -16,6 +16,7 @@
  */
 
 #include <criterion/criterion.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "backend.h"
@@ -179,6 +180,27 @@ Test(torch_device, migrated_param_is_a_leaf_that_receives_its_grad) {
 	cr_assert_neq(grad, NULL, "a param migrated to %s should carry a grad after backward", dev);
 	cr_assert_float_eq(tensor_item(tensor_to_device(grad, "cpu")), 3.0, 1e-6,
 	                   "d(w*x)/dw on %s should be x=3.0", dev);
+}
+
+Test(torch_device, cuda_device_count_matches_placeable_devices) {
+	/* cuda_device_count() = k bounds the `TCuda n` discovery candidates, so
+	   it must agree with placement: "cuda:0" .. "cuda:<k-1>" accept a
+	   tensor and "cuda:<k>" does not. k = 0 on a host without CUDA. */
+	int k = cuda_device_count();
+	cr_assert_geq(k, 0, "cuda_device_count should be >= 0 (got %d)", k);
+	double xd[] = {1.0};
+	int shape[] = {1};
+	char dev[32];
+	for (int i = 0; i <= k; i++) {
+		snprintf(dev, sizeof dev, "cuda:%d", i);
+		TensorHandle x = tensor_create_f64(hcopy(xd, 1), shape, 1, /*requires_grad=*/0);
+		TensorHandle y = tensor_to_device(x, dev);
+		if (i < k) {
+			cr_assert_neq(y, NULL, "%s should accept a tensor when %d devices are counted", dev, k);
+		} else {
+			cr_assert_eq(y, NULL, "%s should be absent when %d devices are counted", dev, k);
+		}
+	}
 }
 
 #endif /* BACKEND_TORCH */

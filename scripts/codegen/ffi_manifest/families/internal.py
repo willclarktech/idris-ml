@@ -3,6 +3,7 @@
 from .._entry import Entry
 
 ENTRIES = {
+    "cuda_device_count": Entry(args=(), ret="i"),
     "idrisml_seq": Entry(args=("R", "R"), ret="R"),
     "param_register_return": Entry(args=("s", "T"), ret="T"),
     "param_register_buffer_return": Entry(args=("s", "T"), ret="T"),

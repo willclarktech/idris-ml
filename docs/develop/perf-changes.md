@@ -48,6 +48,67 @@ is still useful (saves someone trying it again).
 
 ## Entries
 
+### 2026-12-19 — First torch-cuda sweep: F32, BF16 and F16 on a Tesla T4 — a94afb49
+
+**Plan job**: cross-cutting (CUDA hardware validation).
+
+**Motivation**: every CUDA path of the torch backend was validated only by
+compile until this run. The sweep also tests the last open BF16/F16
+hypothesis: libtorch's MPS path measured BF16 within noise of F32 and
+mlx-gpu measured it 62% slower (both 2026-05-31), so a CUDA tensor-core
+path was the one remaining place where half precision could plausibly
+beat F32.
+
+**Change**: no code change. `scripts/perf-sweep.sh --cells torch-cuda` on
+the canonical six examples, once per `TORCH_DTYPE` (F32, BF16, F16), on a
+Kaggle notebook with two Tesla T4 GPUs (15 GiB each), libtorch from the
+image's PyTorch 2.11.0+cu130 wheel, CUDA 13.0. One run per cell, seed 42.
+The same session ran `scripts/test_cuda_colab.sh` (586/586 criterion
+tests, including the three `torch_cuda` GPU assertions) and the
+multi-backend Idris suite, whose discovery test listed
+`["cuda:0", "cuda:1"]` for the two counted devices.
+
+**Impact**: Idris ms/epoch on `torch-cuda`. The PyTorch reference column
+is `perf-sweep.sh`'s reference, which runs on the CPU (the script passes
+no `--device`), so the ratio compares Idris on the GPU against PyTorch on
+the CPU; read the dtype columns against each other, not against PyTorch.
+
+| example | F32 | BF16 | F16 | BF16 vs F32 | F16 vs F32 | PyTorch (CPU) |
+|---|---|---|---|---|---|---|
+| rnn | crashed | 11.82 | 10.88 | n/a | n/a | 10.81–12.40 |
+| lstm | 15.23 | 18.43 | 17.46 | +21% | +15% | 24.68–25.47 |
+| gru | 18.59 | 21.55 | 22.68 | +16% | +22% | 23.83–24.96 |
+| transformer | 57.56 | 64.17 | crashed | +11% | n/a | 93.61–99.48 |
+| ntm-copy | 64.71 | 93.86 | 129.41 | +45% | +100% | 79.60–85.03 |
+| ntm-recall | 73.18 | 111.12 | 176.09 | +52% | +141% | 91.45–95.18 |
+
+Half precision is slower than F32 on every cell that ran. The lstm, gru
+and transformer gaps (11–22%) are single runs at about the noise floor;
+the NTM gaps (45–141%) are well above it. The T4 has F16 tensor cores but
+no BF16 support in hardware, and these examples' matrices are small, so
+the result says nothing yet about BF16 on Ampere or later, where the
+hypothesis remains untested.
+
+Two cells crashed:
+
+- rnn at F32 aborted with `no entry for "tensor_set_init_seed_streamed_tape"`:
+  the first example built for `BACKEND=torch` right after the same checkout
+  built `BACKEND=tape,torch` loaded a tape symbol from a torch-only
+  library. Every later build in the sweep worked, so the first build
+  after the backend switch picked up a stale artifact.
+- transformer at F16 aborted with `value cannot be converted to type
+  c10::Half without overflow`: a constant outside F16's range
+  (±65504), such as an attention-mask fill value, is cast to `c10::Half`.
+
+**Outcome**: measured. Torch on CUDA runs the canonical examples at F32;
+BF16 and F16 are not faster than F32 on a T4 at these sizes.
+
+**Cross-references**: `perf-log.jsonl` entries 2026-12-19T13:16:07Z to
+13:20:26Z (F32), 13:35:53Z to 13:40:27Z (BF16) and 13:55:58Z to 13:59:56Z
+(F16), commit `a94afb49`. The entries carry no dtype field; the timestamps
+above are the only record of which run is which. The MPS and mlx-gpu BF16
+measurements are the 2026-05-31 entries in this file.
+
 ### 2026-06-05 — perf-regression CI gate flipped to hard-fail — 7ca9155c..HEAD
 
 **Motivation**: the advisory gate (`7ca9155c`) shipped exits-0-always

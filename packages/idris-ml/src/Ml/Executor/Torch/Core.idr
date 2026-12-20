@@ -132,6 +132,14 @@ prim__item2dTorch : AnyPtr -> Int -> Int -> Double
 export
 prim__oneHotTorch : AnyPtr -> Int -> Int -> Int -> AnyPtr
 
+||| The number of CUDA devices libtorch can place tensors on: `TCuda 0` ..
+||| `TCuda (k - 1)` exist. 0 on a host without CUDA and on a CPU-only or
+||| Metal build of libtorch. Device discovery lists one torch CUDA
+||| candidate per device it counts.
+%foreign "scheme:(lambda ()  (when (not (top-level-bound? 'idris-ffi-cuda-device-count-torch)) (set-top-level-value! 'idris-ffi-cuda-device-count-torch (foreign-procedure \"cuda_device_count_torch\" () int))) ((top-level-value 'idris-ffi-cuda-device-count-torch) ))"
+export
+prim__cudaDeviceCountTorch : PrimIO Int
+
 public export
 {d : TorchHwDev} -> UserExecutorCore (TorchExecutor d) where
   deviceName       = torchHwDevName d

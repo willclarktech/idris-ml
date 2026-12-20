@@ -18,6 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "check-backend-symbols.py"
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "backend-symbols"
+BINDINGS = FIXTURES / "bindings"
 
 
 def compile_object(directory: Path, source: str) -> Path:
@@ -76,7 +77,7 @@ def test_rejects_a_library_exporting_a_name_without_its_backend_suffix() -> None
         alpha = link_library(directory, "alpha", ["alpha", "internal"])
         result = run_gate([f"{alpha}=alpha"])
         assert result.returncode == 1, result
-        assert f"{alpha} exports symbols outside *_alpha: 1" in result.stderr
+        assert f"{alpha} exports symbols outside *_alpha, *_alpha_streamed: 1" in result.stderr
         assert "  make_tensor" in result.stderr.splitlines(), result.stderr
 
 
@@ -98,6 +99,32 @@ def test_rejects_a_pair_of_libraries_exporting_one_name() -> None:
         assert result.returncode == 1, result
         assert f"{first} and {second} both export: 1" in result.stderr
         assert "  op_alpha" in result.stderr.splitlines(), result.stderr
+
+
+def test_passes_a_library_exporting_every_name_its_bindings_call() -> None:
+    with tempfile.TemporaryDirectory() as scratch:
+        directory = Path(scratch)
+        alpha = link_library(directory, "alpha", ["alpha", "alpha_streamed"])
+        result = run_gate(["--bindings", str(BINDINGS), f"{alpha}=alpha"])
+        assert result.returncode == 0, result.stderr
+
+
+def test_rejects_a_library_missing_a_streamed_name_its_bindings_call() -> None:
+    with tempfile.TemporaryDirectory() as scratch:
+        directory = Path(scratch)
+        alpha = link_library(directory, "alpha", ["alpha"])
+        result = run_gate(["--bindings", str(BINDINGS), f"{alpha}=alpha"])
+        assert result.returncode == 1, result
+        assert f"{alpha} lacks symbols its bindings call: 1" in result.stderr, result.stderr
+        assert "  op_alpha_streamed" in result.stderr.splitlines(), result.stderr
+
+
+def test_ignores_bindings_of_a_backend_the_library_does_not_hold() -> None:
+    with tempfile.TemporaryDirectory() as scratch:
+        directory = Path(scratch)
+        alpha = link_library(directory, "alpha", ["alpha", "alpha_streamed"])
+        result = run_gate(["--bindings", str(BINDINGS), f"{alpha}=alpha"])
+        assert "op_beta" not in result.stderr, result.stderr
 
 
 if __name__ == "__main__":

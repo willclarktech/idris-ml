@@ -50,20 +50,10 @@ def test_expression_eval(repl: Idris2REPL) -> None:
     assert "5" in result
 
 
-# The :exec expressions below anchor the dylib load with a
-# `primIO (primParamCount ...)` call: idris2's :exec only emits
-# `load-shared-object "libidrisml.dylib"` for `%foreign "C:...,libidrisml"`
-# declarations that survive DCE, and the Tensor-touching prims are all
-# scheme-wrapped (the C symbol is a string inside Scheme, invisible to
-# the loader). primParamCount is a plain C decl, so threading one call
-# through the IO chain forces the load.
-_LIB_ANCHOR = "_ <- primIO (primParamCount {ex=TapeExecutor}); "
-
-
 def test_ffi_tensor_create(repl: Idris2REPL) -> None:
     """Core FFI test: create a scalar tensor and read its value."""
     result = repl.send(
-        ":exec do { " + _LIB_ANCHOR + "putStrLn (show (primItem {ex=TapeExecutor} "
+        ":exec do { putStrLn (show (primItem {ex=TapeExecutor} "
         "(primCreateScalar {ex=TapeExecutor} 3.14 0))) }"
     )
     # The error path quotes the source line (which contains 3.14), so a
@@ -75,7 +65,7 @@ def test_ffi_tensor_create(repl: Idris2REPL) -> None:
 def test_ffi_tensor_arithmetic(repl: Idris2REPL) -> None:
     """FFI test: tensor multiply (6.0 appears nowhere in the source)."""
     result = repl.send(
-        ":exec do { " + _LIB_ANCHOR + "putStrLn (show (primItem {ex=TapeExecutor} "
+        ":exec do { putStrLn (show (primItem {ex=TapeExecutor} "
         "(primMul {ex=TapeExecutor} "
         "(primCreateScalar {ex=TapeExecutor} 2.0 1) "
         "(primCreateScalar {ex=TapeExecutor} 3.0 0)))) }"

@@ -113,6 +113,9 @@ def extract_symbols(header_text: str) -> list[str]:
         # only `_<backend>` existed and the HF BitNet ternary-weight load
         # aborted with "no entry for safetensors_read_raw_bytes".
         "safetensors_read_raw_bytes",
+        # The F32 checkpoint converter (safetensors_convert.c): file I/O
+        # compiled once with no rename header, like the reader above.
+        "safetensors_convert_f32",
     }
     return [n for n in names if n not in exclude]
 

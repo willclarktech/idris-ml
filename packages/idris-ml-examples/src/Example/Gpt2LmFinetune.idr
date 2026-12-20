@@ -25,6 +25,7 @@ import Data.Vect
 import System
 import System.File
 
+import Example.Common.CheckpointSizes
 import Ml.Array
 import Ml.Checkpoint
 import Ml.Compat.Random
@@ -44,7 +45,7 @@ import Generate
 ----------------------------------------------------------------------
 
 Vocab : Nat
-Vocab = 50257
+Vocab = DistilGpt2Vocab
 
 Hidden : Nat
 Hidden = 768
@@ -59,10 +60,10 @@ HeadDim : Nat
 HeadDim = 64
 
 Intermediate : Nat
-Intermediate = 3072
+Intermediate = DistilGpt2Intermediate
 
 MaxPos : Nat
-MaxPos = 1024
+MaxPos = DistilGpt2MaxPos
 
 SeqLen : Nat
 SeqLen = 32

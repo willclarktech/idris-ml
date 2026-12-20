@@ -666,7 +666,7 @@ fromPretrained dir = do
   Right cfg <- readGpt2Config (dir ++ "/config.json")
     | Left e => pure (Left e)
   case decEq (hidden cfg) (numHeads cfg * headDim cfg) of
-    No _ => pure (Left (HiddenNotDivisibleByHeads (hidden cfg) (numHeads cfg)))
+    No _     => pure (Left (HiddenNotDivisibleByHeads (hidden cfg) (numHeads cfg)))
     Yes prfH => do
       model <- hfGpt2Model {ex} {dt} {g}
                  {vocab        = vocabSize cfg}

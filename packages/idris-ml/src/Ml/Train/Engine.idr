@@ -207,7 +207,7 @@ resumeFromCheckpoint (Just pol) bestRef = do
     Left err                 => do
       logError $ "  Cannot resume from " ++ pol.dir ++ "/last: " ++ show err
       exitFailure
-    Right Nothing            => pure 0
+    Right Nothing             => pure 0
     Right (Just (ep0, best0)) => do
       writeIORef bestRef best0
       logInfo $ "  Resuming from epoch " ++ show ep0

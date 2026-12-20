@@ -23,7 +23,8 @@ For each `%foreign` declaration in the file set:
         `(vector 'tensor-handle-v2 "TAG" …)`
       where TAG is the expected backend tag (derived from the C name's
       suffix: `_tape` → "tape", `_torch` → "torch", `_mlx` → "mlx"). It
-      also has a retain call to `tensor_retain_handle_<tag>` and registers with idris-tensor-guardian.
+      also has a retain call to `tensor_retain_handle_<tag>` and registers with
+      idris-tensor-guardian.
     * No body may contain the legacy v1 sentinel `'tensor-handle ` —
       the migration to v2 is committed and stale consumers reading
       slot 1 for a raw pointer would see a tag string instead.

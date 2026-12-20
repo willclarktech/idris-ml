@@ -19,6 +19,7 @@
 #define backend_release_all_persistent backend_release_all_persistent_mlx
 #define backend_reset_for_eval backend_reset_for_eval_mlx
 #define backend_reset_for_eval_return backend_reset_for_eval_return_mlx
+#define cuda_device_count cuda_device_count_mlx
 #define g_active_port g_active_port_mlx
 #define idrisml_seq idrisml_seq_mlx
 #define native_train_step native_train_step_mlx

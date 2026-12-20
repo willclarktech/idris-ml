@@ -61,7 +61,7 @@ extern "C" void tensor_keep_intermediate(TensorHandle h) {
 extern "C" void tensor_sweep_intermediates(void) {
 	auto freed =
 	    std::remove_if(intermediates_torch.begin(), intermediates_torch.end(), [](at::Tensor* p) {
-		    if (kept_by_sweep.count(p) != 0) return false;
+		    if (kept_by_sweep.contains(p)) return false;
 		    delete p;
 		    return true;
 	    });

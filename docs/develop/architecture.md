@@ -88,7 +88,7 @@ Executor = Type
 -- into `HwConfig`, so a tape-only build can't even spell `MlxExecutor _`),
 -- and runtime EAFP hardware-presence (construction shims → NULL handle;
 -- `toExecutorChecked`/`attemptOn` lift NULL → `Left ExecutorError`;
--- `availableExecutors builtinExecutors` probes the build's candidates).
+-- `builtinExecutors >>= availableExecutors` probes the build's candidates).
 
 -- DType.Core (open dtype kind — pick a Type with an IsDType / Compatible instance)
 0 DType : Type

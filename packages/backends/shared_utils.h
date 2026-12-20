@@ -24,6 +24,12 @@ int seeded_index_array_get(void* handle, int i);
 int get_rss_mb(void);
 int get_current_rss_mb(void);
 
+/* Bytes the machine can hand out without swapping (Linux MemAvailable;
+   macOS free + inactive + purgeable pages), or 0 when the platform does
+   not say. IDRISML_MEMORY_LIMIT_BYTES, when set to a whole number,
+   replaces the machine's figure. */
+uint64_t available_memory_bytes(void);
+
 /* IDX-format dataset helpers (MNIST + similar) live in idx.{c,h};
  * they are deliberately outside this header because they have their
  * own struct (IdxDataset) and live outside the per-backend dispatch

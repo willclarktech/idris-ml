@@ -67,7 +67,7 @@ test-integration-jupyter-cellparser: $(JUPYTER_VENV)/bin/activate
 # 28335335187). Same pin test-e2e-jupyter already uses.
 # The bert notebook loads the cached HF checkpoint; the file target is the
 # existing download-once pattern rule in mk/examples.mk.
-test-e2e-notebooks: install-notebook jupyter-install $(HF_MODELS_DIR)/google/bert_uncased_L-2_H-128_A-2/config.json
+test-e2e-notebooks: install-notebook jupyter-install $(HF_MODELS_DIR)/google/bert_uncased_L-2_H-128_A-2/model.safetensors
 	@fail=0; \
 	for nb in packages/jupyter/notebooks/tutorials/*.ipynb packages/jupyter/notebooks/models/*.ipynb; do \
 		echo "--- $$nb ---"; \
@@ -88,7 +88,7 @@ test-e2e-notebooks: install-notebook jupyter-install $(HF_MODELS_DIR)/google/ber
 # + the C profile report — the INFO gate in Fit.idr, held by
 # test-integration-log-level-profile-gate). Same deps and env pins as the
 # gate above.
-notebooks-refresh: install-notebook jupyter-install $(HF_MODELS_DIR)/google/bert_uncased_L-2_H-128_A-2/config.json
+notebooks-refresh: install-notebook jupyter-install $(HF_MODELS_DIR)/google/bert_uncased_L-2_H-128_A-2/model.safetensors
 	@for nb in packages/jupyter/notebooks/tutorials/*.ipynb packages/jupyter/notebooks/models/*.ipynb; do \
 		echo "--- $$nb ---"; \
 		$(JUPYTER_LDPATH)IDRIS_ML_BUILD_DIR=$(CURDIR)/$(BUILD) IDRISML_LOG_LEVEL=warn $(JUPYTER_VENV)/bin/jupyter nbconvert --execute --inplace \

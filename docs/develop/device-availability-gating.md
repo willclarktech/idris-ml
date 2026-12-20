@@ -32,8 +32,8 @@
     `SomeExecutor` descriptor, and `someExecutor` / `availableExecutors`
     for EAFP discovery (attempt a 1-element alloc per candidate, keep
     survivors).
-  - `builtinExecutors : List SomeExecutor` — the build's candidate list, so
-    `availableExecutors builtinExecutors` needs no caller-supplied list. It's
+  - `builtinExecutors : IO (List SomeExecutor)` — the build's candidate list, so
+    `builtinExecutors >>= availableExecutors` needs no caller-supplied list. It's
     the value-level mirror of the generated `Linked` instances: a second
     generated module (`HwExecutors.idr` from `HwExecutors.idr.in` + the
     Makefile `HWDEVICES_IDR` recipe in `mk/genconfig.mk`), emitting one
@@ -41,20 +41,20 @@
     per admissible cell of each linked backend. It lives *downstream* of
     `Tensor` (where `someExecutor` is defined), not in `HwConfig` (which the
     Executor barrel re-exports upstream of `Tensor`) — so it's a separate
-    generated module, re-exported by the notebook prelude. torch lists all
-    three hw variants (TCpu/TMps/TCuda 0) and EAFP filters to what's
-    present.
+    generated module, re-exported by the notebook prelude. torch lists
+    `TCpu`, `TMps`, and one `TCuda n` per CUDA device, `TCuda 0` ..
+    `TCuda (k-1)`, where k is the native `cuda_device_count` (0 without
+    CUDA, and always 0 on tape and mlx). That count is why the list is an
+    `IO` action. EAFP filters the candidates to what's present.
   - On tape (and mlx stream switches) construction never fails, so the
     gate degrades cleanly to "always `Right` / always available". The
     null→`Left` path is exercised only on torch (CUDA/MPS absence); that
     path is verified-by-construction here — the torch/mlx C++ can't be
     compiled in this tape-only environment, so it relies on the CI lanes.
-- **Deferred follow-up.** Multi-GPU `TCuda n` enumeration: `builtinExecutors`
-  lists a single `TCuda 0` candidate today; enumerating `TCuda 0..k-1`
-  bounded by a native `cuda_device_count` (called at list construction,
-  before the EAFP attempts) would surface every CUDA GPU on a multi-GPU
-  box. The decision still comes from the EAFP attempt — the count only
-  bounds how many candidates to generate.
+- **Multi-GPU enumeration.** `cuda_device_count` is called when
+  `builtinExecutors` runs, before the EAFP attempts, so a multi-GPU box
+  surfaces every CUDA GPU. The decision still comes from the EAFP attempt;
+  the count only bounds how many `TCuda n` candidates to generate.
 
 ## Problem
 
@@ -228,11 +228,10 @@ the same "attempt construction, catch the backend's exception" path that
 powers `attemptOn` powers discovery. The candidate list comes from the
 build's generated `builtinExecutors` (mirroring the generated `Linked`
 instances — see the "Done" bullet above); callers can still pass their own
-list, e.g. `builtinExecutors ++ [someExecutor {ex = MyDev} {dt = F64}]` for
-a BYO backend. (A
-backend may still expose a native fast-count like `cuda_device_count` purely
-as an optimisation to bound the candidate list before the attempts, but the
-*decision* always comes from a real allocation, never a standalone probe.)
+list, e.g. `map (++ [someExecutor {ex = MyDev} {dt = F64}]) builtinExecutors`
+for a BYO backend. (torch's native `cuda_device_count` only bounds the
+candidate list before the attempts; the *decision* always comes from a real
+allocation, never a standalone probe.)
 
 ## BYO backend story
 
@@ -245,7 +244,7 @@ for `UserExecutorCore` / `UserExecutorTransfer` / `Compatible`:
 | `Linked ex` | generated `HwConfig.idr` *withholds* the instance when the backend isn't in `BACKEND` | author self-declares `Linked MyDev where` (they're compiling it in, so it's available by definition) |
 | runtime availability | construction shim wraps the alloc in `try/catch` and returns null on failure | nothing extra — if the backend's own construction throws on bad hardware, EAFP gating works for free; a backend whose alloc never fails simply never reports `Left` (degrades to no gating) |
 | `hardwareClass` | `AppleGpu` / `Nvidia n` / `HostCpu` | map to `Other "user/<name>"` (or a built-in class if it shares hardware) |
-| discovery | `builtinExecutors : List SomeExecutor` from the generated module | compose `builtinExecutors ++ [someExecutor {ex = MyDev} {dt = ...}]`; discovery attempts a 1-element alloc per candidate and keeps the survivors |
+| discovery | `builtinExecutors : IO (List SomeExecutor)` from the generated module | compose `map (++ [someExecutor {ex = MyDev} {dt = ...}]) builtinExecutors`; discovery attempts a 1-element alloc per candidate and keeps the survivors |
 
 The only built-in-specific magic is the generated module *withholding*
 `Linked` instances for non-compiled backends. A BYO author always provides

@@ -22,6 +22,7 @@ import copy
 import random
 import time
 from collections import deque
+from collections.abc import Sequence
 from typing import Any, cast
 
 import gymnasium as gym
@@ -63,7 +64,8 @@ def reset_to_center(env: MountainCarEnv) -> np.ndarray:
     """
     # `state` is a dynamic attr on the raw MountainCarEnv, invisible to
     # gymnasium's `Env` type.
-    return np.asarray(env.unwrapped.state, dtype=np.float64)  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType]
+    state = cast(Sequence[float], env.unwrapped.state)  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType]
+    return np.asarray(state, dtype=np.float64)
 
 
 def obs_tensor(obs: np.ndarray) -> Tensor:

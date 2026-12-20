@@ -1,10 +1,12 @@
 module Test.ToyText.Blackjack
 
+import Data.List
 import Data.Vect
 
 import Gym.Env
 import Gym.Rng
 import Gym.ToyText.Blackjack
+import Random.Source
 import Test.Harness
 
 rewardOf : (Double, BJState, Outcome, Info) -> Double
@@ -16,10 +18,26 @@ stateOf (_, s, _, _) = s
 outcomeOf : (Double, BJState, Outcome, Info) -> Outcome
 outcomeOf (_, _, o, _) = o
 
+-- The first `n` draws left in an episode's deck.
+deckStream : BJState -> Nat -> List Double
+deckStream s n = fst (Random.Source.take s.bjSeed n)
+
+-- Two episodes threaded from one source: the second's deck must not be the
+-- first's at any shift, since the opening cards advance it by four draws.
+threadedResetsDiffer : Bool
+threadedResetsDiffer =
+  let (e1, src1) = initBJ (Seeded 7)
+      (e2, _) = initBJ src1
+      first   = deckStream e1 16
+      second  = deckStream e2 8
+  in all (\k => take 8 (drop k first) /= second) [0 .. 8]
+
 export
 tests : List (IO Bool)
 tests =
-  [ check "init gives player 2 cards" $
+  [ check "threaded resets share no deck draws beyond a shift" threadedResetsDiffer
+
+  , check "init gives player 2 cards" $
       let (s, _) = initBJ (Seeded 42)
       in length s.bjPlayer == 2
 

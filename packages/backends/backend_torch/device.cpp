@@ -11,6 +11,7 @@
  * migration) routes through here, so this single guard covers them.
  */
 #include "tensor.h"
+#include <torch/cuda.h>
 #include <torch/torch.h>
 #include <cstdio>
 #include <string>
@@ -75,4 +76,16 @@ extern "C" const char* tensor_device(TensorHandle h) {
 	auto d = to_tensor(h)->device();
 	device_str = d.str();
 	return device_str.c_str();
+}
+
+/* libtorch's count of CUDA devices; 0 on a CPU-only or Metal build of
+   libtorch, which reports no CUDA runtime rather than throwing. */
+extern "C" int cuda_device_count(void) {
+	try {
+		return static_cast<int>(torch::cuda::device_count());
+		// GCOVR_EXCL_START — device_count throws only on a broken CUDA runtime; CI has none
+	} catch (...) {
+		return 0;
+		// GCOVR_EXCL_STOP
+	}
 }

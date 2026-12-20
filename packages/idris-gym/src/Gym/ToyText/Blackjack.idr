@@ -74,17 +74,27 @@ usableAce cards =
 isBust : Nat -> Bool
 isBust n = n > 21
 
-||| Deal initial hands (2 cards each). The input Source both seeds the
-||| internal deck and produces an advanced caller-side Source (the deck
-||| post-deal), so successive resets diverge.
-export
-initBJ : Source -> (BJState, Source)
-initBJ seed =
-  let (p1, s1) = drawCard seed
+deal : Source -> BJState
+deal deck =
+  let (p1, s1) = drawCard deck
       (p2, s2) = drawCard s1
       (d1, s3) = drawCard s2
       (d2, s4) = drawCard s3
-  in (MkBJ [p1, p2] [d1, d2] False s4, s4)
+  in MkBJ [p1, p2] [d1, d2] False s4
+
+||| Deal initial hands (2 cards each).
+|||
+||| The source is split: the episode's deck is a fresh generator seeded from
+||| one draw, and the returned caller-side source continues independently of
+||| it, so threading `reset` from one episode to the next never replays the
+||| same deck. A `Recorded` source cannot be split, so the episode takes all
+||| its draws and the caller gets an exhausted one.
+export
+initBJ : Source -> (BJState, Source)
+initBJ (Seeded seed) =
+  let (episodeSeed, seed') = SplitMix.next seed
+  in (deal (Seeded episodeSeed), Seeded seed')
+initBJ src@(Recorded _) = (deal src, Recorded [])
 
 -- Dealer plays out: hits while sum < 17.
 -- Not total: terminates because every card raises the hand sum towards 17,

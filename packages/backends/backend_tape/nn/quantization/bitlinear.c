@@ -32,8 +32,9 @@
 
 /* Build a Ternary tensor from a packed-2-bit byte buffer.
  *
- * Storage: keep the bytes verbatim in the arena (sub-byte storage path —
- * tape pioneers this with BitNet b1.58). Logical shape is [o, i]; numel is the
+ * Storage: keep the bytes verbatim on the heap, persistent, so they survive
+ * `backend_reset_for_eval` (sub-byte storage path — tape pioneers this with
+ * BitNet b1.58). Logical shape is [o, i]; numel is the
  * logical element count (o * i), NOT the byte count. The tag
  * `DT_TERNARY` is what tells downstream ops (e.g. `tensor_bitlinear_fwd`
  * below) to decode 2-bit codes rather than reading doubles. */
@@ -44,11 +45,10 @@ TensorHandle tensor_create_ternary_packed_2d(const uint8_t* packed_bytes, int pa
 	              "[tape] tensor_create_ternary_packed_2d: byte-count mismatch "
 	              "(got %d, expected %d for shape [%d, %d])\n",
 	              packed_byte_count, expected_bytes, o, i);
-	Tensor* t = arena_alloc(sizeof(Tensor));
-	memset(t, 0, sizeof(Tensor));
-	uint8_t* data = arena_alloc((size_t)packed_byte_count);
+	Tensor* t = calloc(1, sizeof(Tensor));
+	uint8_t* data = malloc((size_t)packed_byte_count);
 	memcpy(data, packed_bytes, (size_t)packed_byte_count);
-	int* shape = arena_alloc(2 * sizeof(int));
+	int* shape = malloc(2 * sizeof(int));
 	shape[0] = o;
 	shape[1] = i;
 	t->data = data;
@@ -58,7 +58,7 @@ TensorHandle tensor_create_ternary_packed_2d(const uint8_t* packed_bytes, int pa
 	t->requires_grad = requires_grad;
 	t->tape_idx = -1;
 	t->grad = NULL;
-	t->persistent = 0;
+	t->persistent = 1;
 	t->dtype_tag = DT_TERNARY;
 	return (TensorHandle)t;
 }

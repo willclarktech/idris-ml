@@ -28,6 +28,7 @@ import Data.String
 import Data.Vect
 import System
 
+import Example.Common.CheckpointSizes
 import Ml.Array
 import Ml.Checkpoint
 import Ml.Compat.Random
@@ -48,7 +49,7 @@ import BuildConfig
 ----------------------------------------------------------------------
 
 Vocab : Nat
-Vocab = 30522
+Vocab = BertTinyVocab
 
 Hidden : Nat
 Hidden = 128
@@ -284,7 +285,7 @@ loadOrExit path = do
   res <- loadHfDataset path
   case res of
     Right examples => pure examples
-    Left err => do
+    Left err       => do
       putStrLn $ "ERROR: " ++ show err ++ " — run `make data-sst2` to regenerate."
       exitFailure
 
