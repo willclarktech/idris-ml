@@ -4,6 +4,120 @@ Release notes, newest first. Every library package under `packages/` is released
 together on one version; `knope release` writes each release's entry here from
 the change files in `.changeset/`.
 
+## 0.2.1 (2026-12-20)
+
+### idris-ml
+
+#### Breaking Changes
+
+##### Device discovery lists every CUDA GPU torch can use
+
+`builtinExecutors` is now `IO (List SomeExecutor)`: on a build that links torch it lists one `TorchExecutor (TCuda n)` candidate per CUDA device libtorch counts, `TCuda 0` to `TCuda (k - 1)`, instead of a single `TCuda 0`. A host without CUDA lists none. Discovery reads `builtinExecutors >>= availableExecutors`. Each backend gains `cuda_device_count`, which is 0 on tape and mlx.
+
+#### Features
+
+##### A safetensors checkpoint converts to F32 in flat memory
+
+`libidrisml` exports `safetensors_convert_f32`, and `make safetensors-to-f32 SAFETENSORS_IN=<file> SAFETENSORS_OUT=<file>` runs it: every F64, F32, BF16 and F16 tensor is written as F32 (BF16 and F16 exactly), other dtypes are copied, names, shapes and order are kept, and every tensor starts at a multiple of 4 bytes. Tensors stream through a fixed 12 MiB buffer, so a 512 MB tensor converts with a 15 MB peak. The existing load and save paths are unchanged.
+
+##### The torch backend profiles a decode, and `make profile-hfllama-decode` runs it on HfLlama
+
+Setting `IDRISML_DECODE_PROFILE` (`ops`, `live`, `rss`, `sync` or `all`) makes the torch backend record, per decode step, wall time by op class (matmul, attention, norm, embedding, sampling, other libtorch ops, host), host reads and copies, live intermediate tensors and their bytes, and the process's resident memory sampled through the run. At exit it writes JSON to `IDRISML_DECODE_PROFILE_OUT` and prints a table. Unset, nothing is recorded. The `LlamaInference` example takes `--prompt-ids` to decode from token ids without the tokenizer and `--model-dir` to load another checkpoint, and idris-transformers adds `make_tiny_llama.py`, which writes a tiny random Llama checkpoint.
+
+#### Fixes
+
+##### HfLlama decode frees each step's intermediate tensors
+
+`genLoopCached` kept every intermediate tensor of every decode step alive on torch, so live memory grew with each token. idris-ml's `UserExecutorMemoryHygiene` gains `primKeepIntermediate` and `primSweepIntermediates` (`keepIntermediate`, `sweepIntermediates`), and idris-transformers gains `keepKVCache`: the decode keeps the KV cache and frees the rest after each step, so the live count stays flat. The generated tokens are unchanged; tape and mlx keep their tensors as before.
+
+##### The dtype upcast search works with `array` loaded, and mlx is pinned
+
+`UpcastableTo` and `LosslessTo` instances asked for `LTE` proofs, so auto-search also tried the `array` package's erased `lsl` hint and failed in the notebook REPL. They now use `NoWiderThan`, a relation of the same shape with only its own constructors. The MLX backend is pinned to `mlx==0.32.5` and calls its `scaled_dot_product_attention` signature.
+
+##### The mlx backend trains embeddings under mlx 0.32.5
+
+The mlx backend's backward pass passed an embedding's index tensor to `mx::vjp` as an input, and mlx 0.32.5's gather refuses a VJP with respect to its indices, so `example-transformer` and `example-gpt` aborted on their first training step. The indices are now held out of the vjp inputs and read from the tape, as the gathers already were.
+
+##### The torch backend builds against torch 2.15.0
+
+The torch C++ files compile with `-std=c++20`, which torch 2.15.0's headers require.
+
+##### The torch backend keeps a parameter moved to MPS or CUDA a leaf, so it receives its gradient
+
+libtorch's `.to()` of a tensor that requires grad returns a non-leaf copy on another device. The torch backend builds tensors on the CPU and moves them with `tensor_to_device` / `tensor_to_device_persistent`, so a parameter created that way on `TMps` or `TCuda n` had no gradient after backward: the gradient went to the orphaned CPU original. Both migrations now detach such a copy and mark it as requiring grad, as `nn.Module.to()` does. A tensor with autograd history still migrates through the graph, and the CPU lane is unchanged.
+
+##### The tape loader refuses an F64 checkpoint larger than the memory available
+
+On the tape backend, a checkpoint load into F64 parameters now adds up the parameter bytes from the checkpoint's shapes first. When they exceed the memory the machine has available, it loads nothing, prints the estimate with the suggestion to build with `TAPE_DTYPE=F32`, and returns the new `LoadError` `InsufficientMemory`, instead of running out of memory later and crashing with Chez's `invalid memory reference`. `IDRISML_MEMORY_LIMIT_BYTES` replaces the machine's figure.
+
+##### The tape backend keeps HfBitNet's packed ternary weights out of the arena
+
+`tensor_create_ternary_from_hf_packed_2d` put the loaded weights in tape's bump arena, so `resetForEval` between decode steps let the next forward's scratch overwrite them. The weights are now heap-allocated and persistent, and survive every reset unchanged. The packed 2-bit storage and the in-kernel decode are unchanged.
+
+##### The tape backend keeps packed ternary weights across `resetForEval`
+
+`tensor_create_ternary_packed_2d` allocated its weights in the arena, so a caller that kept them across `resetForEval` got bytes the next scratch allocation overwrote. The weights now live on the heap and are persistent, as the HF loader's already do; the packed 2-bit layout and the in-kernel decode are unchanged.
+
+##### The tape optimizer step stays flat over a long run
+
+The tape optimizer sets an Adam, AdamW or RMSprop moment entry to zero once it decays below the normal doubles. A parameter whose gradient stays exactly zero, such as a dead ReLU unit's weights, used to leave its first moment stuck at the smallest subnormal after about 7,000 steps, and every later step paid for subnormal arithmetic on it: `dqn`'s optimizer step went from 120 to about 520 µs per call. The update such a moment would make is below the rounding of the weight, so no result changes.
+
+##### The shared library exports only its backends' and core files' symbols
+
+`libidrisml` is linked with an export list: each linked backend's `*_<backend>` symbols and the backend-free core files' symbols, and nothing else. Tape's 91 unsuffixed internals (`make_tensor`, `arena_alloc`, `tape_append`, `prof_*`, …) are now local to the library, so a second library loaded beside it cannot shadow them or be shadowed by them. `make test-integration-lint-backend-symbols` checks the exports; no Idris binding changes.
+
+##### The backends' remaining kernels are bound through scheme wrappers
+
+The six `C:` foreign declarations in each of `Ml.Executor.Tape.Nn`, `Ml.Executor.Torch.Nn` and `Ml.Executor.Mlx.Nn` (zero all gradients, AdamW creation, profile reset and report, release all persistent, reset for eval) are `scheme:` wrappers like the rest of `Ml.Executor.*`. The Chez code generator no longer loads `libidrisml` at startup for a backend named only that way, so only the core library is bound through `C:`. No program computes differently.
+
+### idris-transformers
+
+#### Features
+
+##### `keepKVCache` keeps a decode's KV cache while the rest of each step is freed
+
+`Transformers.KVCache.keepKVCache` keeps a cache's K and V through the next `sweepIntermediates`, so a decode can free each step's other intermediates and its live memory on torch stays flat; see idris-ml's HfLlama decode fix above. `make_tiny_llama.py` writes a tiny random Llama checkpoint for profiling a decode.
+
+#### Fixes
+
+##### The model download refetches a directory without its weights
+
+`hf-download.sh` downloads over plain HTTP (`HF_HUB_DISABLE_XET=1`): the Xet transport's token route answers 404 for `distilgpt2`, which stopped the download after its first file. The make rule that fetches a Hugging Face checkpoint now targets `models/<repo>/model.safetensors` instead of `config.json`, so a directory holding a config but no weights is fetched again rather than taken as complete, and a failed download removes the weights file.
+
+### idris-gym
+
+#### Features
+
+##### FrozenLake exposes its transition probabilities for planning
+
+`Gym.Env` gains a `ModelBasedEnv` interface whose `transitions` lists every possible result of an action, with its probability, reward, next observation and outcome, in the shape of Gymnasium's toy-text `env.P`. FrozenLake implements it.
+
+#### Fixes
+
+##### Blackjack's reset no longer replays its deck across episodes
+
+`reset` now splits the caller's source, giving the episode its own deck and handing back a source that shares no draws with it. Before, a caller threading `reset` from one episode to the next was handed the deck's own source, so the next episode drew the cards the previous deck went on to draw.
+
+##### FrozenLake's reset no longer replays its slip stream across episodes
+
+`reset` now splits the caller's source, giving the episode its own slip stream and handing back one that shares no draws with it. Before, a caller threading `reset` from one episode to the next saw each episode's slips as the previous episode's shifted by one draw.
+
+### idris-fmt
+
+#### Fixes
+
+##### It builds where `readFile` is not total
+
+In newer base libraries `System.File.ReadWrite.readFile` is not total, so idris-fmt, which builds with `%default total`, failed to build. The functions that read files, in `Format.Ipkg` and the executable's `Main`, are now marked `covering`; the rest of each module stays total.
+
+##### It builds where its totality checks are stricter
+
+`Format.Align`'s line-grouping loop now recurses on a fuel counter, so it is total. The modules that call the compiler's parser or syntax-tree printer, `Format.Roundtrip`, `Format.Reindent` and `Format.Render`, mark those functions `covering`, because the compiler API is not total. Formatting output is unchanged.
+
+### idris-args, idris-ml-notebook, idris-random and idris-test
+
+The version only, released in lockstep with the rest.
+
 ## 0.2.0 (2026-12-13)
 
 ### idris-ml
