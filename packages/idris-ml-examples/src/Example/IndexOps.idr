@@ -34,18 +34,18 @@ weightVals : Vector 4 Double
 weightVals = VArray [SArray 1.0, SArray 2.0, SArray 3.0, SArray 4.0]
 
 ||| Build a [4] NoGrad tensor at the example dtype from a 4-vector.
-mkVec : Vector 4 Double -> TVec 4 ExampleExecutor ExampleDType NoGrad
+mkVec : Linked ExampleExecutor => Vector 4 Double -> TVec 4 ExampleExecutor ExampleDType NoGrad
 mkVec vals = MkTensor (bulkToTensor {ex=ExampleExecutor} {dt=ExampleDType} vals) Nothing
 
 ||| Reduce a [4] vector to its scalar sum and read it out.
-scalarSum : TVec 4 ExampleExecutor ExampleDType NoGrad -> Double
+scalarSum : Linked ExampleExecutor => TVec 4 ExampleExecutor ExampleDType NoGrad -> Double
 scalarSum v =
   tensorItem {ex=ExampleExecutor}
     (the (Tensor [] ExampleExecutor ExampleDType NoGrad)
          (MkTensor (primSum {ex=ExampleExecutor} v.tensorPtr) Nothing))
 
 ||| Order-sensitive scalar readout: sum(v * weights).
-dotWeights : TVec 4 ExampleExecutor ExampleDType NoGrad -> IO Double
+dotWeights : Linked ExampleExecutor => TVec 4 ExampleExecutor ExampleDType NoGrad -> IO Double
 dotWeights v = do
   prod <- tmul v (mkVec weightVals)
   pure (scalarSum prod)

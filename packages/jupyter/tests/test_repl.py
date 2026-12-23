@@ -73,6 +73,28 @@ def test_ffi_tensor_arithmetic(repl: Idris2REPL) -> None:
     assert "6.0" in result
 
 
+def test_exec_has_tape_linked(repl: Idris2REPL) -> None:
+    """A typed tape tensor needs `Linked TapeExecutor`, which the kernel's
+    `:exec` gets from `loadTape` and `withTape`, as a program's `main` does."""
+    result = repl.send(
+        ":exec do { a <- tconstScalar {ex=TapeExecutor} {dt=F64} 2.0; "
+        "b <- tconstScalar {ex=TapeExecutor} {dt=F64} 3.0; "
+        "c <- tadd a b; putStrLn (show (tensorItem c)) }"
+    )
+    assert "Error" not in result and "Exception" not in result, result
+    assert "5.0" in result
+
+
+def test_definition_takes_tape_linked(repl: Idris2REPL) -> None:
+    """A definition that builds tape tensors takes `Linked TapeExecutor =>`
+    and is usable from an `:exec`."""
+    repl.send(":let five : Linked TapeExecutor => IO Double")
+    repl.send(":let five = map tensorItem (tconstScalar {ex=TapeExecutor} {dt=F64} 5.0)")
+    result = repl.send(":exec five >>= printLn")
+    assert "Error" not in result and "Exception" not in result, result
+    assert "5.0" in result
+
+
 def test_ffi_exec_after_let(repl: Idris2REPL) -> None:
     """Verify :let definitions are usable in :exec."""
     repl.send(":let double : Double -> Double")

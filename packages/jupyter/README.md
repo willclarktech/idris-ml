@@ -87,9 +87,14 @@ Place cursor on a name and press Shift-Tab to see its type and documentation.
    -p bytestring -p array -p algebra -p ref1 -p idris-transformers` and loads
    `:module Notebook.Prelude`
 2. `Notebook.Prelude` re-exports all library modules via `import public`
-3. `libidrisml.dylib` is copied to `build/exec/_tmpchez_app/` so `:exec` can load it
-4. Each cell is parsed and sent to the REPL; output is captured via pexpect
-5. Session state (`:module` imports, `:let` definitions) is tracked and replayed on crash recovery
+3. `libidrisml` and each backend library (`libidrisml_tape`, …) are copied to
+   `build/exec/_tmpchez_app/` so `:exec` can load them
+4. Every `:exec` runs under `withNotebookTape`, which loads tape and runs the cell inside
+   `withTape`, as an example's `main` runs under `withExampleBackend`: an `:exec` has
+   `Linked TapeExecutor`, and a definition that builds tape tensors takes
+   `Linked TapeExecutor =>`
+5. Each cell is parsed and sent to the REPL; output is captured via pexpect
+6. Session state (`:module` imports, `:let` definitions) is tracked and replayed on crash recovery
 
 ## Limitations
 

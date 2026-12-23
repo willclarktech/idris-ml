@@ -36,26 +36,23 @@ def _idris2_bin() -> str:
     return "idris2"
 
 
-_LIBRARY_LOAD_MODULE = "Ml.Util.Log"
 _EXEC = ":exec "
 
 
-def with_library_load(cmd: str) -> str:
-    """Make an `:exec` load `libidrisml` before it runs.
+def with_notebook_tape(cmd: str) -> str:
+    """Run an `:exec` under `Notebook.Prelude.withNotebookTape`.
 
-    idris2's Chez code generator emits `load-shared-object` only for the
-    `C:` foreign declarations an `:exec` reaches, and the backends' kernels
-    are bound through `scheme:` wrappers that name their symbol inside
-    Scheme, so a cell calling only backend prims would find no symbol.
-    `getLogLevel` is bound through `C:` and has no effect beyond caching
-    the log level, so running it first loads the library for every cell.
-    The lambda's body runs to the end of the line, so the cell's own text
-    needs no closing parenthesis after it.
+    `Linked TapeExecutor` exists only inside `withTape`, which needs the
+    token `loadTape` returns, so a cell building tape tensors type-checks
+    only under it, as an example's `main` does under `withExampleBackend`.
+    `loadTape` also makes the `C:` call that loads `libidrisml`.
+    `$` takes the rest of the line, so the cell's own text needs no
+    closing parenthesis after it.
     """
     if not cmd.startswith(_EXEC):
         return cmd
     body = cmd[len(_EXEC) :]
-    return f"{_EXEC}{_LIBRARY_LOAD_MODULE}.getLogLevel >>= \\_ => {body}"
+    return f"{_EXEC}Notebook.Prelude.withNotebookTape $ {body}"
 
 
 class Idris2REPL:
@@ -80,6 +77,10 @@ class Idris2REPL:
 
     def _lib_name(self) -> str:
         return f"libidrisml{self._LIB_EXT}"
+
+    def _lib_glob(self) -> str:
+        """The core library and every backend library beside it."""
+        return f"libidrisml*{self._LIB_EXT}"
 
     def _build_dir(self) -> Path:
         """Resolve the active per-set build tree (`build/<BUILD_KEY>/`).
@@ -110,7 +111,7 @@ class Idris2REPL:
         return candidates[-1]
 
     def _ensure_dylib(self) -> None:
-        """Copy the backend dylib where :exec's temp Chez directory expects it.
+        """Copy the core and backend dylibs where :exec's temp Chez directory expects them.
 
         The destination is NOT per-set: idris2's `:exec` writes its temp
         Chez app to `<cwd>/build/exec/_tmpchez_app/` unconditionally (the
@@ -119,10 +120,8 @@ class Idris2REPL:
         """
         tmpchez = self.root / "build" / "exec" / "_tmpchez_app"
         tmpchez.mkdir(parents=True, exist_ok=True)
-        dylib = self._build_dir() / self._lib_name()
-        dest = tmpchez / self._lib_name()
-        if dylib.exists():
-            shutil.copy2(dylib, dest)
+        for dylib in self._build_dir().glob(self._lib_glob()):
+            shutil.copy2(dylib, tmpchez / dylib.name)
 
     def _spawn(self) -> None:
         """Start the idris2 REPL with Notebook.Prelude loaded via installed packages."""
@@ -216,12 +215,11 @@ class Idris2REPL:
         termios.tcsetattr(self.child.child_fd, termios.TCSANOW, attrs)
         # Load the notebook prelude module
         self.send(":module Notebook.Prelude")
-        self.send(f":module {_LIBRARY_LOAD_MODULE}")
 
     def send(self, cmd: str, timeout: int | None = None) -> str:
         """Send a command and return the output (text between send and next prompt)."""
         t = timeout if timeout is not None else self.timeout
-        cmd = with_library_load(cmd)
+        cmd = with_notebook_tape(cmd)
         self.child.sendline(cmd)
         self.child.expect(self.PROMPT_RE, timeout=t)
         output = self.child.before or ""

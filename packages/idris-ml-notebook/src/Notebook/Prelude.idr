@@ -39,3 +39,19 @@ import public Ml.Train
 import public Ml.Util
 
 %default total
+
+----------------------------------------------------------------------
+-- Tape for every cell
+----------------------------------------------------------------------
+
+||| Runs a cell's action with `Linked TapeExecutor` in scope, the way an
+||| example's `main` runs under `withExampleBackend`: `loadTape` opens
+||| `libidrisml_tape` and `withTape` hands the cell its instance. The
+||| Jupyter kernel wraps every `:exec` in it, so a definition that builds
+||| tape tensors takes `Linked TapeExecutor =>` and an `:exec` can use it.
+export
+withNotebookTape : (Linked TapeExecutor => IO ()) -> IO ()
+withNotebookTape cell = do
+  Just tape <- loadTape
+    | Nothing => putStrLn "libidrisml_tape could not be opened: it, or a library it needs, is missing from build/exec/_tmpchez_app. Build with tape in BACKEND and restart the kernel."
+  withTape tape cell

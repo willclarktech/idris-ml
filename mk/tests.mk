@@ -280,7 +280,7 @@ test-coverage-backend:
 # TEST_CC is overridable so the coverage path can force clang on Linux
 # (EXTRA_CFLAGS carries the --coverage instrumentation flags).
 TEST_CC := cc
-$(COV_BUILD)/test_criterion_smoke: $(CRITERION_TEST_SRCS) $(BACKEND_RENAME_H) $(LIB) | $(COV_BUILD)
+$(COV_BUILD)/test_criterion_smoke: $(CRITERION_TEST_SRCS) $(BACKEND_RENAME_H) $(TEST_LINK_OBJS) | $(COV_BUILD)
 	$(TEST_CC) -o $@ $(EXTRA_CFLAGS) -include $(BACKEND_RENAME_H) $(TEST_C_INCLUDES) $(CRITERION_TEST_SRCS) -DBACKEND_$(shell echo $(PRIMARY) | tr a-z A-Z) $(CRITERION_CFLAGS) $(TEST_LINK_OBJS) $(EXTRA_LDFLAGS) $(CRITERION_LDFLAGS) $(BACKEND_LDFLAGS) $(TEST_CXX_RUNTIME) -lm
 
 # No `$(COV_BUILD):` dir rule here — the coverage recipe runs a sub-make with
