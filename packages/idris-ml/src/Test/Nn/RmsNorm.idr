@@ -14,7 +14,7 @@ import Test.Config
 
 -- input [3,4], weight 1: mean(x²) = (9+16)/2 = 12.5, rms = sqrt(12.5+eps)
 -- ≈ 3.53553 → out ≈ [0.84853, 1.13137].
-normalizesVector : IO Bool
+normalizesVector : Linked TestExecutor => IO Bool
 normalizesVector = do
   wt <- param {ex=TestExecutor} {dt=TestDType} {dims=[2]} "rmt.w" (Const 1.0)
   let rn = the (RmsNorm 2 2 TestExecutor TestDType WithGrad) (MkRmsNorm wt)
@@ -25,14 +25,14 @@ normalizesVector = do
   check ("RmsNorm scales by 1/rms (got [" ++ show v0 ++ ", " ++ show v1 ++ "])")
         (abs (v0 - 0.848528) < 1.0e-4 && abs (v1 - 1.131370) < 1.0e-4)
 
-paramExposed : IO Bool
+paramExposed : Linked TestExecutor => IO Bool
 paramExposed = do
   wt <- param {ex=TestExecutor} {dt=TestDType} {dims=[4]} "rmp.w" (Const 1.0)
   let rn = the (RmsNorm 4 4 TestExecutor TestDType WithGrad) (MkRmsNorm wt)
   check "Params (RmsNorm) exposes weight"
         (mapMaybe paramName (params rn) == ["rmp.w"])
 
-smartCtorName : IO Bool
+smartCtorName : Linked TestExecutor => IO Bool
 smartCtorName = do
   _ <- runInit $ scoped "dec" (rmsNorm {ex=TestExecutor} {dt=TestDType} {g=WithGrad} {n=8})
   cnt <- getParamCount {ex=TestExecutor}
@@ -41,5 +41,5 @@ smartCtorName = do
         ("dec.rms_norm_0.weight" `elem` names)
 
 export
-tests : List (IO Bool)
+tests : Linked TestExecutor => List (IO Bool)
 tests = [normalizesVector, paramExposed, smartCtorName]

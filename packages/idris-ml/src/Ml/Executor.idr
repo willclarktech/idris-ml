@@ -1,36 +1,28 @@
 ||| Executor — barrel re-export module.
 |||
-||| `import Executor` brings the device taxonomy into scope: the
-||| `UserExecutorCore` / `UserExecutorLinear` / `UserExecutorNN` /
+||| `import Ml.Executor` brings the device taxonomy's interfaces into
+||| scope: `UserExecutorCore` / `UserExecutorLinear` / `UserExecutorNN` /
 ||| `UserExecutorConv` / `UserExecutorTraining` / `UserExecutorTransfer`
-||| interfaces from `Executor.Core`, plus the three built-in backend
-||| device tags from `Executor.{Tape,Torch,Mlx}`, plus the DType
-||| taxonomy from `DType.Core`.
+||| from `Ml.Executor.Core`, the `Backend` bundle, and the DType taxonomy
+||| from `Ml.DType.Core`. It names no backend.
 |||
-||| Every Tensor in the codebase carries one of:
+||| Every Tensor carries an executor type as its `(0 d : Type)` phantom.
+||| Each backend is its own package and declares its executor type there:
 |||
-|||   * `TapeExecutor`              — the tape backend (host CPU only)
-|||   * `TorchExecutor TCpu`        — libtorch on host CPU
-|||   * `TorchExecutor TMps`        — libtorch on Apple Metal
-|||   * `TorchExecutor (TCuda n)`   — libtorch on NVIDIA CUDA device n
-|||   * `MlxExecutor MCpu`          — mlx CPU stream
-|||   * `MlxExecutor MGpu`          — mlx Metal stream
+|||   * `TapeExecutor`              — `idris-ml-tape`, `Ml.Executor.Tape`
+|||   * `TorchExecutor hw`          — `idris-ml-torch`, `Ml.Executor.Torch`
+|||   * `MlxExecutor s`             — `idris-ml-mlx`, `Ml.Executor.Mlx`
 |||
-||| as its `(0 d : Type)` phantom. Each carries an associated
-||| `backendTag` (via `UserExecutorTransfer`) used by `toExecutor` for
-||| cross-backend transfer dispatch. Users adding their own backend
-||| declare a new type with `UserExecutorCore` (+ optional
-||| `UserExecutorTransfer`) instances — see
-||| `packages/idris-ml-examples/src/Example/BringYourOwn.idr` for
-||| the recipe.
+||| Each executor carries an associated `backendTag` (via
+||| `UserExecutorTransfer`) used by `toExecutor` for cross-backend transfer
+||| dispatch. A backend of your own declares a new type with
+||| `UserExecutorCore` (+ optional `UserExecutorTransfer`) instances, the
+||| same way the packaged backends do — see
+||| `packages/idris-ml-examples/src/Example/BringYourOwn.idr` for the recipe.
 module Ml.Executor
 
 import public Ml.Backend
 import public Ml.DType.Core
 import public Ml.Executor.Core
-import public Ml.Executor.Mlx
-import public Ml.Executor.Tape
-import public Ml.Executor.Torch
-import public Ml.HwConfig
 
 %default total

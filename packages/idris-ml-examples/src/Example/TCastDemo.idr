@@ -36,8 +36,8 @@ showVec : Vect 4 Double -> String
 showVec [a, b, c, d] = "[" ++ show a ++ ", " ++ show b ++ ", "
                          ++ show c ++ ", " ++ show d ++ "]"
 
-main : IO ()
-main = do
+runExample : Linked ExampleExecutor => IO ()
+runExample = do
   requireMachine {m = ChosenMachine}
   putStrLn $ "=== tcast smoke test [" ++ backendName {ex=ExampleExecutor} ++ "] ==="
   let srcPtr = bulkToTensor {ex=ExampleExecutor} {dt=ExampleDType} testValues
@@ -64,3 +64,6 @@ main = do
     then putStrLn "PASS"
     else do putStrLn "FAIL: values diverged"
             exitFailure
+
+main : IO ()
+main = withExampleBackend runExample

@@ -11,6 +11,7 @@ import System
 import Gym.ClassicControl.CartPole
 import Gym.Env
 import Gym.Vector
+import Ml
 import Ml.Array
 import Ml.Checkpoint
 import Ml.Compat.Random
@@ -18,7 +19,6 @@ import Ml.Fit
 import Ml.Hpo.LrFinder
 import Ml.Rng
 import Ml.Sampler
-import Ml.Simple
 import Ml.Train
 
 import BuildConfig
@@ -52,7 +52,7 @@ StepRec = (AnyPtr, Double, Double)
 ||| One episode's steps, or the draw a replay could not serve; the episode
 ||| stops at that draw.
 export
-rolloutEpL : Rng -> (1 _ : Policy) -> CPState -> Nat ->
+rolloutEpL : Linked Ex => Rng -> (1 _ : Policy) -> CPState -> Nat ->
              List StepRec -> L IO {use = 1} (LPair (!* (Either ReplayError (List StepRec))) Policy)
 rolloutEpL _   pol _ Z acc      = pure1 (MkBang (Right (reverse acc)) # pol)
 rolloutEpL rng pol st (S k) acc = do
@@ -85,7 +85,7 @@ rolloutEpL rng pol st (S k) acc = do
 ||| no further StepRec is appended for that env. Loop exits early if
 ||| all envs terminate, and stops at a draw a replay could not serve.
 export
-rolloutEpBatchedL : {n : Nat} ->
+rolloutEpBatchedL : Linked Ex => {n : Nat} ->
                     Rng ->
                     (1 _ : Policy) ->
                     VecEnv n CPState ->
@@ -172,7 +172,7 @@ sumRewards steps = foldl (\a, (_, _, r) => a + r) 0.0 steps
 -- Mean-reduce a non-empty list of scalar tensors. Empty case returns a
 -- fresh zero scalar (degenerate; runs only if the rollout produced no
 -- steps).
-averageLoss : List (Tensor [] Ex F WithGrad) -> Tensor [] Ex F WithGrad
+averageLoss : Linked Ex => List (Tensor [] Ex F WithGrad) -> Tensor [] Ex F WithGrad
 averageLoss []        = MkTensor (dtCreateScalar {ex=Ex} {t=F} 0.0 0 (deviceStreamTag {ex=Ex})) Nothing
 averageLoss (x :: xs) =
   let n = cast {to=Double} (1 + length xs)
@@ -183,7 +183,7 @@ averageLoss (x :: xs) =
 
 -- Thread the linear policy across the batch's episodes (one rolloutEpL each),
 -- then build the REINFORCE loss + baseline from the collected StepRecs.
-computeLossL : Rng -> (nextSource : IO Source) -> (putSource : Source -> IO ()) ->
+computeLossL : Linked Ex => Rng -> (nextSource : IO Source) -> (putSource : Source -> IO ()) ->
                Double -> (batchSz : Nat) -> (1 _ : Policy) ->
                L IO {use = 1} (LPair (!* (Either ReplayError (Tensor [] Ex F WithGrad, Double))) Policy)
 computeLossL rng nextSource putSource gamma batchSz pol = do
@@ -210,7 +210,7 @@ computeLossL rng nextSource putSource gamma batchSz pol = do
         | (MkBang (Left err) # pol') => pure1 (MkBang (Left err) # pol')
       foldEps pol' k (ep :: acc)
 
-computeLossBatchedL : {n : Nat} -> Rng -> (nextSource : IO Source) -> (putSource : Source -> IO ()) ->
+computeLossBatchedL : Linked Ex => {n : Nat} -> Rng -> (nextSource : IO Source) -> (putSource : Source -> IO ()) ->
                       Double -> (1 _ : Policy) ->
                       L IO {use = 1} (LPair (!* (Either ReplayError (Tensor [] Ex F WithGrad, Double))) Policy)
 computeLossBatchedL rng nextSource putSource gamma pol = do
@@ -236,7 +236,7 @@ computeLossBatchedL rng nextSource putSource gamma pol = do
 ----------------------------------------------------------------------
 
 -- Greedy eval, threading the linear policy through each step.
-evalEpL : (1 _ : Policy) -> CPState -> Nat -> Double -> L IO {use = 1} (LPair (!* (Either ReplayError Double)) Policy)
+evalEpL : Linked Ex => (1 _ : Policy) -> CPState -> Nat -> Double -> L IO {use = 1} (LPair (!* (Either ReplayError Double)) Policy)
 evalEpL pol _ Z acc      = pure1 (MkBang (Right acc) # pol)
 evalEpL pol st (S k) acc = do
   stateV <- liftIO1 (ioRerun (\_ =>
@@ -254,7 +254,7 @@ evalEpL pol st (S k) acc = do
 -- `env.reset()` does. A fixed start would make every greedy episode the same
 -- trajectory, so the mean over N of them would carry one sample's worth of
 -- information.
-evalNL : (1 _ : Policy) -> Nat -> Double -> L IO {use = 1} (LPair (!* (Either ReplayError Double)) Policy)
+evalNL : Linked Ex => (1 _ : Policy) -> Nat -> Double -> L IO {use = 1} (LPair (!* (Either ReplayError Double)) Policy)
 evalNL pol Z acc     = pure1 (MkBang (Right acc) # pol)
 evalNL pol (S k) acc = do
   resetSeedI <- liftIO1 randomInt32
@@ -299,7 +299,7 @@ specs = [ Arg "--lr" (\v, c => { lr := cast v } c)
         , Arg "--replay" (\v, c => { replay := v } c) ]
 
 -- Top-level `Init Policy` (the linear Seq MLP).
-mkPolicy : Init Policy
+mkPolicy : Linked Ex => Init Policy
 mkPolicy = do
   l1 <- linear {i=4} {o=128}
   l2 <- linear {i=128} {o=2}
@@ -307,7 +307,7 @@ mkPolicy = do
 
 -- Greedy eval; consumes the trained (linear) policy under withNoGradL and
 -- returns the run's results for `main` to report.
-evalL : Config -> Nat -> (1 _ : Policy) -> L IO (Either ReplayError (List (String, String)))
+evalL : Linked Ex => Config -> Nat -> (1 _ : Policy) -> L IO (Either ReplayError (List (String, String)))
 evalL cfg epochsDone trained = do
   liftIO1 (putStrLn "" >> putStrLn "Eval (100 episodes, greedy):")
   let nEval = the Nat 100
@@ -319,7 +319,7 @@ evalL cfg epochsDone trained = do
   pure (Right [("avg_return", show avgReturn), ("epochs", show epochsDone), ("seed", show cfg.seed)])
 
 -- Evaluate a finished run, or hand back the draw that stopped it.
-finishL : Config -> (1 _ : LPair (!* (Either ReplayError (Nat, Double))) Policy) ->
+finishL : Linked Ex => Config -> (1 _ : LPair (!* (Either ReplayError (Nat, Double))) Policy) ->
           L IO (Either ReplayError (List (String, String)))
 finishL _   (MkBang (Left err) # trained)              = do discard trained; pure (Left err)
 finishL cfg (MkBang (Right (epochsDone, _)) # trained) = evalL cfg epochsDone trained
@@ -348,7 +348,7 @@ stepWith lossOf opt onReturn m () = do
   dd <- liftIO1 (do x <- trainStep opt loss; onReturn avgRet; pure x)
   pure1 (MkBang (Right dd) # m')
 
-runLrFind : Rng -> IO Source -> (Source -> IO ()) -> Config -> Optimizer Ex ->
+runLrFind : Linked Ex => Rng -> IO Source -> (Source -> IO ()) -> Config -> Optimizer Ex ->
             IO (Either ReplayError (List (String, String)))
 runLrFind rng nextSource putSource cfg opt = Control.Linear.LIO.run $ do
   model <- runInitL mkPolicy
@@ -359,7 +359,7 @@ runLrFind rng nextSource putSource cfg opt = Control.Linear.LIO.run $ do
        (pure ()) opt model)
     finishLrFind
 
-runTrainBatched : Rng -> IO Source -> (Source -> IO ()) -> Config -> Optimizer Ex -> RLMetricsState -> (n : Nat) ->
+runTrainBatched : Linked Ex => Rng -> IO Source -> (Source -> IO ()) -> Config -> Optimizer Ex -> RLMetricsState -> (n : Nat) ->
                   IO (Either ReplayError (List (String, String)))
 runTrainBatched rng nextSource putSource cfg opt metrics n = Control.Linear.LIO.run $ do
   model <- runInitL mkPolicy
@@ -376,7 +376,7 @@ runTrainBatched rng nextSource putSource cfg opt metrics n = Control.Linear.LIO.
 ||| the draw a replay could not serve, in which case training stopped there and
 ||| nothing was evaluated.
 export
-runTrainSeq : Rng -> IO Source -> (Source -> IO ()) -> Config -> Optimizer Ex -> RLMetricsState ->
+runTrainSeq : Linked Ex => Rng -> IO Source -> (Source -> IO ()) -> Config -> Optimizer Ex -> RLMetricsState ->
               IO (Either ReplayError (List (String, String)))
 runTrainSeq rng nextSource putSource cfg opt metrics = Control.Linear.LIO.run $ do
   model <- runInitL mkPolicy
@@ -389,8 +389,8 @@ runTrainSeq rng nextSource putSource cfg opt metrics = Control.Linear.LIO.run $ 
               model
   finishL cfg result
 
-main : IO ()
-main = do
+runExample : Linked Ex => IO ()
+runExample = do
   requireMachine {m = ChosenMachine}
   args <- getArgs
   let cfg = parseArgs defaultConfig specs (drop 1 args)
@@ -440,3 +440,6 @@ main = do
   if cfg.lrFind
     then putStrLn "" >> putStrLn "Done — re-run without --lr-find at the recommended LR."
     else putStrLn "" >> putStrLn (formatResult results)
+
+main : IO ()
+main = withExampleBackend runExample

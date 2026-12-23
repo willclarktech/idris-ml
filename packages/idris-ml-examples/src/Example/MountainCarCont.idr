@@ -12,6 +12,7 @@ import System
 import Gym.ClassicControl.MountainCarCont
 import Gym.Env
 import Gym.Vector
+import Ml
 import Ml.Array
 import Ml.Checkpoint
 import Ml.Compat.Random
@@ -21,7 +22,6 @@ import Ml.Math
 import Ml.RL.ReplayBuffer
 import Ml.Rng
 import Ml.Sampler
-import Ml.Simple
 import Ml.Train
 import Ml.Train.Freeze
 import Random.Source
@@ -61,14 +61,14 @@ ActorNet = Seq ObsDim 1 Ex F WithGrad
 QNet : Type
 QNet = Seq QInputDim 1 Ex F WithGrad
 
-mkActor : Init ActorNet
+mkActor : Linked Ex => Init ActorNet
 mkActor = scoped "actor_" $ do
   l1 <- linear {i=ObsDim} {o=Hidden}
   l2 <- linear {i=Hidden} {o=Hidden}
   l3 <- linear {i=Hidden} {o=1}
   pure (l1 ~~> reluA ~~> l2 ~~> reluA ~~> l3 ~~> Nil)
 
-mkQ : (scope : String) -> Init QNet
+mkQ : Linked Ex => (scope : String) -> Init QNet
 mkQ scope = scoped scope $ do
   l1 <- linear {i=QInputDim} {o=Hidden}
   l2 <- linear {i=Hidden} {o=Hidden}
@@ -118,7 +118,7 @@ squashCorrection u =
 
 -- --- Forward helpers (single-sample, via [1, n] batched forward) -----
 
-actorMeanL : (1 _ : ActorNet) -> Vect ObsDim Double -> L IO {use = 1} (LPair (!* (Either ReplayError Double)) ActorNet)
+actorMeanL : Linked Ex => (1 _ : ActorNet) -> Vect ObsDim Double -> L IO {use = 1} (LPair (!* (Either ReplayError Double)) ActorNet)
 actorMeanL actor obs = do
   stateV <- liftIO1 (ioRerun (\_ =>
     the (Tensor [1, ObsDim] Ex F WithGrad)
@@ -127,7 +127,7 @@ actorMeanL actor obs = do
     | (MkBang (Left err) # actor') => pure1 (MkBang (Left err) # actor')
   pure1 (MkBang (Right (primItem2d {ex=Ex} outV.tensorPtr 0 0)) # actor')
 
-qValueL : (1 _ : QNet) -> Vect ObsDim Double -> Double -> L IO {use = 1} (LPair (!* (Either ReplayError Double)) QNet)
+qValueL : Linked Ex => (1 _ : QNet) -> Vect ObsDim Double -> Double -> L IO {use = 1} (LPair (!* (Either ReplayError Double)) QNet)
 qValueL q obs action = do
   inV <- liftIO1 (ioRerun (\_ =>
     the (Tensor [1, QInputDim] Ex F WithGrad)
@@ -136,7 +136,7 @@ qValueL q obs action = do
     | (MkBang (Left err) # q') => pure1 (MkBang (Left err) # q')
   pure1 (MkBang (Right (primItem2d {ex=Ex} outV.tensorPtr 0 0)) # q')
 
-sampleActionIOL : Rng -> (1 _ : ActorNet) -> Tensor [] Ex F WithGrad -> Vect ObsDim Double ->
+sampleActionIOL : Linked Ex => Rng -> (1 _ : ActorNet) -> Tensor [] Ex F WithGrad -> Vect ObsDim Double ->
                   L IO {use = 1} (LPair (!* (Either ReplayError (Double, Double))) ActorNet)
 sampleActionIOL rng actor logStdV obs = do
   (MkBang (Right mean) # actor') <- actorMeanL actor obs
@@ -153,7 +153,7 @@ sampleActionIOL rng actor logStdV obs = do
 
 -- Batched action sampling across NumEnvs envs: one batched actor forward
 -- (mean per env), then N independent eps draws. Shared logStd scalar.
-sampleActionsBatchedL : {n : Nat} -> Rng -> (1 _ : ActorNet) -> Tensor [] Ex F WithGrad ->
+sampleActionsBatchedL : Linked Ex => {n : Nat} -> Rng -> (1 _ : ActorNet) -> Tensor [] Ex F WithGrad ->
                         Vect n MCCState -> L IO {use = 1} (LPair (!* (Either ReplayError (Vect n Double))) ActorNet)
 sampleActionsBatchedL rng actor logStdV envs = do
   stateV <- liftIO1 (ioRerun (\_ =>
@@ -205,7 +205,7 @@ record SACState where
   nextSrc : IO Source
   putSrc  : Source -> IO ()
 
-sampleActionsNetsL : {n : Nat} -> Rng -> (1 _ : Nets) -> Tensor [] Ex F WithGrad ->
+sampleActionsNetsL : Linked Ex => {n : Nat} -> Rng -> (1 _ : Nets) -> Tensor [] Ex F WithGrad ->
                      Vect n MCCState -> L IO {use = 1} (LPair (!* (Either ReplayError (Vect n Double))) Nets)
 sampleActionsNetsL rng (MkNets actor q1 q2 q1Tgt q2Tgt) logStdV envs = do
   (MkBang acts # actor') <- sampleActionsBatchedL rng actor logStdV envs
@@ -257,7 +257,7 @@ specs = [ Arg "--lr" (\v, c => { lr := cast v } c)
 
 -- --- Q-network loss (batched) ---------------------------------------
 
-computeTargetValL : Rng -> (1 _ : Nets) -> Tensor [] Ex F WithGrad ->
+computeTargetValL : Linked Ex => Rng -> (1 _ : Nets) -> Tensor [] Ex F WithGrad ->
                     Double -> Double -> Transition ObsDim ActDim ->
                     L IO {use = 1} (LPair (!* (Either ReplayError Double)) Nets)
 computeTargetValL rng (MkNets actor q1 q2 q1Tgt q2Tgt) logStdV gamma alpha t = do
@@ -273,7 +273,7 @@ computeTargetValL rng (MkNets actor q1 q2 q1Tgt q2Tgt) logStdV gamma alpha t = d
   pure1 (MkBang (Right (t.reward + gamma * doneMask * (minQNextD - alpha * nextLogP)))
          # MkNets actor' q1 q2 q1Tgt' q2Tgt')
 
-foldTargetValsL : Rng -> (1 _ : Nets) -> Tensor [] Ex F WithGrad -> Double -> Double ->
+foldTargetValsL : Linked Ex => Rng -> (1 _ : Nets) -> Tensor [] Ex F WithGrad -> Double -> Double ->
                   List (Transition ObsDim ActDim) -> List Double ->
                   L IO {use = 1} (LPair (!* (Either ReplayError (List Double))) Nets)
 foldTargetValsL _ nets _ _ _ [] acc                          = pure1 (MkBang (Right (reverse acc)) # nets)
@@ -282,7 +282,7 @@ foldTargetValsL rng nets logStdV gamma alpha (t :: rest) acc = do
     | (MkBang (Left err) # nets') => pure1 (MkBang (Left err) # nets')
   foldTargetValsL rng nets' logStdV gamma alpha rest (tv :: acc)
 
-perSampleQLoss : {n : Nat} -> (qOutB : Tensor [n, 1] Ex F WithGrad) -> Double ->
+perSampleQLoss : Linked Ex => {n : Nat} -> (qOutB : Tensor [n, 1] Ex F WithGrad) -> Double ->
                  Int -> IO (Tensor [] Ex F WithGrad)
 perSampleQLoss qOutB tv k = do
   qRow    <- trowSelect qOutB k
@@ -291,13 +291,13 @@ perSampleQLoss qOutB tv k = do
   diff    <- tsub qScalar targetT
   tmul diff diff
 
-meanScalarLoss : (n : Nat) -> List (Tensor [] Ex F WithGrad) -> IO (Tensor [] Ex F WithGrad)
+meanScalarLoss : Linked Ex => (n : Nat) -> List (Tensor [] Ex F WithGrad) -> IO (Tensor [] Ex F WithGrad)
 meanScalarLoss n losses = do
   zero <- tconstScalar 0.0
   let summed = foldl (\a, b => MkTensor (primAdd {ex=Ex} a.tensorPtr b.tensorPtr) Nothing) zero losses
   tmulScalar summed (1.0 / cast n)
 
-qOnlineForwardLossL : (n : Nat) -> (1 _ : QNet) -> Vect n (Transition ObsDim ActDim) ->
+qOnlineForwardLossL : Linked Ex => (n : Nat) -> (1 _ : QNet) -> Vect n (Transition ObsDim ActDim) ->
                       List Double -> L IO {use = 1} (LPair (!* (Either ReplayError (Tensor [] Ex F WithGrad))) QNet)
 qOnlineForwardLossL n qOnline batch targetVals = do
   qInputV <- liftIO1 (ioRerun (\_ =>
@@ -318,13 +318,13 @@ qOnlineForwardLossL n qOnline batch targetVals = do
       ls <- go qOutB rest (k + 1)
       pure (l :: ls)
 
-q1LossL : (n : Nat) -> (1 _ : Nets) -> Vect n (Transition ObsDim ActDim) -> List Double ->
+q1LossL : Linked Ex => (n : Nat) -> (1 _ : Nets) -> Vect n (Transition ObsDim ActDim) -> List Double ->
           L IO {use = 1} (LPair (!* (Either ReplayError (Tensor [] Ex F WithGrad))) Nets)
 q1LossL n (MkNets actor q1 q2 q1Tgt q2Tgt) batch tvs = do
   (MkBang loss # q1') <- qOnlineForwardLossL n q1 batch tvs
   pure1 (MkBang loss # MkNets actor q1' q2 q1Tgt q2Tgt)
 
-q2LossL : (n : Nat) -> (1 _ : Nets) -> Vect n (Transition ObsDim ActDim) -> List Double ->
+q2LossL : Linked Ex => (n : Nat) -> (1 _ : Nets) -> Vect n (Transition ObsDim ActDim) -> List Double ->
           L IO {use = 1} (LPair (!* (Either ReplayError (Tensor [] Ex F WithGrad))) Nets)
 q2LossL n (MkNets actor q1 q2 q1Tgt q2Tgt) batch tvs = do
   (MkBang loss # q2') <- qOnlineForwardLossL n q2 batch tvs
@@ -332,13 +332,13 @@ q2LossL n (MkNets actor q1 q2 q1Tgt q2Tgt) batch tvs = do
 
 -- --- Actor loss with reparameterization -----------------------------
 
-buildScalarColumn : {n : Nat} -> Vect n Double -> Tensor [n, 1] Ex F WithGrad
+buildScalarColumn : Linked Ex => {n : Nat} -> Vect n Double -> Tensor [n, 1] Ex F WithGrad
 buildScalarColumn {n} xs =
   let rows = the (Vect n (Vector 1 Double)) (map (\x => VArray [SArray x]) xs)
       ptr = bulkToTensor2d {ex=Ex} {dt=F} rows
   in MkTensor ptr Nothing
 
-actorPerStepLoss : {n : Nat} ->
+actorPerStepLoss : Linked Ex => {n : Nat} ->
                    Tensor [n, 1] Ex F WithGrad -> Tensor [n, 1] Ex F WithGrad ->
                    Tensor [n, 1] Ex F WithGrad -> Tensor [n, 1] Ex F WithGrad ->
                    Tensor [] Ex F WithGrad -> Double ->
@@ -382,7 +382,7 @@ actorPerStepLoss meanB uBT q1B q2B logStdC alpha rowIdx = do
   alphaLogP <- tmulScalar lpV alpha
   tsub alphaLogP minQS
 
-actorLossBatchL : (n : Nat) -> Rng -> (1 _ : Nets) -> Tensor [] Ex F WithGrad ->
+actorLossBatchL : Linked Ex => (n : Nat) -> Rng -> (1 _ : Nets) -> Tensor [] Ex F WithGrad ->
                   Double -> Vect n (Vect ObsDim Double) ->
                   L IO {use = 1} (LPair (!* (Either ReplayError (Tensor [] Ex F WithGrad))) Nets)
 actorLossBatchL n rng (MkNets actor q1 q2 q1Tgt q2Tgt) logStdV alpha obsBatch = do
@@ -429,7 +429,7 @@ actorLossBatchL n rng (MkNets actor q1 q2 q1Tgt q2Tgt) logStdV alpha obsBatch = 
 
 -- --- Batch update ---------------------------------------------------
 
-runBatchUpdateL : Rng -> Optimizer Ex -> Optimizer Ex -> Optimizer Ex ->
+runBatchUpdateL : Linked Ex => Rng -> Optimizer Ex -> Optimizer Ex -> Optimizer Ex ->
                   (1 _ : Nets) -> Tensor [] Ex F WithGrad -> Config -> {n : Nat} ->
                   Vect n (Transition ObsDim ActDim) -> L IO {use = 1} (LPair (!* (Either ReplayError ())) Nets)
 runBatchUpdateL rng q1Opt q2Opt actorOpt nets logStdV cfg {n} batch = do
@@ -483,7 +483,7 @@ stepAllAutoResetMCC seed (s :: ss) (a :: as) (l :: ls) =
 
 -- Extracted so the call sites bind a function result (a `<- (inline case)` of
 -- a linear result trips the L IO bind elaborator).
-selectActionsL : Rng -> Config -> Tensor [] Ex F WithGrad -> Nat -> Vect NumEnvs MCCState ->
+selectActionsL : Linked Ex => Rng -> Config -> Tensor [] Ex F WithGrad -> Nat -> Vect NumEnvs MCCState ->
                  (1 _ : Nets) -> L IO {use = 1} (LPair (!* (Either ReplayError (Vect NumEnvs Double))) Nets)
 selectActionsL rng cfg logStdV stepCount envs nets =
   case stepCount < cfg.warmupSteps of
@@ -495,7 +495,7 @@ selectActionsL rng cfg logStdV stepCount envs nets =
       pure1 (MkBang acts # nets)
     False => withNoGradL {ex=Ex} (sampleActionsNetsL rng nets logStdV envs)
 
-maybeUpdateL : Rng -> Optimizer Ex -> Optimizer Ex -> Optimizer Ex -> Config ->
+maybeUpdateL : Linked Ex => Rng -> Optimizer Ex -> Optimizer Ex -> Optimizer Ex -> Config ->
                Tensor [] Ex F WithGrad -> ReplayBuffer ObsDim ActDim ->
                (q1Names : List String) -> (q1TgtNames : List String) ->
                (q2Names : List String) -> (q2TgtNames : List String) ->
@@ -521,7 +521,7 @@ maybeUpdateL rng q1Opt q2Opt actorOpt cfg logStdV buffer
               pure ()
             pure1 (MkBang (Right ()) # nets')
 
-sacStepBatchedL : Optimizer Ex -> Optimizer Ex -> Optimizer Ex ->
+sacStepBatchedL : Linked Ex => Optimizer Ex -> Optimizer Ex -> Optimizer Ex ->
                   Config -> (1 _ : SACState) -> L IO {use = 1} (LPair (!* (Either ReplayError Double)) SACState)
 sacStepBatchedL q1Opt q2Opt actorOpt cfg
                 (MkSAC nets logStdV buffer stepRef envRef epLenRef retRef lastEpRef
@@ -592,13 +592,13 @@ sacStepBatchedL q1Opt q2Opt actorOpt cfg
 
 -- --- Greedy evaluation ----------------------------------------------
 
-greedyActL : (1 _ : ActorNet) -> Vect ObsDim Double -> L IO {use = 1} (LPair (!* (Either ReplayError Double)) ActorNet)
+greedyActL : Linked Ex => (1 _ : ActorNet) -> Vect ObsDim Double -> L IO {use = 1} (LPair (!* (Either ReplayError Double)) ActorNet)
 greedyActL actor obs = do
   (MkBang (Right mean) # actor') <- actorMeanL actor obs
     | (MkBang (Left err) # actor') => pure1 (MkBang (Left err) # actor')
   pure1 (MkBang (Right (Math.tanh mean * MaxAct)) # actor')
 
-evalEpL : (1 _ : ActorNet) -> MCCState -> Nat -> Double -> L IO {use = 1} (LPair (!* (Either ReplayError Double)) ActorNet)
+evalEpL : Linked Ex => (1 _ : ActorNet) -> MCCState -> Nat -> Double -> L IO {use = 1} (LPair (!* (Either ReplayError Double)) ActorNet)
 evalEpL actor _ Z acc      = pure1 (MkBang (Right acc) # actor)
 evalEpL actor st (S k) acc = do
   (MkBang (Right a) # actor') <- greedyActL actor (mccObserve st)
@@ -613,7 +613,7 @@ evalEpL actor st (S k) acc = do
 -- `env.reset()` does. A fixed start would make every greedy episode the same
 -- trajectory, so the mean over N of them would carry one sample's worth of
 -- information.
-evalNL : (1 _ : ActorNet) -> Nat -> Double -> L IO {use = 1} (LPair (!* (Either ReplayError Double)) ActorNet)
+evalNL : Linked Ex => (1 _ : ActorNet) -> Nat -> Double -> L IO {use = 1} (LPair (!* (Either ReplayError Double)) ActorNet)
 evalNL actor Z acc     = pure1 (MkBang (Right acc) # actor)
 evalNL actor (S k) acc = do
   resetSeedI <- liftIO1 randomInt32
@@ -627,7 +627,7 @@ evalNL actor (S k) acc = do
 -- State construction / eval / discard (linear)
 ----------------------------------------------------------------------
 
-buildStateL : Config -> Maybe Replay -> L IO {use = 1} SACState
+buildStateL : Linked Ex => Config -> Maybe Replay -> L IO {use = 1} SACState
 buildStateL cfg recorded = do
   actor <- runInitL mkActor
   q1    <- runInitL (mkQ "q1_")
@@ -680,7 +680,7 @@ discardStateL (MkSAC (MkNets actor q1 q2 q1Tgt q2Tgt) _ _ _ _ _ _ _ _ _ _ _ _ _ 
   discard q1Tgt
   discard q2Tgt
 
-finalReportL : Config -> Nat -> (1 _ : SACState) -> L IO (Either ReplayError ())
+finalReportL : Linked Ex => Config -> Nat -> (1 _ : SACState) -> L IO (Either ReplayError ())
 finalReportL cfg epochsDone (MkSAC (MkNets actor q1 q2 q1Tgt q2Tgt) _ _ _ _ _ _ _ _ _ _ _ _ _ _) = do
   let nEval = the Nat 20
   (MkBang (Right evalSum) # actor') <- evalNL actor nEval 0.0
@@ -710,8 +710,8 @@ finalReportL cfg epochsDone (MkSAC (MkNets actor q1 q2 q1Tgt q2Tgt) _ _ _ _ _ _ 
 
 %default partial
 
-main : IO ()
-main = do
+runExample : Linked Ex => IO ()
+runExample = do
   requireMachine {m = ChosenMachine}
   args <- getArgs
   let cfg = parseArgs defaultConfig specs (drop 1 args)
@@ -771,3 +771,6 @@ main = do
         | (MkBang (Left err) # trained) => do discardStateL trained; pure (Left err)
       finalReportL cfg epochsDone trained
   either (die . show) pure outcome
+
+main : IO ()
+main = withExampleBackend runExample

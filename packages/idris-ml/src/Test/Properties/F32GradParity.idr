@@ -41,7 +41,7 @@ import Test.Config
 
 -- Build the loss and read out the gradient for one dtype rung.
 -- Returns the gradient value read from the param registry.
-runRung : (dt : DType) ->
+runRung : Linked TestExecutor => (dt : DType) ->
           IsFloating dt              =>
           RuntimeDType dt            =>
           Compatible TestExecutor dt =>
@@ -54,7 +54,7 @@ runRung dt pidPrefix x = do
   runBackward loss
   getParamGradAt {ex=TestExecutor} countBefore 0
 
-prop_f32_grad_matches_f64_body : Double -> IO Bool
+prop_f32_grad_matches_f64_body : Linked TestExecutor => Double -> IO Bool
 prop_f32_grad_matches_f64_body x = do
   gradF32 <- runRung F32 "f32gp_f32" x
   gradF64 <- runRung F64 "f32gp_f64" x
@@ -72,7 +72,7 @@ prop_f32_grad_matches_f64_body x = do
       putStrLn $ "    abs-diff = " ++ show absDiff ++ "  (tol " ++ show tol ++ ")"
       pure False
 
-prop_f32_grad_matches_f64 : IO Bool
+prop_f32_grad_matches_f64 : Linked TestExecutor => IO Bool
 prop_f32_grad_matches_f64 =
   checkPropertyIOn
     "f32_grad_matches_f64"
@@ -81,5 +81,5 @@ prop_f32_grad_matches_f64 =
     prop_f32_grad_matches_f64_body
 
 export
-tests : List (IO Bool)
+tests : Linked TestExecutor => List (IO Bool)
 tests = [ prop_f32_grad_matches_f64 ]

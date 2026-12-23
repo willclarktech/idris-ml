@@ -32,11 +32,11 @@ fiveTimesSum x y = do
   m <- tmulScalar s 5.0
   pure (tensorItem m)
 
-bundleArithmetic : IO Bool
+bundleArithmetic : Linked TestExecutor => IO Bool
 bundleArithmetic = do
   r <- fiveTimesSum {ex=TestExecutor} {dt=TestDType} 2.0 3.0
   check "Backend bundle: (2 + 3) * 5 via bundle-only helper" (r == 25.0)
 
 export
-tests : List (IO Bool)
+tests : Linked TestExecutor => List (IO Bool)
 tests = [bundleArithmetic]

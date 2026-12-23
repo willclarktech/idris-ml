@@ -1,0 +1,12 @@
+package tape-only
+
+-- A program that depends on the core and the tape backend and nothing
+-- else. Built and run by scripts/test-backend-package-fixtures.sh.
+sourcedir = "src"
+
+depends = idris-ml
+        , idris-ml-tape
+
+main = Main
+
+executable = tape-only

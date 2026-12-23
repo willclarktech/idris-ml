@@ -114,7 +114,7 @@ bertMaskTokenId = 103
 -- individual words. `joinBy` for the formatted output comes from
 -- Data.String.
 
-runMaskDemo : (cfg : BertConfig)
+runMaskDemo : Linked ExampleExecutor => (cfg : BertConfig)
            -> (nHeads, hDim : Nat)
            -> (prf : hidden cfg = nHeads * hDim)
            -> Tokenizer (vocabSize cfg)
@@ -187,7 +187,7 @@ printPooled end i p =
       putStrLn (show v)
       printPooled end (i + 1) p
 
-runPooledDump : (cfg : BertConfig)
+runPooledDump : Linked ExampleExecutor => (cfg : BertConfig)
              -> (nHeads, hDim : Nat)
              -> (prf : hidden cfg = nHeads * hDim)
              -> BertForMaskedLm cfg ExampleExecutor ExampleDType NoGrad
@@ -217,8 +217,8 @@ runPooledDump cfg nHeads hDim prf model = do
 -- main (stageStamp lives in InferenceHelper)
 ----------------------------------------------------------------------
 
-main : IO ()
-main = do
+runExample : Linked ExampleExecutor => IO ()
+runExample = do
   requireMachine {m = ChosenMachine}
   args <- getArgs
   let dumpPooled = elem "--dump-pooled" args
@@ -284,3 +284,6 @@ main = do
               putStrLn ""
               putStrLn ("PERF_GENERATE_TOKENS=25")
               putStrLn ("PERF_GENERATE_WALL_MS=" ++ show benchMs)
+
+main : IO ()
+main = withExampleBackend runExample

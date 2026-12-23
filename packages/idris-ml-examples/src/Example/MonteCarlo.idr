@@ -236,8 +236,8 @@ evalN q (S k) envSeed wins reward played = do
 -- Main
 ----------------------------------------------------------------------
 
-main : IO ()
-main = do
+runExample : Linked ExampleExecutor => IO ()
+runExample = do
   requireMachine {m = ChosenMachine}
   args <- getArgs
   let cfg = parseArgs defaultConfig specs (drop 1 args)
@@ -270,3 +270,6 @@ main = do
                                ("avg_reward", show avgReward),
                                ("epochs", show epochsDone),
                                ("seed", show cfg.seed)]
+
+main : IO ()
+main = withExampleBackend runExample

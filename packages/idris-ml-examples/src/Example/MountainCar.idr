@@ -13,6 +13,7 @@ import System
 import Gym.ClassicControl.MountainCar
 import Gym.Env
 import Gym.Vector
+import Ml
 import Ml.Array
 import Ml.Checkpoint
 import Ml.Compat.Random
@@ -20,7 +21,6 @@ import Ml.Fit
 import Ml.Hpo.LrFinder
 import Ml.RL.ReplayBuffer
 import Ml.Rng
-import Ml.Simple
 import Ml.Train
 import Ml.Train.Freeze
 import Random.Source
@@ -52,7 +52,7 @@ NumEnvs : Nat; NumEnvs = 4
 QNet : Type
 QNet = Seq ObsDim NumActions Ex F WithGrad
 
-mkQNet : (scope : String) -> Init QNet
+mkQNet : Linked Ex => (scope : String) -> Init QNet
 mkQNet scope = scoped scope $ do
   l1 <- linear {i=ObsDim} {o=Hidden}
   l2 <- linear {i=Hidden} {o=Hidden}
@@ -76,7 +76,7 @@ epsilonAt step start end decaySteps =
   in start + frac * (end - start)
 
 -- Argmax over Q(s, *) from the online net (threads the linear net).
-greedyActionL : (1 _ : QNet) -> Vect ObsDim Double -> L IO {use = 1} (LPair (!* (Either ReplayError Nat)) QNet)
+greedyActionL : Linked Ex => (1 _ : QNet) -> Vect ObsDim Double -> L IO {use = 1} (LPair (!* (Either ReplayError Nat)) QNet)
 greedyActionL online obs = do
   stateV <- liftIO1 (ioRerun (\_ =>
     the (Tensor [1, ObsDim] Ex F WithGrad) (MkTensor (bulkToTensor2d {ex=Ex} {dt=F} [obsTensor obs]) Nothing)))
@@ -125,7 +125,7 @@ rowMax2d t =
      else if v1 >= v2 then v1
      else v2
 
-computeTargetValL : (1 _ : QNet) -> Double -> Transition ObsDim 1 ->
+computeTargetValL : Linked Ex => (1 _ : QNet) -> Double -> Transition ObsDim 1 ->
                     L IO {use = 1} (LPair (!* (Either ReplayError Double)) QNet)
 computeTargetValL target gamma t = do
   stateV <- liftIO1 (ioRerun (\_ =>
@@ -139,7 +139,7 @@ computeTargetValL target gamma t = do
 actionIdx : Vect 1 Double -> Int
 actionIdx [a] = cast {to=Int} (cast {to=Integer} a)
 
-perSampleLoss : {n : Nat} -> (qOutB : Tensor [n, NumActions] Ex F WithGrad) ->
+perSampleLoss : Linked Ex => {n : Nat} -> (qOutB : Tensor [n, NumActions] Ex F WithGrad) ->
                 Transition ObsDim 1 -> Double -> Int -> IO (Tensor [] Ex F WithGrad)
 perSampleLoss qOutB t tv k = do
   let aIdx = actionIdx t.action
@@ -149,14 +149,14 @@ perSampleLoss qOutB t tv k = do
   diff    <- tsub qScalar targetT
   tmul diff diff
 
-meanScalarLoss : (n : Nat) -> List (Tensor [] Ex F WithGrad) -> IO (Tensor [] Ex F WithGrad)
+meanScalarLoss : Linked Ex => (n : Nat) -> List (Tensor [] Ex F WithGrad) -> IO (Tensor [] Ex F WithGrad)
 meanScalarLoss n losses = do
   zero <- tconstScalar 0.0
   let summed = foldl (\a, b => MkTensor (primAdd {ex=Ex} a.tensorPtr b.tensorPtr) Nothing) zero losses
   tmulScalar summed (1.0 / cast n)
 
 -- Thread the (linear) target net across the batch, collecting bootstrap values.
-foldTargetsL : (1 _ : QNet) -> Double -> List (Transition ObsDim 1) -> List Double ->
+foldTargetsL : Linked Ex => (1 _ : QNet) -> Double -> List (Transition ObsDim 1) -> List Double ->
                L IO {use = 1} (LPair (!* (Either ReplayError (List Double))) QNet)
 foldTargetsL target _     []          acc = pure1 (MkBang (Right (reverse acc)) # target)
 foldTargetsL target gamma (t :: rest) acc = do
@@ -164,7 +164,7 @@ foldTargetsL target gamma (t :: rest) acc = do
     | (MkBang (Left err) # target') => pure1 (MkBang (Left err) # target')
   foldTargetsL target' gamma rest (tv :: acc)
 
-batchLossBatchedL : (n : Nat) -> (1 _ : QNet) -> (1 _ : QNet) -> Double ->
+batchLossBatchedL : Linked Ex => (n : Nat) -> (1 _ : QNet) -> (1 _ : QNet) -> Double ->
                     Vect n (Transition ObsDim 1) ->
                     L IO {use = 1} (LPair (!* (Either ReplayError (Tensor [] Ex F WithGrad))) (LPair QNet QNet))
 batchLossBatchedL n online target gamma batch = do
@@ -235,7 +235,7 @@ actionToVec a = [cast (natToInteger a)]
 -- linear generation bracket (withGenFreeL: frees the replay step's grad
 -- intermediates so the within-epoch live handle count stays small — one epoch
 -- is ~106k ops; registry params rc>1 are spared).
-trainIfReadyL : Rng -> Optimizer Ex -> ReplayBuffer ObsDim 1 -> Nat -> Double ->
+trainIfReadyL : Linked Ex => Rng -> Optimizer Ex -> ReplayBuffer ObsDim 1 -> Nat -> Double ->
                 (1 _ : QNet) -> (1 _ : QNet) ->
                 L IO {use = 1} (LPair (!* (Either ReplayError ())) (LPair QNet QNet))
 trainIfReadyL rng opt buffer cfgBatch gamma online target = do
@@ -297,7 +297,7 @@ pushAllTransitionsMC buf shaping (s :: ss) (a :: as) (r :: rs) (s' :: ss') (d ::
   push buf (MkTransition (mcObserve s) (actionToVec a) shapedR (mcObserve s') d)
   pushAllTransitionsMC buf shaping ss as rs ss' ds
 
-runEpisodeBatchedL : Optimizer Ex -> (1 _ : DqnState) -> L IO {use = 1} (LPair (!* (Either ReplayError Double)) DqnState)
+runEpisodeBatchedL : Linked Ex => Optimizer Ex -> (1 _ : DqnState) -> L IO {use = 1} (LPair (!* (Either ReplayError Double)) DqnState)
 runEpisodeBatchedL opt (MkDqnState qNet target buffer envsRef stepRef slRef epsStart epsEnd epsDecay syncEvery batch gamma shaping onNames tgtNames rng nextSrc putSrc) = do
   startEnvs <- liftIO1 (readIORef envsRef)
   startSls  <- liftIO1 (readIORef slRef)
@@ -398,7 +398,7 @@ specs = [ Arg "--lr" (\v, c => { lr := cast v } c)
 -- Greedy evaluation (raw reward, no shaping).
 ----------------------------------------------------------------------
 
-evalEpL : (1 _ : QNet) -> MCState -> Nat -> Double -> L IO {use = 1} (LPair (!* (Either ReplayError Double)) QNet)
+evalEpL : Linked Ex => (1 _ : QNet) -> MCState -> Nat -> Double -> L IO {use = 1} (LPair (!* (Either ReplayError Double)) QNet)
 evalEpL q _ Z acc      = pure1 (MkBang (Right acc) # q)
 evalEpL q st (S k) acc = do
   (MkBang (Right action) # q') <- greedyActionL q (mcObserve st)
@@ -412,7 +412,7 @@ evalEpL q st (S k) acc = do
 -- `env.reset()` does. A fixed start would make every greedy episode the same
 -- trajectory, so the mean over N of them would carry one sample's worth of
 -- information.
-evalNL : (1 _ : QNet) -> Nat -> Double -> L IO {use = 1} (LPair (!* (Either ReplayError Double)) QNet)
+evalNL : Linked Ex => (1 _ : QNet) -> Nat -> Double -> L IO {use = 1} (LPair (!* (Either ReplayError Double)) QNet)
 evalNL q Z acc     = pure1 (MkBang (Right acc) # q)
 evalNL q (S k) acc = do
   resetSeedI <- liftIO1 randomInt32
@@ -426,7 +426,7 @@ evalNL q (S k) acc = do
 -- State construction / eval / discard (linear)
 ----------------------------------------------------------------------
 
-buildStateL : Config -> Maybe Replay -> L IO {use = 1} DqnState
+buildStateL : Linked Ex => Config -> Maybe Replay -> L IO {use = 1} DqnState
 buildStateL cfg recorded = do
   qNet0   <- runInitL (mkQNet "online")
   target0 <- runInitL (mkQNet "target")
@@ -464,7 +464,7 @@ discardStateL (MkDqnState qNet target _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _) = do
   discard qNet
   discard target
 
-finalReportL : Config -> Nat -> (1 _ : DqnState) -> L IO (Either ReplayError ())
+finalReportL : Linked Ex => Config -> Nat -> (1 _ : DqnState) -> L IO (Either ReplayError ())
 finalReportL cfg epochsDone (MkDqnState qNet target _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _) = do
   let nEval = the Nat 30
   (MkBang (Right totalReturn) # qNet') <- withNoGradL {ex=Ex} (evalNL qNet nEval 0.0)
@@ -504,7 +504,7 @@ finishLrFind (MkBang (Right _) # st') = do
     putStrLn "Done — re-run without --lr-find at the recommended LR."
   pure (Right ())
 
-runLrFind : Config -> Maybe Replay -> IO (Either ReplayError ())
+runLrFind : Linked Ex => Config -> Maybe Replay -> IO (Either ReplayError ())
 runLrFind cfg recorded = Control.Linear.LIO.run $ do
   st0 <- buildStateL cfg recorded
   opt <- liftIO1 (adam cfg.lr ({ clip := NormClip 10.0 } defaultOpts))
@@ -519,7 +519,7 @@ runLrFind cfg recorded = Control.Linear.LIO.run $ do
        (pure ()) opt st0)
     finishLrFind
 
-runTrain : Config -> Maybe Replay -> IO (Either ReplayError ())
+runTrain : Linked Ex => Config -> Maybe Replay -> IO (Either ReplayError ())
 runTrain cfg recorded = Control.Linear.LIO.run $ do
   st0 <- buildStateL cfg recorded
   opt <- liftIO1 (adam cfg.lr ({ clip := NormClip 10.0 } defaultOpts))
@@ -540,8 +540,8 @@ runTrain cfg recorded = Control.Linear.LIO.run $ do
     | (MkBang (Left err) # trained) => do discardStateL trained; pure (Left err)
   finalReportL cfg epochsDone trained
 
-main : IO ()
-main = do
+runExample : Linked Ex => IO ()
+runExample = do
   requireMachine {m = ChosenMachine}
   args <- getArgs
   let cfg = parseArgs defaultConfig specs (drop 1 args)
@@ -567,3 +567,6 @@ main = do
                           pure (Just replay)
   outcome <- if cfg.lrFind then runLrFind cfg recorded else runTrain cfg recorded
   either (die . show) pure outcome
+
+main : IO ()
+main = withExampleBackend runExample

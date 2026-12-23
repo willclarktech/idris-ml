@@ -33,7 +33,7 @@ read4 t = [ primItem2d {ex=TestExecutor} t.tensorPtr i j
 -- Deterministic forward: W[2,3] all 0.5, b[2] all 1.0, X[2,3] all 2.0.
 -- out[k,j] = sum_i (0.5 * 2.0) + 1.0 = 3*1.0 + 1.0 = 4.0 everywhere —
 -- same oracle as Test.Nn.Linear, now through the cast-cast-matmul path.
-forwardMixedComputes : IO Bool
+forwardMixedComputes : Linked TestExecutor => IO Bool
 forwardMixedComputes = do
   w <- param {ex=TestExecutor} {dt=TestDType} {dims=[2, 3]} "lmt.w" (Const 0.5)
   b <- param {ex=TestExecutor} {dt=TestDType} {dims=[2]}    "lmt.b" (Const 1.0)
@@ -47,7 +47,7 @@ forwardMixedComputes = do
         (read4 out == [4.0, 4.0, 4.0, 4.0])
 
 -- ParamsMixed exposes both master leaves under their registered names.
-paramsMixedExposed : IO Bool
+paramsMixedExposed : Linked TestExecutor => IO Bool
 paramsMixedExposed = do
   w <- param {ex=TestExecutor} {dt=TestDType} {dims=[2, 3]} "lmp.w" (Const 0.5)
   b <- param {ex=TestExecutor} {dt=TestDType} {dims=[2]}    "lmp.b" (Const 1.0)
@@ -57,7 +57,7 @@ paramsMixedExposed = do
         (names == ["lmp.w", "lmp.b"])
 
 -- The Init smart constructor registers PyTorch-style dotted master names.
-smartCtorNames : IO Bool
+smartCtorNames : Linked TestExecutor => IO Bool
 smartCtorNames = do
   _ <- runInit $ scoped "mlp"
          (linearMixed {ex=TestExecutor} {paramDt=TestDType} {computeDt=TestDType} {i=3} {o=2})
@@ -71,7 +71,7 @@ smartCtorNames = do
 -- optimizer steps it. This is the master-weights guarantee (the cast
 -- doesn't sever the tape). Loss = sum((x·Wᵀ+b))² with non-zero W, so the
 -- gradient is non-zero and the step must move w[0,0].
-masterGradFlows : IO Bool
+masterGradFlows : Linked TestExecutor => IO Bool
 masterGradFlows = do
   w <- param {ex=TestExecutor} {dt=TestDType} {dims=[1, 2]} "lmg.w" (Const 0.5)
   b <- param {ex=TestExecutor} {dt=TestDType} {dims=[1]}    "lmg.b" (Const 0.0)
@@ -96,5 +96,5 @@ masterGradFlows = do
         (before /= after)
 
 export
-tests : List (IO Bool)
+tests : Linked TestExecutor => List (IO Bool)
 tests = [forwardMixedComputes, paramsMixedExposed, smartCtorNames, masterGradFlows]

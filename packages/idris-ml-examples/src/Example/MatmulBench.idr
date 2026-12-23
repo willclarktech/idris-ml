@@ -49,7 +49,7 @@ parseArgs cfg (_ :: rest) = parseArgs cfg rest
 -- Build an n×n fp32 matrix with one nonzero element via a single
 -- allocator (no Idris per-element loop). Returns a non-grad state
 -- tensor handle.
-buildMatrix : (n : Nat) -> AnyPtr
+buildMatrix : Linked ExampleExecutor => (n : Nat) -> AnyPtr
 buildMatrix n =
   let nI = the Int (cast n)
       buf  = prim__allocDoubles (nI * nI)
@@ -88,8 +88,8 @@ loopMatmul (S k) a b = do
   forceEval c
   loopMatmul k a b
 
-main : IO ()
-main = do
+runExample : Linked ExampleExecutor => IO ()
+runExample = do
   requireMachine {m = ChosenMachine}
   args <- getArgs
   let cfg = parseArgs defaultConfig (drop 1 args)
@@ -124,3 +124,6 @@ main = do
            ++ "\ttotal_ms=" ++ fmt2 dtMs
            ++ "\tper_call_ms=" ++ fmt2 perCall
            ++ "\tgflops=" ++ fmt2 gflops
+
+main : IO ()
+main = withExampleBackend runExample

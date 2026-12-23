@@ -59,7 +59,7 @@ also have:
 | `ms_per_iter` | float | `wall_ms / iters`. |
 | `os` | string? | operating system and kernel release of the machine that ran the bench (`Linux 6.12.118+deb13-amd64`). |
 | `cpu` | string? | CPU model (`Apple M2 Pro`, a `/proc/cpuinfo` model name). |
-| `blas` | string? | BLAS of the build under test. `tape` rows: `accelerate`, `openblas`, `cblas`, `blas`, or `none` (plain C loops, `TAPE_CBLAS=0` or no CBLAS found). `pytorch` rows: the `BLAS_INFO` build setting in `torch.__config__.show()`, with `open` written `openblas` and any other library by its own lower-case name (`mkl`, `accelerate`); absent when that output names no BLAS. |
+| `blas` | string? | BLAS of the build under test. `tape` rows: `accelerate`, `openblas`, `cblas`, `blas`, or `none` (plain C loops, `TAPE_BLAS=none` or no CBLAS found). `pytorch` rows: the `BLAS_INFO` build setting in `torch.__config__.show()`, with `open` written `openblas` and any other library by its own lower-case name (`mkl`, `accelerate`); absent when that output names no BLAS. |
 
 Rows written before the host fields existed carry none of the three; a
 missing field means unknown, not "this machine". Only rows of 2026-12

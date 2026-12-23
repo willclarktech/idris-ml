@@ -120,7 +120,7 @@ testNoScalingIsIdentity =
 ropeInput8 : Vect 8 Double
 ropeInput8 = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8]
 
-testApplyRopeLComposes : IO Bool
+testApplyRopeLComposes : Linked TestExecutor => IO Bool
 testApplyRopeLComposes = do
   tables <- buildLlamaRoPETables {ex=TestExecutor} {dt=TestDType} {maxPos=4} {headDim=4}
               ropeBase noScaling
@@ -138,7 +138,7 @@ testApplyRopeLComposes = do
       putStrLn ("  FAIL: applyRopeL drifted from applyRope by " ++ show worst)
       pure False
 
-testApplyRopeAllHeadsLComposes : IO Bool
+testApplyRopeAllHeadsLComposes : Linked TestExecutor => IO Bool
 testApplyRopeAllHeadsLComposes = do
   tables <- buildLlamaRoPETables {ex=TestExecutor} {dt=TestDType} {maxPos=4} {headDim=4}
               ropeBase noScaling
@@ -168,7 +168,7 @@ testApplyRopeAllHeadsLComposes = do
 -- index (the rotation bodies touch the tables only as raw `.tensorPtr`, so
 -- a phantom `g` there would be vestigial); the grad-mode that matters lives
 -- on the `applyRope*` activation, independent of the tables.
-testTablesAreStateConstants : IO Bool
+testTablesAreStateConstants : Linked TestExecutor => IO Bool
 testTablesAreStateConstants = do
   MkRoPETables cosT sinT <- buildLlamaRoPETables {ex=TestExecutor} {dt=TestDType}
                               {maxPos=4} {headDim=4} ropeBase noScaling
@@ -183,7 +183,7 @@ testTablesAreStateConstants = do
 ----------------------------------------------------------------------
 
 export
-tests : List (IO Bool)
+tests : Linked TestExecutor => List (IO Bool)
 tests =
   [ testBaseInvFreqZero
   , testInvFreqHighFreqBand

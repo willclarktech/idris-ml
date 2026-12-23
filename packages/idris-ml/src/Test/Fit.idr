@@ -40,7 +40,7 @@ record LBox where
 
 -- fitSupervised: loss = w*w from w=2.0 at lr=0.1 → w *= 0.8 each epoch;
 -- after 5 epochs w = 2*0.8^5 = 0.655 < 1.0.
-fitSupervisedConverges : IO Bool
+fitSupervisedConverges : Linked TestExecutor => IO Bool
 fitSupervisedConverges = do
   w <- mkW "fit_sup_w" 2.0
   opt <- sgd {ex=TestExecutor} 0.1 defaultOpts
@@ -74,7 +74,7 @@ recurrentFoldConverges = do
 -- Mixed precision via fitSupervisedMixed. On tape F64 the scaler never
 -- overflows (scale 1.0), so it trains identically to single precision —
 -- this exercises the scaled path + nanHalts=False wiring end to end.
-fitMixedTrains : IO Bool
+fitMixedTrains : Linked TestExecutor => IO Bool
 fitMixedTrains = do
   w <- mkW "fit_mix_w" 2.0
   opt <- sgd {ex=TestExecutor} 0.1 defaultOpts
@@ -90,7 +90,7 @@ fitMixedTrains = do
 -- fit epoch do k steps (a full dataset pass), not 1. loss=w², lr 0.1 →
 -- w *= 0.8 per step; one epoch over epochLen=3 → w = 2*0.8³ = 1.024,
 -- whereas the old one-step-per-epoch behaviour would give 2*0.8 = 1.6.
-fitFullPassMultiStep : IO Bool
+fitFullPassMultiStep : Linked TestExecutor => IO Bool
 fitFullPassMultiStep = do
   w <- mkW "fit_fp_w" 2.0
   opt <- sgd {ex=TestExecutor} 0.1 defaultOpts
@@ -153,7 +153,7 @@ fitStopsAtShortReplay = do
 -- MaskDraws`: the loss function ran three times, the optimizer stepped
 -- twice, and the error comes back beside the model rather than ending the
 -- process.
-fitStopsAtShortMaskSource : IO Bool
+fitStopsAtShortMaskSource : Linked TestExecutor => IO Bool
 fitStopsAtShortMaskSource = do
   p     <- param {ex=TestExecutor} {dt=TestDType} {dims=[1, 2]} "fit_dropout_p" (FromVect [1.0, 2.0])
   msrc  <- recordedMasks "two masks" [[True, True], [True, False]]
@@ -194,7 +194,7 @@ fitStopsAtShortMaskSource = do
 -- it holds host values and materialises a NEW tensor per access, so each
 -- epoch gets live handles. The loss is data-only (no params), so the same
 -- host data must give the SAME loss in epoch 2 as epoch 1.
-fromVectIOMultiEpochSafe : IO Bool
+fromVectIOMultiEpochSafe : Linked TestExecutor => IO Bool
 fromVectIOMultiEpochSafe = do
   let rows : Vect 2 (Vect 2 Double, Vect 2 Double)
           := [([1.0, 2.0], [1.0, 0.0]), ([3.0, 4.0], [0.0, 1.0])]
@@ -223,7 +223,7 @@ fromVectIOMultiEpochSafe = do
         (v1 == v2)
 
 export
-tests : List (IO Bool)
+tests : Linked TestExecutor => List (IO Bool)
 tests = [ fitSupervisedConverges
         , recurrentFoldConverges, fitMixedTrains, fitFullPassMultiStep
         , fitCustomThreadsModel, fitStopsAtShortReplay, fitStopsAtShortMaskSource

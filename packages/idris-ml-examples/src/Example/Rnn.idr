@@ -6,10 +6,10 @@ import Data.List
 import Data.Vect
 import System
 
+import Ml
 import Ml.Checkpoint
 import Ml.Compat.Random
 import Ml.Fit
-import Ml.Simple
 import Ml.Train
 
 import BuildConfig
@@ -31,7 +31,7 @@ record Model where
 -- Top-level `Init` derivation (not an inline `do` inside `runInitL`): a
 -- nested do-block under the linear `run $ do …` blows past the elaborator's
 -- ambiguity-depth limit, so the model derivation lives here as a plain value.
-mkModel : Init Model
+mkModel : Linked Ex => Init Model
 mkModel = do
   cell <- rnn {i = 1} {o = 4} ttanh
   head <- linear {i = 4} {o = 1}
@@ -56,7 +56,7 @@ patternSeqs = map (patternSeq . (+ 3) . finToNat) (Data.Vect.Fin.range {len = Nu
 -- Loss
 ----------------------------------------------------------------------
 
-scalar1 : Double -> IO (Tensor [1] Ex F WithGrad)
+scalar1 : Linked Ex => Double -> IO (Tensor [1] Ex F WithGrad)
 scalar1 x = retypeGrad <$> tensor {dims = [1]} (FromVect [x])
 
 sumLosses : List (Tensor [] Ex F WithGrad) -> IO (Tensor [] Ex F WithGrad)
@@ -73,7 +73,7 @@ sumLosses (x :: xs) = go x xs
 -- step, accumulating the sum forward (order-preserving), and returning the mean
 -- beside the final cell. The cell is never aliased — each `recurStep` consumes
 -- it and hands back the advanced one.
-seqLossL : Linear 4 1 Ex F WithGrad -> (1 _ : Rnn 1 4 Ex F WithGrad) ->
+seqLossL : Linked Ex => Linear 4 1 Ex F WithGrad -> (1 _ : Rnn 1 4 Ex F WithGrad) ->
            (List Double, List Double) ->
            L IO {use = 1} (LPair (!* (Tensor [] Ex F WithGrad)) (Rnn 1 4 Ex F WithGrad))
 seqLossL head cell0 (is, os) = go (recurReset cell0) Nothing 0 (zip is os)
@@ -102,7 +102,7 @@ seqLossL head cell0 (is, os) = go (recurReset cell0) Nothing 0 (zip is os)
 -- linear, head ω), thread the cell through every sequence (each resets it),
 -- accumulate the per-sequence losses (ω tensors), one optimizer step, rebuild
 -- the model with the final cell.
-recurEpochL : Optimizer Ex -> EpochStep Void Model (Vect NumSeqs (List Double, List Double))
+recurEpochL : Linked Ex => Optimizer Ex -> EpochStep Void Model (Vect NumSeqs (List Double, List Double))
 recurEpochL opt (MkModel cell head) seqs = do
   (MkBang seqLs # cellFinal) <- foldSeqs head cell (toList seqs) []
   d <- liftIO1 $ do
@@ -152,8 +152,8 @@ specs = [ Arg "--lr" (\v, c => { lr := cast v } c)
 
 %default partial
 
-main : IO ()
-main = do
+runExample : Linked Ex => IO ()
+runExample = do
   requireMachine {m = ChosenMachine}
   args <- getArgs
   let cfg = parseArgs defaultConfig specs (drop 1 args)
@@ -190,3 +190,6 @@ main = do
                                       , ("loss", show finalLoss)
                                       , ("seed", show cfg.seed)
                                       ]
+
+main : IO ()
+main = withExampleBackend runExample

@@ -101,11 +101,11 @@ TORCH_DTYPE ?=
 MLX_DTYPE   ?=
 TAPE_DTYPE  ?=
 
-# TAPE_CBLAS: `auto` (default) links tape's matrix kernels against a
+# TAPE_BLAS: `auto` (default) links tape's matrix kernels against a
 # CBLAS on Linux when one is found at build time; `0` forces the plain C
-# loops. Ignored on macOS, which always uses Accelerate. `0` builds into
+# loops. Ignored on macOS, which always uses Accelerate. `none` builds into
 # its own `-noblas` tree (see backends.mk).
-TAPE_CBLAS  ?= auto
+TAPE_BLAS  ?= auto
 
 # --- Backend selection + per-backend-set build key ---
 # Defined early so downstream variables (IDRIS2_LOCAL, LIB, BACKEND_OBJS,
@@ -134,16 +134,9 @@ PRIMARY := $(firstword $(BACKEND_LIST))
 
 # Multi-backend examples: those whose source references more than one
 # backend's `Executor` directly (cross-backend `toExecutor` hops), so they
-# need every named backend both linked into the dylib AND present in the
-# build's generated `HwConfig` (`Linked` instances). On a build whose
-# `BACKEND` list is missing one, they are a CLEAN SKIP — not a crash (the
-# old force-build `$(MAKE) BACKEND=tape,torch,mlx install` overwrote the
-# shared HwConfig.idr with a config that *claimed* all three were linked
-# while the dylib it linked had only the selected backend's symbols →
-# compile-passes-against-a-lying-config, runtime FFI-resolution crash;
-# campaign 2026-06-17). Dropping the force-build makes a stray
-# single-backend cross-backend hop a compile-time `Linked` error instead.
-# To actually run one, opt in: `make BACKEND=tape,torch,mlx example-transfer`.
+# need every named backend's library built. On a build whose `BACKEND`
+# list is missing one, they are a CLEAN SKIP. To actually run one, opt in:
+# `make BACKEND=tape,torch,mlx example-transfer`.
 MULTI_BACKEND_EXAMPLES := example-transfer example-precision-demo
 MULTI_BACKEND_REQUIRED := tape torch mlx
 # Non-empty ("yes") iff every required backend is in BACKEND_LIST.
@@ -219,7 +212,7 @@ ifneq ($(filter $(HF_GOALS),$(MAKECMDGOALS)),)
   endif
 endif
 
-BUILD_KEY := $(subst $(comma),-,$(strip $(BACKEND)))-mlx$(MLX_DEVICE)-torch$(TORCH_DEVICE)-mach$(MACHINE_RESOLVED)-hw$(HARDWARE_RESOLVED)$(if $(TORCH_DTYPE),-tdt$(TORCH_DTYPE),)$(if $(MLX_DTYPE),-mdt$(MLX_DTYPE),)$(if $(TAPE_DTYPE),-tpdt$(TAPE_DTYPE),)$(if $(ASAN),-asan,)$(if $(filter 0,$(TAPE_CBLAS)),-noblas,)
+BUILD_KEY := $(subst $(comma),-,$(strip $(BACKEND)))-mlx$(MLX_DEVICE)-torch$(TORCH_DEVICE)-mach$(MACHINE_RESOLVED)-hw$(HARDWARE_RESOLVED)$(if $(TORCH_DTYPE),-tdt$(TORCH_DTYPE),)$(if $(MLX_DTYPE),-mdt$(MLX_DTYPE),)$(if $(TAPE_DTYPE),-tpdt$(TAPE_DTYPE),)$(if $(ASAN),-asan,)$(if $(filter none,$(TAPE_BLAS)),-noblas,)
 BUILD := build/$(BUILD_KEY)
 
 # Per-backend default seed for examples. Some examples (notably NTM-copy and
@@ -297,9 +290,8 @@ BACKENDS_DIR := packages/backends
 
 # Local package install prefix (writable, avoids polluting system Idris2).
 # Per-backend-set (under `$(BUILD)`) so each set has its own installed
-# library tree — `idris-ml-0`'s installed `.ttc` interface hashes differ
-# across backend sets (they embed the `HwConfig.idr` / `HwExecutors.idr`
-# linkage instances), so they cannot share a prefix.
+# library tree, beside that set's backend libraries and generated lane
+# modules.
 IDRIS2_LOCAL := $(CURDIR)/$(BUILD)/idris2-prefix
 
 # Single compiler: pack's idris2 — the exact commit the pinned collection
@@ -330,13 +322,27 @@ export IDRIS2
 PACK_PKG_PATH := $(shell pack package-path 2>/dev/null)
 export IDRIS2_PACKAGE_PATH := $(IDRIS2_LOCAL)/idris2-0.8.0$(if $(PACK_PKG_PATH),:$(PACK_PKG_PATH),)
 
+# The library packages' `preinstall` hooks (scripts/pack-preinstall.sh) build
+# each package's C library for programs built by pack outside this Makefile.
+# Under make, `backend` builds the libraries BACKEND lists and each recipe
+# copies them, so every `idris2 --install` and `pack build` here skips the
+# hooks; otherwise installing idris-ml-mlx would need mlx on Linux.
+export IDRIS_ML_PREINSTALL := skip
+
 # Idris flags for example/test builds (use installed packages). `--build-dir`
 # routes ttc + exec output under `$(BUILD)` so each backend set has its own
 # warm cache for example/test compilation, mirroring the per-set install tree.
 # `-p` does not follow a package's `depends`, so every collection package
 # idris-ml reaches through parser-json is named here too.
 IDRIS_JSON_PKGS := -p parser-json -p parser -p ilex-core -p bytestring -p array -p algebra -p ref1
-IDRIS_FLAGS := --build-dir $(BUILD) --source-dir $(EXAMPLE_SRC) -p contrib -p linear -p elab-util $(IDRIS_JSON_PKGS) -p idris-random -p idris-ml -p idris-gym -p idris-transformers
+# Each backend is its own package, `idris-ml-<b>`. A per-target build sees
+# the packages of the backends in BACKEND and no other, so an example that
+# names a backend outside its lane fails to elaborate; the examples that hop
+# between backends add IDRIS_ALL_BACKEND_FLAGS (mk/examples.mk).
+BACKEND_PACKAGES := idris-ml-tape idris-ml-torch idris-ml-mlx
+IDRIS_BACKEND_FLAGS := $(foreach b,$(BACKEND_LIST),-p idris-ml-$(b))
+IDRIS_ALL_BACKEND_FLAGS := $(foreach package,$(BACKEND_PACKAGES),-p $(package))
+IDRIS_FLAGS := --build-dir $(BUILD) --source-dir $(EXAMPLE_SRC) -p contrib -p linear -p elab-util $(IDRIS_JSON_PKGS) -p idris-random -p idris-ml $(IDRIS_BACKEND_FLAGS) -p idris-gym -p idris-transformers
 
 # Variable introspection: `make -s print-BUILD` / `print-EXAMPLE_SRC` etc.
 # echoes the resolved value of any make variable. Used by perf-compile.sh to
@@ -355,16 +361,7 @@ print-%: ; @echo '$($*)'
 # mtimes cannot see is a tree restored from CI's cross-commit cache, so the
 # stamp deletes the library modules' own `.ttc` and leaves the examples'
 # and tests' trees to Idris's tracking. See docs/develop/gotchas.md.
-#
-# The generated `.idr` files (HwConfig, HwExecutors) get *rewritten on backend-set
-# switch* — their mtime bumps even when their per-set content is stable. Including
-# them here would defeat the per-set ttc cache: `tape → torch → tape` would
-# rewrite HwConfig.idr (set-A → set-B), then rewrite back (set-B → set-A), then
-# the next tape install would see the stamp older than HwConfig.idr and wipe
-# `build/tape-…/ttc-*`. Their own staleness tracking via `--build-dir`-keyed
-# ttc + interface-hash check is sufficient.
-LIBRARY_SRCS := $(filter-out packages/idris-ml/src/Ml/HwConfig.idr packages/idris-ml/src/Ml/HwExecutors.idr, \
-                  $(shell find packages/idris-ml/src packages/idris-gym/src packages/idris-transformers/src -name '*.idr' 2>/dev/null)) \
+LIBRARY_SRCS := $(shell find packages/idris-ml/src $(addprefix packages/,$(addsuffix /src,$(BACKEND_PACKAGES))) packages/idris-gym/src packages/idris-transformers/src -name '*.idr' 2>/dev/null) \
                 packages/idris-ml-examples/src/Generate.idr
 
 # Each source's module path below its `src/` directory (`Ml/Tensor`), which
@@ -385,8 +382,8 @@ LIBRARY_MODULE_PATHS = $(foreach source,$(LIBRARY_SRCS),$(basename $(lastword $(
 # stamp not stale.)
 $(BUILD)/.library-src-sha: FORCE
 	@mkdir -p $(BUILD)
-	@cat $(LIBRARY_SRCS) | shasum -a 256 | cut -d' ' -f1 | cmp -s - $@ 2>/dev/null || \
-		cat $(LIBRARY_SRCS) | shasum -a 256 | cut -d' ' -f1 > $@
+	@cat $(LIBRARY_SRCS) | sha256sum | cut -d' ' -f1 | cmp -s - $@ 2>/dev/null || \
+		cat $(LIBRARY_SRCS) | sha256sum | cut -d' ' -f1 > $@
 
 $(BUILD)/.library-cache-stamp: $(LIBRARY_SRCS) $(BUILD)/.library-src-sha
 	@echo "[$(BUILD_KEY)] Library source changed — deleting the library modules' ttc"

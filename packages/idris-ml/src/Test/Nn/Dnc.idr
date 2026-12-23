@@ -16,7 +16,7 @@ import Test.Harness
 import Test.Config
 
 -- Small DNC: 2 read heads, 4 memory slots × width 3, hidden 8, in/out 2.
-mkDnc : IO (Dnc 2 4 3 8 2 2 TestExecutor TestDType WithGrad)
+mkDnc : Linked TestExecutor => IO (Dnc 2 4 3 8 2 2 TestExecutor TestDType WithGrad)
 mkDnc = runInit (dnc {r=2} {n=4} {m=3} {h=8} {i=2} {o=2})
 
 -- A DNC reads its memory through at least one read head, so `dnc` refuses
@@ -27,10 +27,10 @@ failing "Can't find an implementation for"
   noReadHeads : IO (Dnc 0 4 3 8 2 2 TestExecutor TestDType WithGrad)
   noReadHeads = runInit (dnc {r=0} {n=4} {m=3} {h=8} {i=2} {o=2})
 
-inp2 : IO (Tensor [2] TestExecutor TestDType WithGrad)
+inp2 : Linked TestExecutor => IO (Tensor [2] TestExecutor TestDType WithGrad)
 inp2 = retypeGrad <$> tensor {ex=TestExecutor} {dt=TestDType} {dims=[2]} (Const 0.5)
 
-stepCarriesState : IO Bool
+stepCarriesState : Linked TestExecutor => IO Bool
 stepCarriesState = do
   d0 <- mkDnc
   x  <- inp2
@@ -44,7 +44,7 @@ stepCarriesState = do
   check ("DNC forward finite + memory state carried (got " ++ show v1 ++ ", " ++ show v2 ++ ")")
         (v1 == v1 && v2 == v2 && abs (v1 - v2) > 1.0e-9)
 
-resetRestores : IO Bool
+resetRestores : Linked TestExecutor => IO Bool
 resetRestores = do
   d0 <- mkDnc
   x  <- inp2
@@ -60,7 +60,7 @@ resetRestores = do
   check ("DNC recurReset restores first-step output (got " ++ show vA ++ " vs " ++ show vR ++ ")")
         (abs (vA - vR) < 1.0e-9)
 
-paramsCompose : IO Bool
+paramsCompose : Linked TestExecutor => IO Bool
 paramsCompose = do
   d0 <- mkDnc
   -- controller LSTM (6) + 11 head FCs (2 each = 22) + memory_init (1)
@@ -68,7 +68,7 @@ paramsCompose = do
   check ("Params (Dnc) composes 11 heads + controller + memInit + readInit (got " ++ show (length (params d0)) ++ ")")
         (length (params d0) == 30)
 
-smartCtorNames : IO Bool
+smartCtorNames : Linked TestExecutor => IO Bool
 smartCtorNames = do
   _ <- mkDnc
   cnt <- getParamCount {ex=TestExecutor}
@@ -80,7 +80,7 @@ smartCtorNames = do
 -- NoGrad-from-birth: `dnc {g=NoGrad}` builds every learnable param tape-free
 -- (controller + 11 head FCs weakened via their grad-poly sub-ctors; memInit
 -- weakened directly; the Kaiming read-out buffers + mask are NoGrad raw state).
-noGradConstructs : IO Bool
+noGradConstructs : Linked TestExecutor => IO Bool
 noGradConstructs = do
   dn <- runInit (dnc {ex=TestExecutor} {dt=TestDType} {r=2} {n=4} {m=3} {h=8} {i=2} {o=2} {g=NoGrad})
   let flags = the (List Int) (map (\p => primRequiresGrad {ex=TestExecutor} p.paramPtr) (params dn))
@@ -88,5 +88,5 @@ noGradConstructs = do
         (all (== 0) flags)
 
 export
-tests : List (IO Bool)
+tests : Linked TestExecutor => List (IO Bool)
 tests = [stepCarriesState, resetRestores, paramsCompose, smartCtorNames, noGradConstructs]

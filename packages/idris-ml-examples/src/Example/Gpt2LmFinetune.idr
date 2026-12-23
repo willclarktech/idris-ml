@@ -173,7 +173,7 @@ sampleWindow corpus corpusLen capMaxStart = do
 -- Tensor helpers
 ----------------------------------------------------------------------
 
-mkIdsTensor : Vect SeqLen Double -> IO (Tensor [SeqLen] ExampleExecutor ExampleDType WithGrad)
+mkIdsTensor : Linked ExampleExecutor => Vect SeqLen Double -> IO (Tensor [SeqLen] ExampleExecutor ExampleDType WithGrad)
 mkIdsTensor xs = ioRerun (\_ =>
   let raw = bulkToTensor {ex=ExampleExecutor} {dt=ExampleDType}
                          (VArray (map SArray xs))
@@ -183,7 +183,7 @@ mkIdsTensor xs = ioRerun (\_ =>
 -- token IDs. primOneHot returns the flat [seqLen * vocab] layout
 -- (matches Example/Gpt's TVec OutputDim convention); we reshape to
 -- 2D so the loss can multiply against [SeqLen, Vocab] logits directly.
-mkTargetOneHot : Vect SeqLen Double -> IO (Tensor [SeqLen, Vocab] ExampleExecutor ExampleDType WithGrad)
+mkTargetOneHot : Linked ExampleExecutor => Vect SeqLen Double -> IO (Tensor [SeqLen, Vocab] ExampleExecutor ExampleDType WithGrad)
 mkTargetOneHot xs = do
   let sI = cast {to=Int} SeqLen
       vI     = cast {to=Int} Vocab
@@ -203,7 +203,7 @@ mkTargetOneHot xs = do
 -- `tsoftmaxXent2d` at scale 1/seqLen (one tape node; bit-identical F64
 -- forward to the old logSoftmax2d -> mul -> sum -> neg -> mulScalar
 -- chain this replaced).
-gpt2LmLoss : Tensor [SeqLen, Vocab] ExampleExecutor ExampleDType WithGrad
+gpt2LmLoss : Linked ExampleExecutor => Tensor [SeqLen, Vocab] ExampleExecutor ExampleDType WithGrad
           -> Tensor [SeqLen, Vocab] ExampleExecutor ExampleDType WithGrad
           -> IO (Tensor [] ExampleExecutor ExampleDType WithGrad)
 gpt2LmLoss logits targets =
@@ -214,7 +214,7 @@ gpt2LmLoss logits targets =
 ----------------------------------------------------------------------
 
 -- Per-step LM train, threading the (linear) model through hfGpt2ForwardLmL.
-trainStepL : NativeOptimizer ExampleExecutor
+trainStepL : Linked ExampleExecutor => NativeOptimizer ExampleExecutor
           -> (1 _ : Model)
           -> (Vect SeqLen Double, Vect SeqLen Double)
           -> L IO {use = 1} (LPair (!* Double) Model)
@@ -236,7 +236,7 @@ trainStepL opt model (inputTok, targetTok) = do
   pure1 (MkBang d # model')
 
 -- Discard the (linear) model: its fields are ω registered-param records.
-discardModel : (1 _ : Model) -> L IO ()
+discardModel : Linked ExampleExecutor => (1 _ : Model) -> L IO ()
 discardModel (MkGpt2Model _ _ _ _) = pure ()
 
 ----------------------------------------------------------------------
@@ -245,8 +245,8 @@ discardModel (MkGpt2Model _ _ _ _) = pure ()
 
 %default partial
 
-main : IO ()
-main = do
+runExample : Linked ExampleExecutor => IO ()
+runExample = do
   argv <- getArgs
   let cfg = parseArgs defaultConfig specs (drop 1 argv)
   srand cfg.seed
@@ -306,3 +306,6 @@ main = do
                                   , ("steps", show cfg.steps)
                                   , ("seed",  show cfg.seed)
                                   ]
+
+main : IO ()
+main = withExampleBackend runExample

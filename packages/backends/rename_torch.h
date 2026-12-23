@@ -21,6 +21,7 @@
 #define backend_reset_for_eval_return backend_reset_for_eval_return_torch
 #define cuda_device_count cuda_device_count_torch
 #define g_active_port g_active_port_torch
+#define idrisml_init idrisml_init_torch
 #define idrisml_seq idrisml_seq_torch
 #define native_train_step native_train_step_torch
 #define native_train_step_scaled native_train_step_scaled_torch

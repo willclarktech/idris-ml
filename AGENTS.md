@@ -6,7 +6,10 @@ Deep learning library in Idris 2 with compile-time tensor shape checking and aut
 
 ```
 packages/
-  idris-ml/           # Core ML library (Idris ipkg)
+  idris-ml/           # Core ML library (Idris ipkg); names no backend
+  idris-ml-tape/      # The tape backend: Ml.Executor.Tape.* (load token, executors, Simple)
+  idris-ml-torch/     # The torch backend: Ml.Executor.Torch.*
+  idris-ml-mlx/       # The mlx backend: Ml.Executor.Mlx.*
   idris-ml-notebook/  # Notebook Prelude (re-exports all idris-ml modules for Jupyter)
   idris-gym/          # Pure Idris RL environments (Gymnasium-parity API)
   idris-transformers/ # HF-aligned model library on top of idris-ml (Transformers.Bert, Transformers.Gpt2, Transformers.Llama)
@@ -27,7 +30,7 @@ The toolchain is the devShell in `flake.nix` (`direnv allow`, or `nix develop`);
 
 ```bash
 make backend                              # Default: BACKEND=tape (no C++ deps)
-make BACKEND=tape,torch backend           # Several backends in one dylib; the first is primary
+make BACKEND=tape,torch backend           # Several backends, one library each; the first is primary
 make BACKEND=torch backend                # Torch only (a CI lane)
 make BACKEND=mlx MLX_DEVICE=gpu install   # F32 on Metal via MLX
 make BACKEND=torch TORCH_DEVICE=mps install # F32 on Metal via libtorch
@@ -36,7 +39,9 @@ make example-<name>                       # Build and run an example (all accept
 make rename-headers                       # Regenerate packages/backends/rename_<b>.h after editing backend.h
 ```
 
-Examples never hardcode device or dtype: they use `ExampleDevice` / `ExampleDType` from the generated `BuildConfig.idr`, so switching backend is a different `make install`, not a source edit.
+Examples never hardcode device or dtype: they use `Ex` / `F` (or `ExampleExecutor` / `ExampleDType`) from the generated `BuildConfig.idr`, the lane's `Ml.Executor.<Backend>.Simple` cell, so switching backend is a different `make install`, not a source edit. `BuildConfig` and the tests' `Test.Config` are the only generated modules; no library module is generated.
+
+Each backend is its own Idris package (`idris-ml-tape`, `idris-ml-torch`, `idris-ml-mlx`, owning `Ml.Executor.<Backend>`) and its own shared library (`libidrisml_tape`, `libidrisml_torch`, `libidrisml_mlx`) beside the core `libidrisml`, opened at runtime by `loadTape` / `loadTorch` / `loadMlx`. A program lists the backend packages it uses in `depends`; `make install` installs all three, and `IDRIS_FLAGS` passes `-p idris-ml-<b>` for each backend in `BACKEND`. `Linked` for a backend exists only inside its `withTape` / `withTorch` / `withMlx`, which needs the token the loader returns, so code that uses a backend's tensors without loading it does not type-check; an example's `main` wraps its run in `withExampleBackend`, a test suite's in `withTestBackend`. A program built outside `make` copies each backend library it uses into its `_app` directory; under pack, each package's `preinstall` hook (`scripts/pack-preinstall.sh`) builds its library, and each backend package's README gives the `postbuild` line that copies it. Under `make`, `IDRIS_ML_PREINSTALL=skip` turns the hooks off.
 
 Wrap any command over about a minute (full rebuild, example elaboration, perf sweeps, multi-example test runs) as `caffeinate -i nice -n 19 env MAKEFLAGS=-j2 make …` on macOS (drop `caffeinate` on Linux), or use `scripts/perf-run-quiet.sh`.
 
@@ -62,7 +67,7 @@ Run the checks for what you changed; CI runs the whole suite. The test layers an
 - **Formatting**: `make fmt` before committing (idris-fmt for Idris, ruff format for Python, clang-format for C). Indentation follows `.editorconfig`: `.idr` 2 spaces, `.py` 4 spaces, `.c`/`.h`/`.cpp`/`.hpp` tabs, `.yml`/`.yaml` 2 spaces, everything else (`.sh`, `.json`, `.md`) tabs. No formatter covers shell, markdown or YAML.
 - **Naming**: PascalCase for types and constructors, camelCase for functions and variables. `total` is a keyword in Idris 2: use `numEpochs`, `totalEpochs`.
 - **Imports**: three blank-line-separated tiers, each alphabetical: (1) external, (2) cross-package (`Ml.*`, `Gym.*`, `Transformers.*`), (3) package-local. `make fmt` sorts them.
-- **Modules**: every library module is under `Ml.*`; `import` lines use the full `Ml.`-prefixed name. Dependency order, leaves first: Ml.Executor → Ml.DType → Ml.Tensor → Ml.Optimizer → Ml.Dataset / Ml.DataStream → Ml.Nn.\* → Ml.Train.\* → Ml.Fit → Ml.Checkpoint → Notebook.Prelude.
+- **Modules**: every library module is under `Ml.*`; `import` lines use the full `Ml.`-prefixed name. A backend package's modules all start with `Ml.Executor.<Backend>`, and `idris-ml` has none under `Ml.Executor.` outside `Ml.Executor.Core` (`make test-integration-lint-module-prefix`). Dependency order, leaves first: Ml.Executor → Ml.DType → Ml.Tensor → Ml.Optimizer → Ml.Dataset / Ml.DataStream → Ml.Nn.\* → Ml.Train.\* → Ml.Fit → Ml.Checkpoint → Notebook.Prelude.
 - **Section dividers**: `----------------------------------------------------------------------` with a title.
 - **clang-tidy**: `misc-include-cleaner` runs as its own gate, `make lint-c-include-cleaner`; suppression conventions are in `.clang-tidy`.
 

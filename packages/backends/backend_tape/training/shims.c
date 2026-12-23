@@ -92,6 +92,10 @@ const char* backend_name(void) {
 	return "tape";
 }
 
+int idrisml_init(void) {
+	return 1;
+}
+
 /* mx::compile is mlx-only; tape backend always reports disabled
  * regardless of MLX_COMPILE env var. */
 int tensor_mlx_compile_enabled(void) {

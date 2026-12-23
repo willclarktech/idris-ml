@@ -7,7 +7,7 @@
 ||| `param_save_<b>` for the other backends, and the first save on one
 ||| of them aborted at FFI resolution.
 |||
-||| Requires a build that links tape and torch:
+||| Requires the tape and torch libraries:
 |||
 |||     make test-unit-multi-backend-linux     # BACKEND=tape,torch
 |||
@@ -18,6 +18,8 @@ import Data.Vect
 
 import Ml.Checkpoint
 import Ml.Executor
+import Ml.Executor.Tape
+import Ml.Executor.Torch
 import Ml.Tensor
 import Test.Harness
 
@@ -39,7 +41,7 @@ roundTrip label = do
   pure (ok1 && ok2 && ok3)
 
 export
-tests : List (IO Bool)
+tests : Linked TapeExecutor => Linked (TorchExecutor TCpu) => List (IO Bool)
 tests =
   [ roundTrip {ex=TorchExecutor TCpu} "torch"
   , roundTrip {ex=TapeExecutor} "tape"

@@ -45,7 +45,8 @@ MaxPos = 8192
 ||| next-token id (or Nothing on out-of-range argmax).
 export
 genStepCached :
-     (cfg : LlamaConfig)
+     Linked ExampleExecutor
+  => (cfg : LlamaConfig)
   -> LlamaModel cfg ExampleExecutor ExampleDType NoGrad
   -> RoPETables MaxPos (headDim cfg) ExampleExecutor ExampleDType
   -> Vect (numLayers cfg) (KVCache (numKvHeads cfg * headDim cfg) ExampleExecutor ExampleDType)
@@ -85,7 +86,8 @@ genStepCached cfg model tables caches toksList = do
 ||| if differential debugging is needed.
 export
 genLoopCached :
-     (cfg : LlamaConfig)
+     Linked ExampleExecutor
+  => (cfg : LlamaConfig)
   -> LlamaModel cfg ExampleExecutor ExampleDType NoGrad
   -> RoPETables MaxPos (headDim cfg) ExampleExecutor ExampleDType
   -> List (Fin (vocabSize cfg))   -- prompt

@@ -9,6 +9,7 @@
         test-integration-lint-ci-workflow \
         test-integration-lint-ci-coverage \
         test-integration-lint-backend-symbols \
+        test-integration-lint-module-prefix \
         test-integration-lint-ffi-wrap-template \
         test-integration-lint-non-io-side-effects \
         test-integration-lint-paired-defaults test-integration-lint-example-pairing \
@@ -83,17 +84,30 @@ test-integration-lint-ci-workflow:
 test-integration-lint-ci-coverage:
 	@python3 scripts/check-ci-gate-coverage.py
 
-# Gate: every symbol the built library exports ends in `_<b>` (or mlx's
-# `_<b>_streamed`) for a linked backend or is defined by a core file, no
-# two libraries built together export one name (the one loaded last would
-# win), and every backend name the library's Idris bindings pass to
-# `foreign-procedure` is exported (a missing one aborts at its first
-# call). Its fixture tests run first.
+# Gate: every symbol `libidrisml` exports is defined by a core file,
+# every symbol `libidrisml_<b>` exports ends in `_<b>` (or mlx's
+# `_<b>_streamed`), no two libraries built together export one name (the
+# one loaded last would win), and every backend name the Idris bindings
+# pass to `foreign-procedure` is exported by that backend's library (a
+# missing one aborts at its first call). Its fixture tests run first.
 test-integration-lint-backend-symbols: backend
 	@python3 scripts/tests/test_check_backend_symbols.py
 	@python3 scripts/check-backend-symbols.py $(addprefix --core-object ,$(CORE_OBJS)) \
 	  --bindings packages/idris-ml/src \
-	  $(LIB)=core,$(subst $(space),$(comma),$(BACKEND_LIST))
+	  $(foreach package,$(BACKEND_PACKAGES),--bindings packages/$(package)/src) \
+	  $(LIB)=core $(foreach b,$(BACKEND_LIST),$(BUILD)/libidrisml_$(b).$(LIB_EXT)=$(b))
+
+# Gate: each Idris package owns one module prefix. Every module a backend
+# package lists starts with `Ml.Executor.<Backend>`, and the core package
+# lists nothing under `Ml.Executor.` outside `Ml.Executor.Core`. Idris 2 has
+# one flat module namespace, so the prefix is the only thing that says which
+# package provides a module. Its fixture tests run first. Not yet in the
+# `test-integration` aggregator, whose CI coverage check needs a CI step for
+# it.
+test-integration-lint-module-prefix:
+	@python3 scripts/tests/test_check_module_prefix.py
+	@python3 scripts/check-module-prefix.py --core packages/idris-ml/idris-ml.ipkg \
+	  $(foreach package,$(BACKEND_PACKAGES),--backend packages/$(package)/$(package).ipkg)
 
 # Verify every Tensor-touching %foreign declaration matches the
 # wrap-on-return Scheme template. See docs/develop/tensor-lifecycle.md
@@ -432,8 +446,8 @@ test-integration-typegate-int-overflow-cast: install
 	@IDRIS2_LOCAL=$(IDRIS2_LOCAL) ./scripts/check-int-overflow-cast-gate.sh
 
 # Verify the Backend-bundle availability gate: `Backend ex dt` must not
-# resolve for an executor lacking `Linked` (the per-build availability
-# gate generated into HwConfig.idr). Inverts the idris2 exit code and
+# resolve for an executor lacking `Linked` (the load gate: a built-in
+# backend's instance exists only inside its `with…`). Inverts the idris2 exit code and
 # asserts the search failure names the Linked leaf.
 test-integration-typegate-backend-linked: install
 	@chmod +x ./scripts/check-backend-bundle-gate.sh

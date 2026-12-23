@@ -28,14 +28,19 @@ from collections import defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-_EXEC = ROOT / "packages/idris-ml/src/Ml/Executor"
-# Each backend's instances now live across per-slice modules under
-# Executor/<Backend>/ plus the umbrella Executor/<Backend>.idr; glob and
-# merge so the drift scan sees the full method set per backend.
-EXECUTOR_FILES = {
-    b: sorted((_EXEC / b.capitalize()).glob("*.idr")) + [_EXEC / f"{b.capitalize()}.idr"]
-    for b in ("tape", "torch", "mlx")
-}
+
+
+# Each backend is its own package, packages/idris-ml-<b>, and its
+# instances live across per-slice modules under Executor/<Backend>/ plus
+# the umbrella Executor/<Backend>.idr; glob and merge so the drift scan
+# sees the full method set per backend.
+def _backend_files(backend: str) -> list[Path]:
+    exec_dir = ROOT / f"packages/idris-ml-{backend}/src/Ml/Executor"
+    module = backend.capitalize()
+    return sorted((exec_dir / module).glob("*.idr")) + [exec_dir / f"{module}.idr"]
+
+
+EXECUTOR_FILES = {b: _backend_files(b) for b in ("tape", "torch", "mlx")}
 
 # Methods that are legitimately allowed to differ. Empty for now; populate
 # only when a real divergence is intentional (e.g. one backend has a

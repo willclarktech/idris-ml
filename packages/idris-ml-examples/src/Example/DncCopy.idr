@@ -14,11 +14,11 @@ import Data.List
 import Data.Vect
 import System
 
+import Ml
 import Ml.Checkpoint
 import Ml.Compat.Random
 import Ml.Fit
 import Ml.Rng
-import Ml.Simple
 import Ml.Train
 
 import BuildConfig
@@ -81,7 +81,7 @@ genBatch rng (S k) minLen maxLen = do
 -- Two-phase loss
 ----------------------------------------------------------------------
 
-zeroIn : IO (Tensor [InputW] Ex F WithGrad)
+zeroIn : Linked Ex => IO (Tensor [InputW] Ex F WithGrad)
 zeroIn = retypeGrad <$> tensor {dims = [InputW]} (Const 0.0)
 
 sumLosses : List (Tensor [] Ex F WithGrad) -> IO (Tensor [] Ex F WithGrad)
@@ -95,14 +95,14 @@ sumLosses (x :: xs) = go x xs
 -- The model is a bare `Dnc` recurrent layer threaded single-owner through
 -- `recurStep` at every timestep (see Example.NtmCopy for the shared shape).
 
-encodeAllL : (1 _ : Model) -> List (Vect InputW Double) -> L IO {use = 1} Model
+encodeAllL : Linked Ex => (1 _ : Model) -> List (Vect InputW Double) -> L IO {use = 1} Model
 encodeAllL cell []            = pure1 cell
 encodeAllL cell (row :: rest) = do
   x <- liftIO1 (retypeGrad <$> tensor {dims = [InputW]} (FromVect row))
   (MkBang _ # cell') <- recurStep cell x
   encodeAllL cell' rest
 
-decodeLossesL : (1 _ : Model) -> List (Vect OutputW Double) -> List (Tensor [] Ex F WithGrad) ->
+decodeLossesL : Linked Ex => (1 _ : Model) -> List (Vect OutputW Double) -> List (Tensor [] Ex F WithGrad) ->
                 L IO {use = 1} (LPair (!* (List (Tensor [] Ex F WithGrad))) Model)
 decodeLossesL cell []            acc  = pure1 (MkBang (reverse acc) # cell)
 decodeLossesL cell (trow :: rest) acc = do
@@ -113,7 +113,7 @@ decodeLossesL cell (trow :: rest) acc = do
          tbceLoss out y
   decodeLossesL cell' rest (l :: acc)
 
-twoPhaseLossL : (1 _ : Model) -> Seq -> L IO {use = 1} (LPair (!* (Tensor [] Ex F WithGrad)) Model)
+twoPhaseLossL : Linked Ex => (1 _ : Model) -> Seq -> L IO {use = 1} (LPair (!* (Tensor [] Ex F WithGrad)) Model)
 twoPhaseLossL cell (encIns, targs) = do
   enc <- encodeAllL (recurReset cell) encIns
   (MkBang ls # enc') <- decodeLossesL enc targs []
@@ -121,7 +121,7 @@ twoPhaseLossL cell (encIns, targs) = do
   pure1 (MkBang mean # enc')
 
 -- A batch the replay could not draw ends training there.
-recurEpochL : Optimizer Ex -> EpochStep ReplayError Model (Either ReplayError (List Seq))
+recurEpochL : Linked Ex => Optimizer Ex -> EpochStep ReplayError Model (Either ReplayError (List Seq))
 recurEpochL _   cell0 (Left err)    = pure1 (MkBang (Left err) # cell0)
 recurEpochL opt cell0 (Right batch) = do
   (MkBang ls # cellFinal) <- foldBatch cell0 batch []
@@ -143,7 +143,7 @@ recurEpochL opt cell0 (Right batch) = do
 ----------------------------------------------------------------------
 
 -- Score one sequence: (matching bits, total bits, whole-sequence-correct).
-scoreSeqL : (1 _ : Model) -> Seq -> L IO {use = 1} (LPair (!* (Nat, Nat, Bool)) Model)
+scoreSeqL : Linked Ex => (1 _ : Model) -> Seq -> L IO {use = 1} (LPair (!* (Nat, Nat, Bool)) Model)
 scoreSeqL cell0 (encIns, targs) = withNoGradL {ex = Ex} $ do
   enc <- encodeAllL (recurReset cell0) encIns
   go enc targs 0 0 True
@@ -160,7 +160,7 @@ scoreSeqL cell0 (encIns, targs) = withNoGradL {ex = Ex} $ do
 
 -- (per-bit accuracy, per-sequence accuracy). Per-bit is the headline; per-sequence
 -- (a sequence counts only if every bit matches) is the stricter signal.
-bitAccuracyL : (1 _ : Model) -> List Seq -> L IO {use = 1} (LPair (!* (Double, Double)) Model)
+bitAccuracyL : Linked Ex => (1 _ : Model) -> List Seq -> L IO {use = 1} (LPair (!* (Double, Double)) Model)
 bitAccuracyL cell0 batch = do
   (MkBang scores # cellFinal) <- foldScore cell0 batch []
   let correct = sum [ c | (c, _, _) <- scores ]
@@ -221,8 +221,8 @@ specs = [ Arg "--lr" (\v, c => { lr := cast v } c)
 
 %default partial
 
-main : IO ()
-main = do
+runExample : Linked Ex => IO ()
+runExample = do
   requireMachine {m = ChosenMachine}
   args <- getArgs
   let cfg = parseArgs defaultConfig specs (drop 1 args)
@@ -284,3 +284,6 @@ main = do
                                ("seq_acc_short", show seqShort),
                                ("seq_acc_full", show seqFull),
                                ("seed", show cfg.seed)]
+
+main : IO ()
+main = withExampleBackend runExample

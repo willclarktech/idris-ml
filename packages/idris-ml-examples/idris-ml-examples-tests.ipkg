@@ -9,6 +9,9 @@ sourcedir = "src"
 
 depends = contrib
         , idris-ml
+        , idris-ml-tape
+        , idris-ml-torch
+        , idris-ml-mlx
         , idris-ml-examples
         , idris-test
 

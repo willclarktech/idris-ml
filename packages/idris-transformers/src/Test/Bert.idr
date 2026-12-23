@@ -144,7 +144,7 @@ readAllParamNames = do
                    rest <- go end (i + 1)
                    pure (name :: rest)
 
-testConstructorRegistersHfNames : IO Bool
+testConstructorRegistersHfNames : Linked TestExecutor => IO Bool
 testConstructorRegistersHfNames = do
   -- Use bertTinyConfig dims as implicits to the polymorphic constructor.
   let cfg = bertTinyConfig
@@ -179,7 +179,7 @@ testConstructorRegistersHfNames = do
 -- copies into a fresh C buffer) + tinput1d (which records the handle
 -- as a non-parameter input). The values represent token IDs encoded
 -- as doubles — same convention as Nn.Embedding's input contract.
-mkIdsTensor : {n : Nat} -> Vect n Double -> Tensor [n] TestExecutor TestDType WithGrad
+mkIdsTensor : Linked TestExecutor => {n : Nat} -> Vect n Double -> Tensor [n] TestExecutor TestDType WithGrad
 mkIdsTensor xs =
   let raw = bulkToTensor {ex=TestExecutor} {dt=TestDType}
                          (VArray (map SArray xs))
@@ -203,7 +203,7 @@ readOut {n} p = loop (cast {to=Int} n) 0 []
 isFinite : Double -> Bool
 isFinite x = x == x && abs x < 1.0e100
 
-testForwardShapeAndFinite : IO Bool
+testForwardShapeAndFinite : Linked TestExecutor => IO Bool
 testForwardShapeAndFinite = do
   -- Tiny config: hidden=8, layers=1, heads=2, headDim=4, intermediate=16.
   -- Distinct paramPrefix from bertTinyConfig's "bert" so this test
@@ -361,7 +361,7 @@ testReadBertConfigUnparseable = do
 -- catalogue lists — proving the generated field-wise cascade is
 -- equivalent to the (now-deleted) hand-written one. `gparams` reads the
 -- model's own handles, so this is robust to the shared C registry.
-testDerivedGparamsMatchesCatalogue : IO Bool
+testDerivedGparamsMatchesCatalogue : Linked TestExecutor => IO Bool
 testDerivedGparamsMatchesCatalogue = do
   let cfg = bertTinyConfig
   m <- hfBertForMaskedLm {ex = TestExecutor} {dt = TestDType} {g = WithGrad}
@@ -388,7 +388,7 @@ testDerivedGparamsMatchesCatalogue = do
 ----------------------------------------------------------------------
 
 export
-suite : List (String, List (IO Bool))
+suite : Linked TestExecutor => List (String, List (IO Bool))
 suite =
   [ ("Transformers.Bert param-name catalogue",
      [ testParamCount

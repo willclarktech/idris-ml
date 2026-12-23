@@ -11,6 +11,9 @@ depends = contrib
         , elab-util
         , hedgehog
         , idris-ml
+        , idris-ml-tape
+        , idris-ml-torch
+        , idris-ml-mlx
         , idris-random
         , idris-test
 

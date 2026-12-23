@@ -28,6 +28,25 @@ collection = "nightly-261215"
 type = "local"
 path = "packages/idris-ml"
 ipkg = "idris-ml.ipkg"
+packagePath = true
+
+[custom.all.idris-ml-tape]
+type = "local"
+path = "packages/idris-ml-tape"
+ipkg = "idris-ml-tape.ipkg"
+packagePath = true
+
+[custom.all.idris-ml-torch]
+type = "local"
+path = "packages/idris-ml-torch"
+ipkg = "idris-ml-torch.ipkg"
+packagePath = true
+
+[custom.all.idris-ml-mlx]
+type = "local"
+path = "packages/idris-ml-mlx"
+ipkg = "idris-ml-mlx.ipkg"
+packagePath = true
 
 [custom.all.idris-ml-tests]
 type = "local"

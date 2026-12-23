@@ -2,17 +2,18 @@
 
 **Status: both halves implemented.**
 
-- **Done — compile-time linkage gate.** The `Linked ex` capability
+- **Done — load gate.** The `Linked ex` capability
   (`Executor.Core.Kind`) is wired into the construction + forward path
-  alongside `Compatible`, with instances emitted per build by the generated
-  `HwConfig` module (one per backend in `BACKEND`). Naming a device whose
-  backend isn't linked fails to compile — e.g. `tconstScalar {ex =
-  MlxExecutor MGpu}` on a tape build is rejected for lack of `Linked
-  (MlxExecutor MGpu)`.
-  This mirrors the `Compatible (device, dtype)` machinery. Consequence: inherently-cross-backend modules (Transfer,
-  MlxStreamDemo) can no longer compile under a single-backend build, so
-  they live outside the always-compiled examples ipkg and build only via
-  their multi-backend targets.
+  alongside `Compatible`. Each built-in backend is its own shared library,
+  and its `Linked` instance exists only inside its `with…` (`withTape`,
+  `withTorch`, `withMlx`), which needs the token (`TapeLib`, `TorchLib`,
+  `MlxLib`) that only its `load…` returns once the library and its
+  dependencies opened. Naming a device whose backend was not loaded fails
+  to compile — e.g. `tconstScalar {ex = MlxExecutor MGpu}` outside
+  `withMlx` is rejected for lack of `Linked (MlxExecutor MGpu)` — and a
+  library that cannot be opened is a `Nothing` the program handles. This
+  mirrors the `Compatible (device, dtype)` machinery; see
+  [backend-packages.md](backend-packages.md) § 1 for the loader.
 - **Done — runtime hardware-presence gate (EAFP).** Attempt construction,
   catch the backend's exception — not the LBYL pre-probe an earlier draft
   proposed (see "The runtime gate is EAFP, not LBYL" below). Shipped:
@@ -34,14 +35,13 @@
     survivors).
   - `builtinExecutors : IO (List SomeExecutor)` — the build's candidate list, so
     `builtinExecutors >>= availableExecutors` needs no caller-supplied list. It's
-    the value-level mirror of the generated `Linked` instances: a second
-    generated module (`HwExecutors.idr` from `HwExecutors.idr.in` + the
+    a generated module (`HwExecutors.idr` from `HwExecutors.idr.in` + the
     Makefile `HWDEVICES_IDR` recipe in `mk/genconfig.mk`), emitting one
-    `someExecutor {ex} {dt}`
-    per admissible cell of each linked backend. It lives *downstream* of
-    `Tensor` (where `someExecutor` is defined), not in `HwConfig` (which the
-    Executor barrel re-exports upstream of `Tensor`) — so it's a separate
-    generated module, re-exported by the notebook prelude. torch lists
+    `someExecutor {ex} {dt}` per admissible cell of each backend in
+    `BACKEND`, inside that backend's `with…` once its `load…` succeeds (a
+    backend whose library cannot be opened contributes nothing). It lives
+    *downstream* of `Tensor` (where `someExecutor` is defined) and is
+    re-exported by the notebook prelude. torch lists
     `TCpu`, `TMps`, and one `TCuda n` per CUDA device, `TCuda 0` ..
     `TCuda (k-1)`, where k is the native `cuda_device_count` (0 without
     CUDA, and always 0 on tape and mlx). That count is why the list is an
@@ -241,13 +241,13 @@ for `UserExecutorCore` / `UserExecutorTransfer` / `Compatible`:
 
 | Piece | Built-in | BYO backend |
 |---|---|---|
-| `Linked ex` | generated `HwConfig.idr` *withholds* the instance when the backend isn't in `BACKEND` | author self-declares `Linked MyDev where` (they're compiling it in, so it's available by definition) |
+| `Linked ex` | exists only inside the backend's `with…`, which needs the token its `load…` returns | author self-declares `Linked MyDev where` (they're compiling it in, so it's available by definition) |
 | runtime availability | construction shim wraps the alloc in `try/catch` and returns null on failure | nothing extra — if the backend's own construction throws on bad hardware, EAFP gating works for free; a backend whose alloc never fails simply never reports `Left` (degrades to no gating) |
 | `hardwareClass` | `AppleGpu` / `Nvidia n` / `HostCpu` | map to `Other "user/<name>"` (or a built-in class if it shares hardware) |
 | discovery | `builtinExecutors : IO (List SomeExecutor)` from the generated module | compose `map (++ [someExecutor {ex = MyDev} {dt = ...}]) builtinExecutors`; discovery attempts a 1-element alloc per candidate and keeps the survivors |
 
-The only built-in-specific magic is the generated module *withholding*
-`Linked` instances for non-compiled backends. A BYO author always provides
+The only built-in-specific magic is the load token *withholding*
+`Linked` until a backend's library has been opened. A BYO author always provides
 their own, so there's no friction — no registry to register into, just an
 instance to write and a witness to append.
 

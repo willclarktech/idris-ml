@@ -15,8 +15,8 @@ import Data.Vect
 import System
 import System.Clock
 
+import Ml
 import Ml.Compat.Random
-import Ml.Simple
 
 import BuildConfig
 
@@ -67,7 +67,7 @@ sumLosses (x :: xs) = go x xs
 
 -- Thread the (linear) cell through the encode phase, returning the advanced
 -- cell beside a unit bang (encode outputs are unused).
-encodeAll : {n, m, h, i, o : Nat} -> (1 _ : Ntm n m h i o Ex F WithGrad) ->
+encodeAll : Linked Ex => {n, m, h, i, o : Nat} -> (1 _ : Ntm n m h i o Ex F WithGrad) ->
             List (Vect i Double) ->
             L IO {use = 1} (LPair (!* ()) (Ntm n m h i o Ex F WithGrad))
 encodeAll cell []            = pure1 (MkBang () # cell)
@@ -78,7 +78,7 @@ encodeAll cell (row :: rest) = do
 
 -- Thread the (linear) cell through the decode phase, returning the per-step BCE
 -- losses (ω tensors) beside the final cell.
-decodeLosses : {n, m, h, i, o : Nat} -> (1 _ : Ntm n m h i o Ex F WithGrad) ->
+decodeLosses : Linked Ex => {n, m, h, i, o : Nat} -> (1 _ : Ntm n m h i o Ex F WithGrad) ->
                List (Vect o Double) ->
                L IO {use = 1} (LPair (!* (List (Tensor [] Ex F WithGrad)))
                                      (Ntm n m h i o Ex F WithGrad))
@@ -92,7 +92,7 @@ decodeLosses cell (trow :: rest) = do
   (MkBang ls # cellF) <- decodeLosses cell' rest
   pure1 (MkBang (l :: ls) # cellF)
 
-twoPhaseLoss : {n, m, h, i, o : Nat} -> Ntm n m h i o Ex F WithGrad ->
+twoPhaseLoss : Linked Ex => {n, m, h, i, o : Nat} -> Ntm n m h i o Ex F WithGrad ->
                TwoPhaseSeq i o -> IO (Tensor [] Ex F WithGrad)
 twoPhaseLoss model (encIns, targs) = Control.Linear.LIO.run $ do
   (MkBang () # enc) <- encodeAll (recurReset model) encIns
@@ -102,7 +102,7 @@ twoPhaseLoss model (encIns, targs) = Control.Linear.LIO.run $ do
     s <- sumLosses ls
     (1.0 / cast (length targs)) *: s
 
-ntmEpoch : {n, m, h, i, o : Nat} -> Optimizer Ex -> List (TwoPhaseSeq i o) ->
+ntmEpoch : Linked Ex => {n, m, h, i, o : Nat} -> Optimizer Ex -> List (TwoPhaseSeq i o) ->
            Ntm n m h i o Ex F WithGrad -> IO (Ntm n m h i o Ex F WithGrad, Double)
 ntmEpoch opt batch model = do
   ls   <- traverse (twoPhaseLoss model) batch
@@ -133,7 +133,7 @@ supIn = [1.5, -2.7, -3.2, 4.1, 5.7, 0.0, -1.3, 8.8, 2.9, -1.4]
 supTgt : Vect 15 Double
 supTgt = [0,1,0, 0,1,0, 0,0,1, 0,1,0, 1,0,0]
 
-supStep : Optimizer Ex -> Linear 2 3 Ex F WithGrad ->
+supStep : Linked Ex => Optimizer Ex -> Linear 2 3 Ex F WithGrad ->
           EitherT ReplayError IO (Linear 2 3 Ex F WithGrad, Double)
 supStep opt model = MkEitherT $ do
   x   <- tensor {dims=[5,2]} (FromVect supIn)
@@ -147,7 +147,7 @@ supStep opt model = MkEitherT $ do
   d   <- trainStep opt l
   pure (Right (model, d))
 
-benchSupervised : IO (Either ReplayError ())
+benchSupervised : Linked Ex => IO (Either ReplayError ())
 benchSupervised = do
   model <- runInit (linear {i=2} {o=3})
   opt <- sgd 0.03 defaultOpts
@@ -174,7 +174,7 @@ patternSeq len =
 rnnSeqs : Vect 8 (List Double, List Double)
 rnnSeqs = map (patternSeq . (+ 3) . finToNat) (Data.Vect.Fin.range {len = 8})
 
-rnnSeqLoss : Rnn 1 1 Ex F WithGrad -> (List Double, List Double) ->
+rnnSeqLoss : Linked Ex => Rnn 1 1 Ex F WithGrad -> (List Double, List Double) ->
              IO (Tensor [] Ex F WithGrad)
 rnnSeqLoss cell0 (is, os) = Control.Linear.LIO.run $ do
   (MkBang (sumL, cnt) # cellF) <- go (recurReset cell0) Nothing 0 (zip is os)
@@ -197,7 +197,7 @@ rnnSeqLoss cell0 (is, os) = Control.Linear.LIO.run $ do
                       case acc of Just s => Just <$> tadd s l; Nothing => pure (Just l)
       go cell' acc' (S c) rest
 
-rnnEpoch : Optimizer Ex -> Rnn 1 1 Ex F WithGrad -> IO (Rnn 1 1 Ex F WithGrad, Double)
+rnnEpoch : Linked Ex => Optimizer Ex -> Rnn 1 1 Ex F WithGrad -> IO (Rnn 1 1 Ex F WithGrad, Double)
 rnnEpoch opt model = do
   ls   <- traverse (rnnSeqLoss model) (toList rnnSeqs)
   s    <- sumLosses ls
@@ -205,7 +205,7 @@ rnnEpoch opt model = do
   d    <- trainStep opt mean
   pure (model, d)
 
-benchRnn : IO ()
+benchRnn : Linked Ex => IO ()
 benchRnn = do
   model <- runInit (rnn {i=1} {o=1} ttanh)
   opt <- sgd 0.03 defaultOpts
@@ -221,7 +221,7 @@ benchRnn = do
 -- NTM small (n=10 m=5 h=20, copy, batch=5)
 ----------------------------------------------------------------------
 
-benchNtm : IO ()
+benchNtm : Linked Ex => IO ()
 benchNtm = do
   model <- runInit (ntm {n=10} {m=5} {h=20} {i=4} {o=3})
   opt <- rmsprop 0.0001 {alpha=0.95} {momentum=0.0} ({ clip := NormClip 10.0 } defaultOpts)
@@ -238,7 +238,7 @@ benchNtm = do
 -- NTM copy production scale (n=128 m=20 h=100, batch=16)
 ----------------------------------------------------------------------
 
-benchNtmCopy : IO ()
+benchNtmCopy : Linked Ex => IO ()
 benchNtmCopy = do
   model <- runInit (ntm {n=128} {m=20} {h=100} {i=9} {o=8})
   opt <- rmsprop 0.0001 {alpha=0.95} {momentum=0.0} ({ clip := NormClip 10.0 } defaultOpts)
@@ -255,7 +255,7 @@ benchNtmCopy = do
 -- NTM copy 1k (fresh data + GC every 10 epochs, matching real training)
 ----------------------------------------------------------------------
 
-copy1kLoop : Optimizer Ex -> Nat -> Nat -> Ntm 128 20 100 9 8 Ex F WithGrad -> Double ->
+copy1kLoop : Linked Ex => Optimizer Ex -> Nat -> Nat -> Ntm 128 20 100 9 8 Ex F WithGrad -> Double ->
              IO (Ntm 128 20 100 9 8 Ex F WithGrad, Double)
 copy1kLoop opt numEpochs remaining m loss =
   if remaining == 0 then pure (m, loss)
@@ -266,7 +266,7 @@ copy1kLoop opt numEpochs remaining m loss =
     when (modNatNZ idx 10 ItIsSucc == 0) forceGC
     copy1kLoop opt numEpochs (minus remaining 1) m' loss'
 
-benchNtmCopy1k : IO ()
+benchNtmCopy1k : Linked Ex => IO ()
 benchNtmCopy1k = do
   model <- runInit (ntm {n=128} {m=20} {h=100} {i=9} {o=8})
   opt <- rmsprop 0.0001 {alpha=0.95} {momentum=0.9} ({ clip := NormClip 10.0 } defaultOpts)
@@ -283,7 +283,7 @@ benchNtmCopy1k = do
 -- NTM recall (n=128 m=20 h=100, i=8 o=6, batch=16)
 ----------------------------------------------------------------------
 
-benchNtmRecall : IO ()
+benchNtmRecall : Linked Ex => IO ()
 benchNtmRecall = do
   model <- runInit (ntm {n=128} {m=20} {h=100} {i=8} {o=6})
   opt <- rmsprop 0.0001 {alpha=0.95} {momentum=0.9} ({ clip := NormClip 10.0 } defaultOpts)
@@ -302,8 +302,8 @@ benchNtmRecall = do
 
 %default partial
 
-main : IO ()
-main = do
+runExample : Linked Ex => IO ()
+runExample = do
   requireMachine {m = ChosenMachine}
   srand 123456
   tsetInitSeed {ex = Ex} 123456
@@ -326,3 +326,6 @@ main = do
       putStrLn $ "unknown bench selector: " ++ show other
       putStrLn "valid: supervised | rnn | ntm | ntm-copy | ntm-copy-1k | ntm-recall"
       exitWith (ExitFailure 2)
+
+main : IO ()
+main = withExampleBackend runExample

@@ -36,7 +36,7 @@ readRG ptr = ioRerun (\_ => primRequiresGrad {ex=TestExecutor} ptr)
 
 -- freeze flips the C-side requires_grad off for every param; unfreeze
 -- flips it back on. Round-trips through the Frozen wrapper.
-freezeRoundTrip : IO Bool
+freezeRoundTrip : Linked TestExecutor => IO Bool
 freezeRoundTrip = do
   l <- runInit (lin {ex=TestExecutor} {dt=TestDType} "fz")
   case params l of
@@ -54,5 +54,5 @@ freezeRoundTrip = do
     _ => check "toy layer should expose exactly one param" False
 
 export
-tests : List (IO Bool)
+tests : Linked TestExecutor => List (IO Bool)
 tests = [freezeRoundTrip]

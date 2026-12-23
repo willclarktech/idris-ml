@@ -3,6 +3,8 @@ version = 0.2.1
 
 sourcedir = "src"
 
+preinstall = "bash ../../scripts/pack-preinstall.sh core"
+
 depends = contrib
         , elab-util
         , idris-random
@@ -24,43 +26,22 @@ modules = Ml.Compat.Random
         , Ml.Executor.Core.Training
         , Ml.Executor.Core.Transfer
         , Ml.Executor.Core.Aggregate
-        , Ml.Executor.Mlx
-        , Ml.Executor.Mlx.Core
-        , Ml.Executor.Mlx.Linear
-        , Ml.Executor.Mlx.Nn
-        , Ml.Executor.Mlx.Training
-        , Ml.Executor.Mlx.Transfer
-        , Ml.Executor.Tape
-        , Ml.Executor.Tape.Core
-        , Ml.Executor.Tape.Linear
-        , Ml.Executor.Tape.Nn
-        , Ml.Executor.Tape.Training
-        , Ml.Executor.Tape.Transfer
-        , Ml.Executor.Torch
-        , Ml.Executor.Torch.Core
-        , Ml.Executor.Torch.Linear
-        , Ml.Executor.Torch.Nn
-        , Ml.Executor.Torch.Training
-        , Ml.Executor.Torch.Transfer
+        , Ml.Executor.Core.Load
         , Ml.DType.Core
         , Ml.DType.Test
         , Ml.Floating
         , Ml.GradMode
         , Ml.GradScaler
         , Ml.Hardware
-        , Ml.HwConfig
         , Ml.Machine
         , Ml.Machine.BuiltinChecks
         , Ml.Machine.Verify
         , Ml.Machine.Verify.Probes
         , Ml.Preset
-        , Ml.HwExecutors
         , Ml.Hpo
         , Ml.Hpo.LrFinder
         , Ml.Init
         , Ml
-        , Ml.Config
-        , Ml.Simple
         , Ml.Math
         , Ml.Nn
         , Ml.Nn.Activation

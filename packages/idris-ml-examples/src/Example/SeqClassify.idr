@@ -17,12 +17,12 @@ import Data.List
 import Data.Vect
 import System
 
+import Ml
 import Ml.Checkpoint
 import Ml.Compat.Random
 import Ml.Fit
 import Ml.Rng
 import Ml.Sampler
-import Ml.Simple
 import Ml.Train
 
 import BuildConfig
@@ -117,7 +117,7 @@ oneHot label = Data.Vect.Fin.tabulate (\i =>
   if cast {to=Int} (finToInteger i) == label then 1.0 else 0.0)
 
 -- Fresh device tensors per pull (no persistent handles → no use-after-free).
-mkSample : IO (Tensor [InputDim] Ex F NoGrad, Tensor [NumClasses] Ex F NoGrad)
+mkSample : Linked Ex => IO (Tensor [InputDim] Ex F NoGrad, Tensor [NumClasses] Ex F NoGrad)
 mkSample = do
   labelN <- randomInt 0 2
   let label = cast {to=Int} labelN
@@ -136,7 +136,7 @@ Model = Seq InputDim NumClasses Ex F WithGrad
 -- Top-level Init value (not inline under runInitL — see the linear-types
 -- migration recipe: a nested do-block under `run $ do …` trips the
 -- ambiguity-depth limit). Built as a linear `Seq`.
-mkModel : MaskSource -> Init Model
+mkModel : Linked Ex => MaskSource -> Init Model
 mkModel msrc = do
   c1 <- conv1d {inC = InC} {outC = C1} {len = SeqLen}   {kL = K} {pad = 0}
   c2 <- conv1d {inC = C1}  {outC = C2} {len = Pool1Out} {kL = K} {pad = 0}
@@ -150,7 +150,7 @@ mkModel msrc = do
 
 -- Linear-resource loss: consume the (linear) Seq model, forward it via
 -- forwardSeq, return the banged scalar loss beside the rebuilt model.
-nllLossL : (1 _ : Model) ->
+nllLossL : Linked Ex => (1 _ : Model) ->
            (Tensor [BatchSize, InputDim] Ex F NoGrad, Tensor [BatchSize, NumClasses] Ex F NoGrad) ->
            L IO {use = 1} (LPair (!* (Either ReplayError (Tensor [] Ex F WithGrad))) Model)
 nllLossL model (x, tgt) = do
@@ -209,8 +209,8 @@ specs = [ Arg "--lr" (\v, c => { lr := cast v } c)
 
 %default partial
 
-main : IO ()
-main = do
+runExample : Linked Ex => IO ()
+runExample = do
   requireMachine {m = ChosenMachine}
   args <- getArgs
   let cfg = parseArgs defaultConfig specs (drop 1 args)
@@ -268,3 +268,6 @@ main = do
                                ("seed", show cfg.seed)]
     pure (Right ())
   either (die . show) pure (the (Either ReplayError ()) outcome)
+
+main : IO ()
+main = withExampleBackend runExample

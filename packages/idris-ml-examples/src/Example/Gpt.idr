@@ -139,7 +139,7 @@ Model = GptModel ExampleExecutor ExampleDType WithGrad
 
 -- Build the block stack + final norm inside an `Init` derivation. Blocks
 -- land at `block_0.*`..`block_{n-1}.*`; the final norm trails.
-buildBody : (k : Nat) -> Init (Seq DModel DModel ExampleExecutor ExampleDType WithGrad)
+buildBody : Linked ExampleExecutor => (k : Nat) -> Init (Seq DModel DModel ExampleExecutor ExampleDType WithGrad)
 buildBody Z = do
   ln <- layerNorm {ex=ExampleExecutor} {dt=ExampleDType} {n=DModel}
   pure (ln :: Nil)
@@ -153,7 +153,7 @@ buildBody (S j) = do
 -- Single `Init Model` (PE folded in via `liftIO`) so the model can be born
 -- linear with `runInitL`.
 partial
-mkModelInit : Init Model
+mkModelInit : Linked ExampleExecutor => Init Model
 mkModelInit = do
   e <- scoped "embed" (embedding {ex=ExampleExecutor} {dt=ExampleDType}
                                  {vocab=VocabSize} {embedDim=DModel})
@@ -172,7 +172,7 @@ mkModelInit = do
 -- `[SeqLen, VocabSize]`, threading the linear `body` through `forwardSeq`. The
 -- ω `emb`/`pe`/`headW` are read by projection. Returns logits (banged) + body.
 partial
-gptForwardL : Embedding VocabSize DModel ExampleExecutor ExampleDType WithGrad ->
+gptForwardL : Linked ExampleExecutor => Embedding VocabSize DModel ExampleExecutor ExampleDType WithGrad ->
               Tensor [SeqLen, DModel] ExampleExecutor ExampleDType WithGrad ->
               TMat VocabSize DModel ExampleExecutor ExampleDType WithGrad ->
               (1 _ : Seq DModel DModel ExampleExecutor ExampleDType WithGrad) ->
@@ -217,7 +217,7 @@ GptSample : Type
 GptSample = ( Tensor [SeqLen] ExampleExecutor ExampleDType WithGrad
             , Tensor [SeqLen, VocabSize] ExampleExecutor ExampleDType WithGrad )
 
-gptSample : Rng -> (corpus : List Int) -> (corpusLen : Nat) -> Draw GptSample
+gptSample : Linked ExampleExecutor => Rng -> (corpus : List Int) -> (corpusLen : Nat) -> Draw GptSample
 gptSample rng corpus corpusLen = do
   let maxStart = minus corpusLen (SeqLen + 1)
   startN <- rng.natRange 0 maxStart
@@ -233,7 +233,7 @@ gptSample rng corpus corpusLen = do
       tgt2d      = primReshape2d {ex=ExampleExecutor} tgtFlat sI vI
   pure ( MkTensor inT Nothing, MkTensor tgt2d Nothing )
 
-gptBatch : Rng -> (corpus : List Int) -> (corpusLen : Nat) -> (n : Nat) -> Draw (Vect n GptSample)
+gptBatch : Linked ExampleExecutor => Rng -> (corpus : List Int) -> (corpusLen : Nat) -> (n : Nat) -> Draw (Vect n GptSample)
 gptBatch _ _ _ Z                    = pure []
 gptBatch rng corpus corpusLen (S k) = do
   s    <- gptSample rng corpus corpusLen
@@ -245,7 +245,7 @@ gptBatch rng corpus corpusLen (S k) = do
 ----------------------------------------------------------------------
 
 -- Mean NLL across positions from `[SeqLen, VocabSize]` logits + one-hot.
-lmLoss : Tensor [SeqLen, VocabSize] ExampleExecutor ExampleDType WithGrad ->
+lmLoss : Linked ExampleExecutor => Tensor [SeqLen, VocabSize] ExampleExecutor ExampleDType WithGrad ->
          Tensor [SeqLen, VocabSize] ExampleExecutor ExampleDType WithGrad ->
          IO (Tensor [] ExampleExecutor ExampleDType WithGrad)
 lmLoss logits targets = ioRerun (\_ =>
@@ -259,7 +259,7 @@ lmLoss logits targets = ioRerun (\_ =>
 -- ω), thread the body through each sample's `gptForwardL`, accumulate the (ω)
 -- per-sample losses, mean-reduce, rebuild with the final body.
 partial
-batchLossL : (1 _ : Model) -> Vect BatchSize GptSample ->
+batchLossL : Linked ExampleExecutor => (1 _ : Model) -> Vect BatchSize GptSample ->
              L IO {use = 1} (LPair (!* (Either ReplayError (Tensor [] ExampleExecutor ExampleDType WithGrad))) Model)
 batchLossL (MkGptModel emb body headW pe) batch = do
   (MkBang (Right losses) # body') <- foldSamples emb headW pe body (toList batch) []
@@ -291,7 +291,7 @@ batchLossL (MkGptModel emb body headW pe) batch = do
 -- Threads the linear `body` through the autoregressive loop (one gptForwardL
 -- per generated char). The ω `emb`/`pe`/`headW` are read each step.
 partial
-generateTextL : Embedding VocabSize DModel ExampleExecutor ExampleDType WithGrad ->
+generateTextL : Linked ExampleExecutor => Embedding VocabSize DModel ExampleExecutor ExampleDType WithGrad ->
                 Tensor [SeqLen, DModel] ExampleExecutor ExampleDType WithGrad ->
                 TMat VocabSize DModel ExampleExecutor ExampleDType WithGrad ->
                 (1 _ : Seq DModel DModel ExampleExecutor ExampleDType WithGrad) ->
@@ -351,7 +351,7 @@ generateTextL emb pe headW body seed genLen temperature = do
 
 -- Threads the linear `body` across `nSamples` forwards, accumulating mean bpc.
 partial
-evalBPCL : Embedding VocabSize DModel ExampleExecutor ExampleDType WithGrad ->
+evalBPCL : Linked ExampleExecutor => Embedding VocabSize DModel ExampleExecutor ExampleDType WithGrad ->
            Tensor [SeqLen, DModel] ExampleExecutor ExampleDType WithGrad ->
            TMat VocabSize DModel ExampleExecutor ExampleDType WithGrad ->
            (1 _ : Seq DModel DModel ExampleExecutor ExampleDType WithGrad) ->
@@ -471,7 +471,7 @@ discardModel (MkGptModel _ body _ _) = discard body
 -- Generation runs under withNoGradL (tape-free); bpc matches the original
 -- (no no-grad bracket).
 partial
-finalReportL : Config -> (valIdx : List Int) -> (valLen : Nat) ->
+finalReportL : Linked ExampleExecutor => Config -> (valIdx : List Int) -> (valLen : Nat) ->
                (trainIdx : List Int) -> (trainLen : Nat) -> Nat -> (1 _ : Model) ->
                L IO (Either ReplayError ())
 finalReportL cfg valIndices valLen trainIndices trainLen epochsDone (MkGptModel emb body headW pe) = do
@@ -502,8 +502,8 @@ finalReportL cfg valIndices valLen trainIndices trainLen epochsDone (MkGptModel 
   pure (Right ())
 
 partial
-main : IO ()
-main = do
+runExample : Linked ExampleExecutor => IO ()
+runExample = do
   requireMachine {m = ChosenMachine}
   args <- getArgs
   let cfg = parseArgs defaultConfig specs (drop 1 args)
@@ -579,3 +579,6 @@ main = do
         Right () <- finalReportL cfg valIndices valLen trainIndices trainLen epochsDone trained
           | Left err => liftIO1 (die (show err))
         pure ()
+
+main : IO ()
+main = withExampleBackend runExample

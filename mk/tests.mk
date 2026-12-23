@@ -22,10 +22,13 @@
         check-examples test-unit test-unit-idris test test-integration \
         test-e2e test-coverage test-unit-idris-ml \
         test-unit-multi-backend test-unit-multi-backend-linux \
+        test-e2e-backend-load-fallback \
         test-unit-gym test-unit-args \
         test-unit-random \
         test-unit-idris-transformers bench-gym test-unit-examples \
-        test-unit-fmt test-integration-build-ttc-invalidation
+        test-unit-fmt test-integration-build-ttc-invalidation \
+        test-integration-build-backend-packages \
+        test-integration-build-pack-install
 
 # Criterion discovery. Order: explicit CRITERION_PREFIX override, then
 # pkg-config (the nix dev shell + most distros ship criterion.pc), then a
@@ -109,15 +112,15 @@ test-unit-c: $(CRITERION_TEST_SRCS) $(BACKEND_RENAME_H) backend | $(BUILD)
 # Tape on Linux has two matrix-kernel paths: CBLAS when one is found at
 # build time, plain C loops otherwise (backends.mk). A tape run of the C
 # suite checks which one the library links, then reruns the suite on the
-# loops (TAPE_CBLAS=0, its own build tree), so the fallback is held to the
+# loops (TAPE_BLAS=none, its own build tree), so the fallback is held to the
 # same tests as the BLAS path (`tape_blas_parity` pins the tolerance).
 # macOS has only the Accelerate path; an ASan run covers the default one.
-TAPE_LIB_IMPORTS_CBLAS = nm --dynamic --undefined-only $(LIB) | grep --quiet 'cblas_dgemm'
+TAPE_LIB_IMPORTS_CBLAS = nm --dynamic --undefined-only $(BUILD)/libidrisml_tape.$(LIB_EXT) | grep --quiet 'cblas_dgemm'
 ifeq ($(UNAME)-$(PRIMARY)-$(ASAN),Linux-tape-)
-ifeq ($(TAPE_CBLAS),0)
-TAPE_BLAS_PATHS_CHECK = ! $(TAPE_LIB_IMPORTS_CBLAS)
+ifeq ($(TAPE_BLAS),none)
+TAPE_BLAS_PATHS_CHECK = ! nm --dynamic --undefined-only $(BUILD)/libidrisml_tape.$(LIB_EXT) | grep --quiet 'cblas_'
 else ifneq ($(filter -DTAPE_HAVE_CBLAS,$(tape_CFLAGS)),)
-TAPE_BLAS_PATHS_CHECK = $(TAPE_LIB_IMPORTS_CBLAS) && $(MAKE) TAPE_CBLAS=0 test-unit-c
+TAPE_BLAS_PATHS_CHECK = $(TAPE_LIB_IMPORTS_CBLAS) && $(MAKE) TAPE_BLAS=none test-unit-c
 else
 TAPE_BLAS_PATHS_CHECK = @echo "test-unit-c: no CBLAS found at build time; tape ran its C-loop path only"
 endif
@@ -207,7 +210,7 @@ else
 # needs nix glibc 2.42 → "GLIBC_ABI_DT_X86_64_PLT not found" at runtime.
 COV_CLANG ?= clang
 COV_CLANGXX ?= clang++
-COV_CC_OVERRIDES := tape_CC=$(COV_CLANG) torch_CC=$(COV_CLANGXX) mlx_CC=$(COV_CLANGXX) LINK_CC=$(COV_CLANGXX) TEST_CC=$(COV_CLANG) SHARED_CC=$(COV_CLANG)
+COV_CC_OVERRIDES := tape_CC=$(COV_CLANG) torch_CC=$(COV_CLANGXX) mlx_CC=$(COV_CLANGXX) TEST_CC=$(COV_CLANG) SHARED_CC=$(COV_CLANG)
 # The wrapped clang injects nix hardening's -D_FORTIFY_SOURCE=2, but coverage
 # is -O0 (see COV_CFLAGS note), so glibc features.h fires `#warning
 # _FORTIFY_SOURCE requires compiling with optimization` once per TU. Fortify
@@ -395,11 +398,11 @@ bench-rank3-broadcast: $(BACKENDS_DIR)/bench_rank3_broadcast.cpp | $(BUILD)
 # above the C boundary (Scheme wrap / Idris autograd / typeclass
 # dispatch). Requires the libidrisml dylib at $(LIB), which depends on
 # `make backend BACKEND=torch TORCH_DEVICE=mps`.
-bench-rank3-broadcast-wrapped: $(BACKENDS_DIR)/bench_rank3_broadcast_wrapped.cpp $(LIB) | $(BUILD)
+bench-rank3-broadcast-wrapped: $(BACKENDS_DIR)/bench_rank3_broadcast_wrapped.cpp backend | $(BUILD)
 	$(torch_CC) $(torch_CFLAGS) -I$(BACKENDS_DIR) \
 		-o $(BUILD)/bench_rank3_broadcast_wrapped \
 		$(BACKENDS_DIR)/bench_rank3_broadcast_wrapped.cpp \
-		-L$(BUILD) -lidrisml -Wl,-rpath,$(BUILD) \
+		-L$(BUILD) -lidrisml_torch -lidrisml -Wl,-rpath,$(BUILD) \
 		$(torch_LDFLAGS_$(UNAME))
 	@echo "--- bench_rank3_broadcast_wrapped: device=cpu ---"
 	./$(BUILD)/bench_rank3_broadcast_wrapped cpu
@@ -417,17 +420,17 @@ print-torch:
 check-examples: install
 	@for f in $(EXAMPLE_SRC)/Example/*.idr; do \
 		mod=$$(basename "$$f" .idr); \
+		backend_flags=""; \
 		case "$$mod" in \
-			Transfer|MlxStreamDemo) \
-				echo "Skipping Example.$$mod (cross-backend: names non-linked devices, so it only compiles under a multi-backend BACKEND — checked via its own target)"; \
-				continue ;; \
+			DTypePitch|ExecutorCore|MlxStreamDemo|PrecisionDemo|Transfer) \
+				backend_flags="$(IDRIS_ALL_BACKEND_FLAGS)" ;; \
 			IndexOps) \
 				echo "Skipping Example.$$mod (torch-only: targsort returns I64, no Compatible instance on tape/mlx — checked via example-index-ops)"; \
 				continue ;; \
 		esac; \
 		slug=$$(echo "$$mod" | tr 'A-Z' 'a-z'); \
 		echo "Building Example.$$mod..."; \
-		$(IDRIS2) $(IDRIS_FLAGS) --build-dir $(BUILD) -o "check-$$slug" "$$f" || exit 1; \
+		$(IDRIS2) $(IDRIS_FLAGS) $$backend_flags --build-dir $(BUILD) -o "check-$$slug" "$$f" || exit 1; \
 	done
 	@echo "All examples type-check."
 
@@ -436,6 +439,29 @@ check-examples: install
 # way examples are, without its own ttc being rebuilt. Needs only idris2.
 test-integration-build-ttc-invalidation:
 	@MAKE="$(MAKE)" bash scripts/test-ttc-invalidation.sh
+
+# Build test for the backend packages: a fixture program whose ipkg depends
+# on idris-ml and idris-ml-tape alone builds and runs on tape, and one that
+# names MlxExecutor with the same dependencies fails to elaborate. Needs
+# tape's library, so it skips cleanly where BACKEND leaves tape out. Not yet
+# in the `test-integration` aggregator, whose CI coverage check needs a CI
+# step for it.
+ifneq ($(filter tape,$(BACKEND_LIST)),)
+test-integration-build-backend-packages: install
+	@IDRIS2_LOCAL=$(IDRIS2_LOCAL) bash scripts/test-backend-package-fixtures.sh $(LIB) $(BUILD)/libidrisml_tape.$(LIB_EXT)
+else
+test-integration-build-backend-packages:
+	@echo "skipped: test-integration-build-backend-packages needs tape in BACKEND; have BACKEND=$(BACKEND)"
+endif
+
+# End-to-end test of the packages under pack: `pack install idris-ml
+# idris-ml-tape` runs their preinstall hooks and installs the libraries, and
+# a fixture program built by `pack build`, which copies tape's library in its
+# postbuild line, trains on tape. Needs pack and the network for cJSON. Not
+# yet in the `test-integration` aggregator, whose CI coverage check needs a
+# CI step for it.
+test-integration-build-pack-install:
+	@bash scripts/test-pack-install.sh
 
 # Unit test layer — see docs/develop/testing-taxonomy.md.
 #
@@ -546,9 +572,9 @@ test-coverage: test-coverage-gap-probe test-coverage-backend
 # complete). pack-built artifacts land in packages/idris-ml/build/
 # next to the ipkg; the libidrisml.dylib needs to ride alongside
 # the executable for the FFI to resolve at runtime.
-test-unit-idris-ml: backend $(TESTCONFIG_IDR) $(HWCONFIG_IDR) $(HWDEVICES_IDR) $(MLCONFIG_IDR)
+test-unit-idris-ml: backend $(TESTCONFIG_IDR)
 	cd packages/idris-ml && pack --no-prompt build idris-ml-tests.ipkg
-	cp $(LIB) packages/idris-ml/build/exec/test_app/
+	cp $(LIBS) packages/idris-ml/build/exec/test_app/
 	./packages/idris-ml/build/exec/test
 
 # Multi-backend Idris tests — adds Test.TransferMlx (cross-backend
@@ -575,9 +601,9 @@ test-unit-multi-backend:
 # Sub-target invoked by test-unit-multi-backend under BACKEND=torch,tape,mlx
 # so $(LIB) / $(TESTCONFIG_IDR) all resolve in the multi-link
 # set's tree, not the outer make's BACKEND context.
-_test-unit-multi-backend-build: $(TESTCONFIG_IDR) $(HWCONFIG_IDR) $(HWDEVICES_IDR)
+_test-unit-multi-backend-build: $(TESTCONFIG_IDR)
 	cd packages/idris-ml && pack --no-prompt build idris-ml-tests-multi.ipkg
-	cp $(LIB) packages/idris-ml/build/exec/test-multi_app/
+	cp $(LIBS) packages/idris-ml/build/exec/test-multi_app/
 	./packages/idris-ml/build/exec/test-multi
 
 # The cross-backend suites' tape and torch cases, without mlx, so a
@@ -587,11 +613,25 @@ _test-unit-multi-backend-build: $(TESTCONFIG_IDR) $(HWCONFIG_IDR) $(HWDEVICES_ID
 test-unit-multi-backend-linux:
 	$(MAKE) BACKEND=tape,torch install
 	$(MAKE) BACKEND=tape,torch _test-unit-multi-backend-linux-build
+	$(MAKE) BACKEND=tape,torch test-e2e-backend-load-fallback
 
-_test-unit-multi-backend-linux-build: $(TESTCONFIG_IDR) $(HWCONFIG_IDR) $(HWDEVICES_IDR)
+_test-unit-multi-backend-linux-build: $(TESTCONFIG_IDR)
 	cd packages/idris-ml && pack --no-prompt build idris-ml-tests-multi-linux.ipkg
-	cp $(LIB) packages/idris-ml/build/exec/test-multi-linux_app/
+	cp $(LIBS) packages/idris-ml/build/exec/test-multi-linux_app/
 	./packages/idris-ml/build/exec/test-multi-linux
+
+# The guarded backend loader, end to end: a program that uses tape and
+# torch, run from a copy of its `_app` directory with `libidrisml_torch`
+# deleted, still runs its tape part and gets `Nothing` from `loadTorch`
+# instead of stopping before `main`. Runs under any BACKEND: where torch
+# is not built its library is simply absent. CI reaches it through
+# test-unit-multi-backend-linux, whose build has the real torch library.
+LOAD_FALLBACK_DIR := packages/idris-ml/src/Test/e2e
+LOAD_FALLBACK_BUILD := $(CURDIR)/$(BUILD)/load-fallback
+test-e2e-backend-load-fallback: install
+	cd $(LOAD_FALLBACK_DIR) && $(IDRIS2) --build-dir $(LOAD_FALLBACK_BUILD) -p contrib -p linear -p elab-util $(IDRIS_JSON_PKGS) -p idris-random -p idris-ml -p idris-ml-tape -p idris-ml-torch -o load-fallback LoadFallback.idr
+	cp $(LIBS) $(LOAD_FALLBACK_BUILD)/exec/load-fallback_app/
+	bash scripts/test-backend-load-fallback.sh $(LOAD_FALLBACK_BUILD)/exec/load-fallback
 
 # Idris tests for idris-gym package (pure Idris, no backend required).
 # Tests ipkg shares sourcedir with the library ipkg (colocated under
@@ -630,10 +670,10 @@ TRANSFORMERS_TEST_FIXTURES := \
 	$(HF_MODELS_DIR)/google/bert_uncased_L-2_H-128_A-2/model.safetensors \
 	$(HF_MODELS_DIR)/distilgpt2/model.safetensors
 
-test-unit-idris-transformers: backend $(HWCONFIG_IDR) $(HWDEVICES_IDR) $(MLCONFIG_IDR) $(IDRIS_TRANSFORMERS_TESTCONFIG_IDR) $(TRANSFORMERS_TEST_FIXTURES)
+test-unit-idris-transformers: backend $(IDRIS_TRANSFORMERS_TESTCONFIG_IDR) $(TRANSFORMERS_TEST_FIXTURES)
 	cd packages/idris-transformers && pack --no-prompt install-deps idris-transformers-tests.ipkg
 	cd packages/idris-transformers && pack --no-prompt build idris-transformers-tests.ipkg
-	cp $(LIB) packages/idris-transformers/build/exec/idris-transformers-test_app/
+	cp $(LIBS) packages/idris-transformers/build/exec/idris-transformers-test_app/
 	$(STDBUF) ./packages/idris-transformers/build/exec/idris-transformers-test
 
 # Microbench for idris-gym hot paths (RNG, Blackjack obs, env step+observe).
@@ -649,7 +689,7 @@ bench-gym:
 # Unit tests for idris-ml-examples (runs moved Test.Generate).
 # Tests ipkg shares sourcedir with the library ipkg (colocated under
 # src/Test/), built via pack so hedgehog resolves cleanly.
-test-unit-examples: backend $(BUILDCONFIG_IDR) $(HWCONFIG_IDR) $(HWDEVICES_IDR) $(MLCONFIG_IDR)
+test-unit-examples: backend $(BUILDCONFIG_IDR)
 	cd packages/idris-ml-examples && pack --no-prompt build idris-ml-examples-tests.ipkg
-	cp $(LIB) packages/idris-ml-examples/build/exec/idris-ml-examples-test_app/
+	cp $(LIBS) packages/idris-ml-examples/build/exec/idris-ml-examples-test_app/
 	$(STDBUF) ./packages/idris-ml-examples/build/exec/idris-ml-examples-test

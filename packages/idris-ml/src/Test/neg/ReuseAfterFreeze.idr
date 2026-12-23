@@ -13,6 +13,8 @@ module ReuseAfterFreeze
 import Control.Linear.LIO
 import Data.Linear
 
+import Ml.Executor.Tape
+
 import Ml.Executor
 import Ml.GradMode
 import Ml.Nn.Linear

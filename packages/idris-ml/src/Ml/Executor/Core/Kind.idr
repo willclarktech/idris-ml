@@ -28,17 +28,17 @@ Executor = Type
 -- Linked — backend-linkage capability
 --
 -- Empty capability marker, sibling to `Compatible (device, dtype)`.
--- `Linked ex` declares "device `d`'s backend is compiled into this
--- `libidrisml`." Instances are NOT hardcoded here — they're emitted by
--- the generated `HwConfig` module from the build's `BACKEND` list, so a
--- torch-only build has no `Linked (MlxExecutor _)` instance and `MlxExecutor`
--- becomes unspellable at any constructor carrying the `Linked ex =>`
--- constraint. This is the compile-time *linkage* half of device
+-- `Linked ex` declares "device `ex`'s backend library is loaded." No
+-- top-level instance exists for a built-in backend: each backend's
+-- `with…` (`withTape`, `withTorch`, `withMlx`) brings its instance into
+-- scope, and needs the token only its `load…` makes, so code that names
+-- `MlxExecutor` at a constructor carrying `Linked ex =>` without loading
+-- mlx does not type-check. This is the *linkage* half of device
 -- availability; the runtime *hardware-presence* half is EAFP (attempt
 -- construction, catch the backend's exception). See
 -- `docs/develop/device-availability-gating.md`.
 --
--- Linkage is per-backend, not per-hardware-variant: a torch build admits
+-- Linkage is per-backend, not per-hardware-variant: `withTorch` admits
 -- every `TorchExecutor hw` (TCpu / TMps / TCuda n) at the type level; whether
 -- the MPS chip or `cuda:n` actually exists is the runtime question.
 ----------------------------------------------------------------------

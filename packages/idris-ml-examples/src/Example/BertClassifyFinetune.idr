@@ -176,14 +176,14 @@ Model = BertForSequenceClassificationState
           ExampleExecutor ExampleDType WithGrad
 
 -- Build a single Tensor [SeqLen] from a Vect of token-ID Doubles.
-mkIdsTensor : Vect SeqLen Double -> IO (Tensor [SeqLen] ExampleExecutor ExampleDType WithGrad)
+mkIdsTensor : Linked ExampleExecutor => Vect SeqLen Double -> IO (Tensor [SeqLen] ExampleExecutor ExampleDType WithGrad)
 mkIdsTensor xs = ioRerun (\_ =>
   let raw = bulkToTensor {ex=ExampleExecutor} {dt=ExampleDType}
                          (VArray (map SArray xs))
   in tinput1d {n=SeqLen} raw)
 
 -- One-hot Tensor [NumClasses] from a class label.
-oneHotTensor : Nat -> IO (Tensor [NumClasses] ExampleExecutor ExampleDType WithGrad)
+oneHotTensor : Linked ExampleExecutor => Nat -> IO (Tensor [NumClasses] ExampleExecutor ExampleDType WithGrad)
 oneHotTensor lbl = ioRerun (\_ =>
   let oneHot : Vect NumClasses Double
       oneHot = case lbl of
@@ -196,7 +196,7 @@ oneHotTensor lbl = ioRerun (\_ =>
 
 -- Per-example forward + cross-entropy → scalar Tensor loss, threading the
 -- (linear) model single-owner through hfBertSeqClassifyForwardL.
-exampleLossL : (1 _ : Model) -> FtExample
+exampleLossL : Linked ExampleExecutor => (1 _ : Model) -> FtExample
             -> L IO {use = 1} (LPair (!* (Tensor [] ExampleExecutor ExampleDType WithGrad)) Model)
 exampleLossL model ex = do
   (ids, pos, typ) <- liftIO1 (do ids <- mkIdsTensor ex.inputIds
@@ -230,7 +230,7 @@ sumScalars op acc (x :: xs) = do
 -- Mean cross-entropy over a batch, fine-grained: thread the model through each
 -- example's forward, accumulate the (ω) losses, mean-reduce, return the rebuilt
 -- model. `fitSupervised` owns the fused step.
-batchLossL : (1 _ : Model) -> Vect BatchSize FtExample
+batchLossL : Linked ExampleExecutor => (1 _ : Model) -> Vect BatchSize FtExample
           -> L IO {use = 1} (LPair (!* (Either Void (Tensor [] ExampleExecutor ExampleDType WithGrad))) Model)
 batchLossL model batch = do
   (MkBang losses # model') <- foldExamples model (toList batch) []
@@ -248,7 +248,7 @@ batchLossL model batch = do
       foldExamples model' rest (l :: acc)
 
 -- Greedy-argmax classification, threading the model.
-predictClassL : (1 _ : Model) -> Vect SeqLen Double -> L IO {use = 1} (LPair (!* Nat) Model)
+predictClassL : Linked ExampleExecutor => (1 _ : Model) -> Vect SeqLen Double -> L IO {use = 1} (LPair (!* Nat) Model)
 predictClassL model ids = do
   (idsT, pos, typ) <- liftIO1 (do idsT <- mkIdsTensor ids
                                   pos  <- mkIdsTensor posVect
@@ -276,7 +276,7 @@ discardModel (MkBertForSeqClassify _ _) = pure ()
 
 -- Held-out accuracy on a fresh batch, threading the trained model under
 -- withNoGradL, then discarding it.
-heldOutReportL : Config -> Double -> Nat -> (1 _ : Model) -> L IO ()
+heldOutReportL : Linked ExampleExecutor => Config -> Double -> Nat -> (1 _ : Model) -> L IO ()
 heldOutReportL cfg finalLoss epochsDone model = do
   evalBatch <- liftIO1 (genBatch 32)
   (MkBang hits # model') <- withNoGradL {ex=ExampleExecutor} (foldEval model (toList evalBatch) 0)
@@ -301,8 +301,8 @@ heldOutReportL cfg finalLoss epochsDone model = do
 
 %default partial
 
-main : IO ()
-main = do
+runExample : Linked ExampleExecutor => IO ()
+runExample = do
   requireMachine {m = ChosenMachine}
   args <- getArgs
   let cfg = parseArgs defaultConfig specs (drop 1 args)
@@ -338,3 +338,6 @@ main = do
     result <- fitSupervised {ex=ExampleExecutor} opt batchLossL stream trainCfg model
     let (MkBang (epochsDone, finalLoss) # trained) = infallible result
     heldOutReportL cfg finalLoss epochsDone trained
+
+main : IO ()
+main = withExampleBackend runExample

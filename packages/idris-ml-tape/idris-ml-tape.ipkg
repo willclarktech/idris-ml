@@ -1,0 +1,16 @@
+package idris-ml-tape
+version = 0.2.1
+
+sourcedir = "src"
+
+preinstall = "bash ../../scripts/pack-preinstall.sh tape"
+
+depends = idris-ml
+
+modules = Ml.Executor.Tape
+        , Ml.Executor.Tape.Core
+        , Ml.Executor.Tape.Linear
+        , Ml.Executor.Tape.Nn
+        , Ml.Executor.Tape.Simple
+        , Ml.Executor.Tape.Training
+        , Ml.Executor.Tape.Transfer

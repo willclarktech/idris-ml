@@ -6,10 +6,10 @@ import Data.List
 import Data.Vect
 import System
 
+import Ml
 import Ml.Checkpoint
 import Ml.Compat.Random
 import Ml.Fit
-import Ml.Simple
 import Ml.Train
 
 import BuildConfig
@@ -28,7 +28,7 @@ record Model where
 
 -- Top-level `Init` derivation (see Example.Lstm for the recurrent migration
 -- shape): kept out of the inline `runInitL` to dodge the ambiguity-depth limit.
-mkModel : Init Model
+mkModel : Linked Ex => Init Model
 mkModel = do
   cell <- gru {i = 1} {o = 4}
   head <- linear {i = 4} {o = 1}
@@ -53,7 +53,7 @@ patternSeqs = map (patternSeq . (+ 3) . finToNat) (Data.Vect.Fin.range {len = Nu
 -- Loss
 ----------------------------------------------------------------------
 
-scalar1 : Double -> IO (Tensor [1] Ex F WithGrad)
+scalar1 : Linked Ex => Double -> IO (Tensor [1] Ex F WithGrad)
 scalar1 x = retypeGrad <$> tensor {dims = [1]} (FromVect [x])
 
 sumLosses : List (Tensor [] Ex F WithGrad) -> IO (Tensor [] Ex F WithGrad)
@@ -68,7 +68,7 @@ sumLosses (x :: xs) = go x xs
 -- Per-sequence loss, fine-grained (see Example.Rnn): thread the linear cell one
 -- timestep at a time through recurStep, applying the ω head + BCE, summing
 -- forward, returning the mean beside the final cell.
-seqLossL : Linear 4 1 Ex F WithGrad -> (1 _ : Gru 1 4 Ex F WithGrad) ->
+seqLossL : Linked Ex => Linear 4 1 Ex F WithGrad -> (1 _ : Gru 1 4 Ex F WithGrad) ->
            (List Double, List Double) ->
            L IO {use = 1} (LPair (!* (Tensor [] Ex F WithGrad)) (Gru 1 4 Ex F WithGrad))
 seqLossL head cell0 (is, os) = go (recurReset cell0) Nothing 0 (zip is os)
@@ -94,7 +94,7 @@ seqLossL head cell0 (is, os) = go (recurReset cell0) Nothing 0 (zip is os)
       go cell' acc' (S cnt) rest
 
 -- Linear-resource epoch step, fine-grained (see Example.Rnn).
-recurEpochL : Optimizer Ex -> EpochStep Void Model (Vect NumSeqs (List Double, List Double))
+recurEpochL : Linked Ex => Optimizer Ex -> EpochStep Void Model (Vect NumSeqs (List Double, List Double))
 recurEpochL opt (MkModel cell head) seqs = do
   (MkBang seqLs # cellFinal) <- foldSeqs head cell (toList seqs) []
   d <- liftIO1 $ do
@@ -142,8 +142,8 @@ specs = [ Arg "--lr" (\v, c => { lr := cast v } c)
 
 %default partial
 
-main : IO ()
-main = do
+runExample : Linked Ex => IO ()
+runExample = do
   requireMachine {m = ChosenMachine}
   args <- getArgs
   let cfg = parseArgs defaultConfig specs (drop 1 args)
@@ -176,3 +176,6 @@ main = do
                                       , ("loss", show finalLoss)
                                       , ("seed", show cfg.seed)
                                       ]
+
+main : IO ()
+main = withExampleBackend runExample

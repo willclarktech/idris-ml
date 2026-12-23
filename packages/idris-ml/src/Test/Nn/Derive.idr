@@ -48,7 +48,7 @@ mkLin pfx = do
   b <- param {ex} {dt} {dims = [o]}    (pfx ++ ".bias")   (Const 0.0)
   pure (MkLinear w b)
 
-mkComposite : IO (Composite 2 3 2 TestExecutor TestDType WithGrad)
+mkComposite : Linked TestExecutor => IO (Composite 2 3 2 TestExecutor TestDType WithGrad)
 mkComposite = do
   bias <- param {ex = TestExecutor} {dt = TestDType} {dims = [3]} "bias" (Const 0.0)
   hd   <- mkLin {i = 2} {o = 3} "head"
@@ -73,7 +73,7 @@ namesOf = sort . mapMaybe paramName
 -- The derived `gparams` must collect exactly the leaf params across all
 -- four field shapes (bare Tensor, plain layer, Vect-of-layers, nested
 -- record) — set membership, not order.
-derivedGparamsExact : IO Bool
+derivedGparamsExact : Linked TestExecutor => IO Bool
 derivedGparamsExact = do
   comp <- mkComposite
   let got = namesOf (gparams comp)
@@ -83,7 +83,7 @@ derivedGparamsExact = do
 -- The derived `gcastGrad` is a pure phantom retype: round-tripping
 -- WithGrad -> NoGrad -> WithGrad must leave the param set untouched and
 -- typecheck at every shape.
-derivedGcastRoundtrips : IO Bool
+derivedGcastRoundtrips : Linked TestExecutor => IO Bool
 derivedGcastRoundtrips = do
   comp <- mkComposite
   let inf  = gcastGrad {g' = NoGrad} comp
@@ -92,5 +92,5 @@ derivedGcastRoundtrips = do
         (namesOf (gparams inf) == expectedNames && namesOf (gparams back) == expectedNames)
 
 export
-tests : List (IO Bool)
+tests : Linked TestExecutor => List (IO Bool)
 tests = [derivedGparamsExact, derivedGcastRoundtrips]

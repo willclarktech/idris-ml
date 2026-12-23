@@ -116,7 +116,7 @@ readAllParamNames = do
                    rest <- go end (i + 1)
                    pure (name :: rest)
 
-testConstructorRegistersHfNames : IO Bool
+testConstructorRegistersHfNames : Linked TestExecutor => IO Bool
 testConstructorRegistersHfNames = do
   -- The param registry accumulates across all prior tests in this
   -- process; take the count BEFORE we construct and slice off only
@@ -159,7 +159,7 @@ testConstructorRegistersHfNames = do
 -- must visit exactly the leaf params the HF catalogue lists — proving
 -- the generated cascade is correct. `gparams` reads the model's own
 -- handles, so it's robust to the shared C registry.
-testDerivedGparamsMatchesCatalogue : IO Bool
+testDerivedGparamsMatchesCatalogue : Linked TestExecutor => IO Bool
 testDerivedGparamsMatchesCatalogue = do
   m <- hfGpt2Model {ex=TestExecutor} {dt=TestDType} {g=WithGrad}
                    {vocab        = 8}
@@ -213,7 +213,7 @@ testReadGpt2ConfigInnerDefault = do
 ----------------------------------------------------------------------
 
 public export
-suite : List (String, List (IO Bool))
+suite : Linked TestExecutor => List (String, List (IO Bool))
 suite =
   [ ("Transformers.Gpt2 — param name catalogue",
      [ testParamCount

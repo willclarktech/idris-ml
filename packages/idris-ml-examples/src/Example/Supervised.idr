@@ -6,11 +6,11 @@ import Data.List
 import Data.Vect
 import System
 
+import Ml
 import Ml.Checkpoint
 import Ml.Compat.Random
 import Ml.Fit
 import Ml.GradScaler
-import Ml.Simple
 import Ml.Train
 
 import BuildConfig
@@ -62,7 +62,7 @@ specs = [ Arg "--lr" (\v, c => { lr := cast v } c)
 -- Data + loss
 ----------------------------------------------------------------------
 
-mkPair : (Vect 2 Double, Vect 3 Double) ->
+mkPair : Linked Ex => (Vect 2 Double, Vect 3 Double) ->
          IO (Tensor [2] Ex F NoGrad, Tensor [3] Ex F NoGrad)
 mkPair (xv, yv) = do
   x <- tensor {dims=[2]} (FromVect xv)
@@ -74,14 +74,14 @@ mkPair (xv, yv) = do
 -- tensors into the tape, and the per-epoch backward/teardown frees them, so
 -- reusing fixed handles across epochs reads freed memory. Fresh-per-pull
 -- sidesteps that — every epoch's batch is built from new tensors.
-sampleAt : Nat -> IO (Tensor [2] Ex F NoGrad, Tensor [3] Ex F NoGrad)
+sampleAt : Linked Ex => Nat -> IO (Tensor [2] Ex F NoGrad, Tensor [3] Ex F NoGrad)
 sampleAt n = case natToFin n 5 of
   Just i  => mkPair (index i inputsV, index i targetsV)
   Nothing => assert_total $ idris_crash "Supervised.sampleAt: index out of range"
 
 -- Full-batch stream: all 5 points in one batch (b=5), so one optimizer
 -- step per epoch — full-batch GD, matching the reference's reduction.
-buildStream : IO (DataStream (Tensor [5, 2] Ex F NoGrad, Tensor [5, 3] Ex F NoGrad))
+buildStream : Linked Ex => IO (DataStream (Tensor [5, 2] Ex F NoGrad, Tensor [5, 3] Ex F NoGrad))
 buildStream = do
   s <- stream NoShuffle (fromIndexed 5 sampleAt)
   pure (batched {b=5} {i=2} {o=3} s)
@@ -89,7 +89,7 @@ buildStream = do
 -- Linear-resource default loss. Consumes
 -- the model, runs `forward`, returns the scalar loss (banged) beside the
 -- rebuilt model so `fitSupervised` can thread it through the epoch.
-nllLossDefaultL : (1 _ : Linear 2 3 Ex F WithGrad) ->
+nllLossDefaultL : Linked Ex => (1 _ : Linear 2 3 Ex F WithGrad) ->
                   (Tensor [5, 2] Ex F NoGrad, Tensor [5, 3] Ex F NoGrad) ->
                   L IO {use = 1} (LPair (!* (Either ReplayError (Tensor [] Ex F WithGrad)))
                                         (Linear 2 3 Ex F WithGrad))
@@ -137,7 +137,7 @@ evalPredictions predB = do
     pure (if ok then the Nat 1 else 0)
   pure (sum counts)
 
-evalInput : IO (Tensor [5, 2] Ex F NoGrad)
+evalInput : Linked Ex => IO (Tensor [5, 2] Ex F NoGrad)
 evalInput = tensor {dims=[5, 2]} (FromVect flatInputs)
 
 reportResult : Config -> Nat -> Double -> Nat -> IO ()
@@ -158,7 +158,7 @@ reportResult cfg epochsDone finalLoss correct =
 -- (`discard`) — so a stale-alias reuse would be a compile-time error.
 -- `main : IO` re-enters via `run`. (The mixed-precision path below is on the
 -- same linear surface — `ModuleMixed` collapsed onto `L IO` too.)
-runDefault : Config -> Optimizer Ex -> IO (Either ReplayError ())
+runDefault : Linked Ex => Config -> Optimizer Ex -> IO (Either ReplayError ())
 runDefault cfg opt = Control.Linear.LIO.run $ do
   model <- runInitL (linear {i=2} {o=3})
   bs0 <- liftIO1 buildStream
@@ -188,7 +188,7 @@ runDefault cfg opt = Control.Linear.LIO.run $ do
 -- Mixed-precision run, polymorphic over the master dtype. The caller pins
 -- paramDt by the `mkModel` action's result type (Idris can't dispatch types
 -- from a runtime string, so each --param-dtype mode is its own typed call).
-runMixedGeneric : {0 pDt : DType} -> Backend Ex pDt => IsDType pDt =>
+runMixedGeneric : Linked Ex => {0 pDt : DType} -> Backend Ex pDt => IsDType pDt =>
                   Config -> Optimizer Ex ->
                   Init (LinearMixed 2 3 Ex pDt F WithGrad) ->
                   String -> IO ()
@@ -214,20 +214,20 @@ runMixedGeneric cfg opt mkModel modeLabel = Control.Linear.LIO.run $ do
     putStrLn ""
     reportResult cfg epochsDone finalLoss correct
 
-runMixedNative : Config -> Optimizer Ex -> IO ()
+runMixedNative : Linked Ex => Config -> Optimizer Ex -> IO ()
 runMixedNative cfg opt =
   runMixedGeneric cfg opt
     (linearMixed {paramDt=F} {computeDt=F} {i=2} {o=3})
     "Mixed-precision mode: paramDt = computeDt = F (native)"
 
-runMixedF32Master : Config -> Optimizer Ex -> IO ()
+runMixedF32Master : Linked Ex => Config -> Optimizer Ex -> IO ()
 runMixedF32Master cfg opt =
   runMixedGeneric cfg opt
     (linearMixed {paramDt=F32} {computeDt=F} {i=2} {o=3})
     "Mixed-precision mode: paramDt = F32, computeDt = F (f32-master)"
 
-main : IO ()
-main = do
+runExample : Linked Ex => IO ()
+runExample = do
   requireMachine {m = ChosenMachine}
   args <- getArgs
   let cfg = parseArgs defaultConfig specs (drop 1 args)
@@ -248,3 +248,6 @@ main = do
       "f32" => runMixedF32Master cfg opt
       _     => runMixedNative cfg opt
     else runDefault cfg opt >>= either (die . show) pure
+
+main : IO ()
+main = withExampleBackend runExample

@@ -16,7 +16,7 @@ import Test.Config
 --   gate = up = [1,1,1] (sum_2 0.5*1 = 1 per row)
 --   silu(1) = 1/(1+e^-1) = 0.731059; mid = silu(1)*1 = 0.731059
 --   out[j] = sum_3 0.5*0.731059 = 1.096588
-forwardComputes : IO Bool
+forwardComputes : Linked TestExecutor => IO Bool
 forwardComputes = do
   gW <- param {ex=TestExecutor} {dt=TestDType} {dims=[3, 2]} "sg.g" (Const 0.5)
   uW <- param {ex=TestExecutor} {dt=TestDType} {dims=[3, 2]} "sg.u" (Const 0.5)
@@ -29,7 +29,7 @@ forwardComputes = do
   check ("SwiGLU forward (got [" ++ show v0 ++ ", " ++ show v1 ++ "])")
         (abs (v0 - 1.096588) < 1.0e-4 && abs (v1 - 1.096588) < 1.0e-4)
 
-paramsExposed : IO Bool
+paramsExposed : Linked TestExecutor => IO Bool
 paramsExposed = do
   gW <- param {ex=TestExecutor} {dt=TestDType} {dims=[3, 2]} "sp.g" (Const 0.5)
   uW <- param {ex=TestExecutor} {dt=TestDType} {dims=[3, 2]} "sp.u" (Const 0.5)
@@ -38,7 +38,7 @@ paramsExposed = do
   check ("Params (SwiGLU) = gate,up,down (got " ++ show (mapMaybe paramName (params blk)) ++ ")")
         (mapMaybe paramName (params blk) == ["sp.g", "sp.u", "sp.d"])
 
-smartCtorNames : IO Bool
+smartCtorNames : Linked TestExecutor => IO Bool
 smartCtorNames = do
   _ <- runInit $ scoped "mlp" (swiglu {ex=TestExecutor} {dt=TestDType} {g=WithGrad} {hidden=4} {intermediate=8})
   cnt <- getParamCount {ex=TestExecutor}
@@ -49,5 +49,5 @@ smartCtorNames = do
          && ("mlp.swiglu_0.down_proj.weight" `elem` names))
 
 export
-tests : List (IO Bool)
+tests : Linked TestExecutor => List (IO Bool)
 tests = [forwardComputes, paramsExposed, smartCtorNames]

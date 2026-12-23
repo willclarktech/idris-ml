@@ -39,7 +39,7 @@ import Test.Config
 -- Test #1 — adapter_config.json round-trip
 ----------------------------------------------------------------------
 
-configRoundTrip : IO Bool
+configRoundTrip : Linked TestExecutor => IO Bool
 configRoundTrip = do
   dir <- tempPath "idris-ml-l4-cfg-roundtrip"
   let cfg = MkLoraAdapterConfig 8 16.0 (the (List String) ["query", "value"]) "SEQ_CLS"
@@ -100,7 +100,7 @@ nestedRankRefused = do
 -- Verify that the keys written to disk include the peft `base_model.model.`
 -- prefix + `.default.weight` suffix wrap, NOT the bare idris-ml names.
 
-testPeftKeyShape : IO Bool
+testPeftKeyShape : Linked TestExecutor => IO Bool
 testPeftKeyShape = do
   dir <- tempPath "idris-ml-l4-keyshape"
   let cfg = MkLoraAdapterConfig 4 8.0 (the (List String) ["query"]) "SEQ_CLS"
@@ -174,7 +174,7 @@ testNameRemap = do
 --   * a remap load restores the saved value via the registry->on-disk
 --     translation.
 
-testRemapLoad : IO Bool
+testRemapLoad : Linked TestExecutor => IO Bool
 testRemapLoad = do
   path <- tempPath "idris-ml-l4-remap.safetensors"
   let regName = "L4rm.weightA"
@@ -208,7 +208,7 @@ testRemapLoad = do
               pure False
 
 export
-suite : List (String, List (IO Bool))
+suite : Linked TestExecutor => List (String, List (IO Bool))
 suite =
   [ ("Transformers.LoraIO — peft-compatible adapter I/O",
      [ configRoundTrip

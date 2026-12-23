@@ -1,0 +1,16 @@
+package idris-ml-mlx
+version = 0.2.1
+
+sourcedir = "src"
+
+preinstall = "bash ../../scripts/pack-preinstall.sh mlx"
+
+depends = idris-ml
+
+modules = Ml.Executor.Mlx
+        , Ml.Executor.Mlx.Core
+        , Ml.Executor.Mlx.Linear
+        , Ml.Executor.Mlx.Nn
+        , Ml.Executor.Mlx.Simple
+        , Ml.Executor.Mlx.Training
+        , Ml.Executor.Mlx.Transfer

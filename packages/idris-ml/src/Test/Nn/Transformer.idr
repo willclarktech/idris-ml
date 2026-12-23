@@ -25,7 +25,7 @@ allFinite : List Double -> Bool
 allFinite = all (\v => v == v)  -- NaN != NaN
 
 -- A single block preserves [seqLen, dModel] shape and produces finite output.
-blockForwardShape : IO Bool
+blockForwardShape : Linked TestExecutor => IO Bool
 blockForwardShape = do
   blk <- runInit (transformerBlock {ex=TestExecutor} {dt=TestDType} {g=WithGrad} {dModel=4} {numHeads=2} {headDim=2})
   x   <- tensor {ex=TestExecutor} {dt=TestDType} {dims=[3, 4]} (Const 0.5)
@@ -39,7 +39,7 @@ blockForwardShape = do
         (length vs == 12 && allFinite vs)
 
 -- The payoff: blocks stack via Seq like any other Module.
-blocksStackInSeq : IO Bool
+blocksStackInSeq : Linked TestExecutor => IO Bool
 blocksStackInSeq = do
   (b1, b2) <- runInit $ do
     a <- scopedChild "block" (transformerBlock {ex=TestExecutor} {dt=TestDType} {g=WithGrad} {dModel=4} {numHeads=2} {headDim=2})
@@ -56,7 +56,7 @@ blocksStackInSeq = do
          ++ show (length (read12 out)) ++ " vals)")
         (allFinite (read12 out))
 
-paramsCompose : IO Bool
+paramsCompose : Linked TestExecutor => IO Bool
 paramsCompose = do
   blk <- runInit (transformerBlock {ex=TestExecutor} {dt=TestDType} {g=WithGrad} {dModel=4} {numHeads=2} {headDim=2})
   -- attention 4×numHeads(2)=8 + norm1/norm2 (2 each = 4) + ff1/ff2 (2) = 14.
@@ -70,7 +70,7 @@ paramsCompose = do
 -- normals whose *std* equalled that bound, so it ran 1.73× wide.
 -- `attentionParams` orders the heads query, key, value, out_proj, so index 0
 -- is the first query head, `[headDim, dModel]`.
-attentionInitInRange : IO Bool
+attentionInitInRange : Linked TestExecutor => IO Bool
 attentionInitInRange = do
   blk <- runInit $ scoped "ti"
            (transformerBlock {ex=TestExecutor} {dt=TestDType} {g=WithGrad}
@@ -85,5 +85,5 @@ attentionInitInRange = do
         (all (\w => abs w <= bound) ws && any (\w => w /= 0.0) ws)
 
 export
-tests : List (IO Bool)
+tests : Linked TestExecutor => List (IO Bool)
 tests = [blockForwardShape, blocksStackInSeq, paramsCompose, attentionInitInRange]

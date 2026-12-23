@@ -1,56 +1,25 @@
-# mk/genconfig.mk — generated Idris config sources. BuildConfig /
-# TestConfig / HwConfig / HwDevices emitted per (BACKEND, MLX_DEVICE,
-# TORCH_DEVICE) via sed, with stamps so no-op rebuilds skip TTC churn.
+# mk/genconfig.mk — the generated lane modules. BuildConfig (examples) and
+# the two Test.Config modules (idris-ml's and idris-transformers' tests) are
+# emitted per (BACKEND, MLX_DEVICE, TORCH_DEVICE, …) via sed, with a stamp so
+# no-op rebuilds skip TTC churn. No library module is generated: each
+# backend is its own package, and these modules only pick among them.
 
-# Stamp + generated source for the example device/dtype selection.
-# The Selection matrix lives in BuildConfig.idr.in's module docstring;
-# this rule observes PRIMARY + MLX_DEVICE + TORCH_DEVICE and emits the
-# right (ExampleExecutor, ExampleDType) into BuildConfig.idr via sed.
-# The stamp records the active tuple so the generation step only
-# writes the source file when the config actually changes (avoiding
-# TTC churn on no-op rebuilds), mirror of the .backend-stamp pattern.
-BUILDCONFIG_KEY := $(PRIMARY):$(MLX_DEVICE):$(TORCH_DEVICE)
+# The tuple the generated modules depend on. The stamp records it so the
+# generation step only writes a source file when the lane changes
+# (avoiding TTC churn on no-op rebuilds).
+BUILDCONFIG_KEY := $(PRIMARY):$(MLX_DEVICE):$(TORCH_DEVICE):$(HARDWARE_RESOLVED):$(MACHINE_RESOLVED):$(TORCH_DTYPE):$(MLX_DTYPE):$(TAPE_DTYPE)
 BUILDCONFIG_IDR := packages/idris-ml-examples/src/BuildConfig.idr
 BUILDCONFIG_IN  := packages/idris-ml-examples/src/BuildConfig.idr.in
 
-# Generated `Linked` instances for the compiled-in backends. Unlike
-# BuildConfig (one example device/dtype cell), HwConfig emits a variable
-# number of instance blocks — one per backend in BACKEND_LIST — so the
-# recipe appends them to the .in header rather than sed-substituting.
-# Keyed on the whole BACKEND list. Lives in the core library (the Executor
-# barrel re-exports it); git-ignored, regenerated each build.
-HWCONFIG_KEY := $(BACKEND)
-HWCONFIG_IDR := packages/idris-ml/src/Ml/HwConfig.idr
-HWCONFIG_IN  := packages/idris-ml/src/Ml/HwConfig.idr.in
-
-# Generated `builtinExecutors : IO (List SomeExecutor)` — the value-level mirror of
-# HwConfig's `Linked` instances (one `someExecutor` candidate per linked
-# backend's admissible (device, dtype) cells). Lives downstream of `Tensor`
-# (where `someExecutor` is defined), unlike HwConfig which the Executor barrel
-# re-exports upstream. Keyed on the BACKEND list; git-ignored, regenerated.
-HWDEVICES_IDR := packages/idris-ml/src/Ml/HwExecutors.idr
-HWDEVICES_IN  := packages/idris-ml/src/Ml/HwExecutors.idr.in
-
-# Generated library-side `(DefaultExecutor, DefaultDType)` cell — the
-# `Ml.Simple` pin (`Ex`/`F`). Same one-cell sed trick as BuildConfig, but
-# lives in the core library so `import Ml.Simple` works without depending on
-# the examples package. Keyed on the same tuple as BuildConfig; git-ignored,
-# regenerated each build.
-MLCONFIG_IDR := packages/idris-ml/src/Ml/Config.idr
-MLCONFIG_IN  := packages/idris-ml/src/Ml/Config.idr.in
-
-# Generated `TestExecutor` / `TestDType` for the Idris unit test suite. Same
-# template trick as BuildConfig (one cell, sed-substituted from the active
-# PRIMARY × hw-device envs); lives in the test sourcedir (now colocated
-# under src/Test/ alongside the rest of the test files — dual-ipkg pattern,
-# see docs/develop/testing.md). Keyed on the same tuple.
+# Generated `Test.Config` for the Idris unit test suite; lives in the test
+# sourcedir (colocated under src/Test/ — dual-ipkg pattern, see
+# docs/develop/testing.md).
 TESTCONFIG_IDR := packages/idris-ml/src/Test/Config.idr
 TESTCONFIG_IN  := packages/idris-ml/src/Test/Config.idr.in
 
-# Sibling Test.Config for the idris-transformers test ipkg — same template
-# pattern. The two ipkgs can't share a generated module (different sourcedirs),
-# so each gets its own resolved copy keyed on the same (MACHINE, PRIMARY,
-# HARDWARE) tuple.
+# Sibling Test.Config for the idris-transformers test ipkg. The two ipkgs
+# can't share a generated module (different sourcedirs), so each gets its
+# own resolved copy from its own template.
 IDRIS_TRANSFORMERS_TESTCONFIG_IDR := packages/idris-transformers/src/Test/Config.idr
 IDRIS_TRANSFORMERS_TESTCONFIG_IN  := packages/idris-transformers/src/Test/Config.idr.in
 
@@ -65,200 +34,81 @@ IDRIS_TRANSFORMERS_TESTCONFIG_IN  := packages/idris-transformers/src/Test/Config
 $(BUILD)/.buildconfig-stamp: FORCE | $(BUILD)
 	@if [ "$$(cat $@ 2>/dev/null)" != "$(BUILDCONFIG_KEY)" ]; then echo "$(BUILDCONFIG_KEY)" > $@; else touch $@; fi
 
-# Write-if-different: render to `.tmp`, then `cmp` against the existing
-# generated file and `mv` only when content actually differs. Within a
-# single set's reruns this keeps the .idr's mtime stable across re-makes;
-# across sets it correctly bumps mtime when the (device, dtype) changes.
-# The per-set ttc cache then absorbs the cascade — the .idr re-elabs but
-# downstream modules with matching interface hashes don't.
-# BuildConfig/TestConfig generation maps `(MACHINE, PRIMARY, HARDWARE)`
-# tuples to type-level tags substituted into the .in templates. The
-# Preset typeclass then resolves `ExampleExecutor` / `ExampleDType` from
-# `(PrimaryBackend, ChosenHardware)`; the `Provides` typeclass enforces
-# coherence between `ChosenMachine` and `ChosenHardware`. Mismatched
-# combinations fail at example-compile, not silently at runtime.
-#
-# Sed substitutions:
-#   @CHOSEN_MACHINE_TAG@   ← MACHINE_RESOLVED → Idris Machine type
-#   @PRIMARY_BACKEND_TAG@  ← PRIMARY          → Idris Backend type
-#   @CHOSEN_HARDWARE_TAG@  ← HARDWARE_RESOLVED → Idris Hardware type
-#   @PRIMARY@              ← PRIMARY          → string (TestConfig only)
-# Helper: turn (PRIMARY, HARDWARE_RESOLVED) into the concrete Executor
-# type (TapeExecutor / TorchExecutor TCpu / MlxExecutor MGpu / ...) and
-# DType (F64 / F32) per the Preset typeclass's canonical mapping. We
-# emit the resolved type directly into BuildConfig.idr because Idris-2
-# typeclass methods don't unfold during constraint search — using
-# `presetExecutor {b=PrimaryBackend} {h=ChosenHardware}` would leave
-# `UserExecutorTraining (presetExecutor ...)` unresolvable.
-#
-# These mirror the Preset instances in:
-#   * packages/idris-ml/src/Ml/Executor/Tape.idr  (TapeBackend × Cpu)
-#   * packages/idris-ml/src/Ml/Executor/Torch.idr (TorchBackend × Cpu/AppleGpu/Cuda)
-#   * packages/idris-ml/src/Ml/Executor/Mlx.idr   (MlxBackend × Cpu/AppleGpu)
-# Adding a new (Backend, Hardware) Preset means updating BOTH here and
-# the Idris instance.
-#
-# Shared shell snippet: resolve (PRIMARY, HARDWARE_RESOLVED) → ETYPE/DTYPE,
-# then apply the per-backend TORCH/MLX/TAPE_DTYPE overrides. Referenced from
-# all four config recipes (BuildConfig / TestConfig / transformers TestConfig /
-# Ml.Config) so the case-table lives in exactly one place. Each line ends with
-# `\` so the expansion stays one shell command with the trailing `sed`; the
-# caller appends ` \` after `$(GEN_ETYPE_DTYPE)`. Leaves ETYPE/DTYPE set in the
-# shell environment for the caller's sed.
-define GEN_ETYPE_DTYPE
-case "$(PRIMARY)/$(HARDWARE_RESOLVED)" in \
-		tape/cpu)     ETYPE="TapeExecutor";              DTYPE="F64" ;; \
-		torch/cpu)    ETYPE="TorchExecutor TCpu";        DTYPE="F64" ;; \
-		torch/metal)  ETYPE="TorchExecutor TMps";        DTYPE="F32" ;; \
-		torch/cuda)   ETYPE="TorchExecutor (TCuda 0)";   DTYPE="F64" ;; \
-		mlx/cpu)      ETYPE="MlxExecutor MCpu";          DTYPE="F64" ;; \
-		mlx/metal)    ETYPE="MlxExecutor MGpu";          DTYPE="F32" ;; \
-		*)            ETYPE="TapeExecutor";              DTYPE="F64" ;; \
+# Shared shell snippet: resolve the lane from (MACHINE_RESOLVED, PRIMARY,
+# HARDWARE_RESOLVED) and the per-backend dtype overrides. Sets, for the
+# caller's sed:
+#   MTAG        the Idris Machine tag            (MacMSeries, LinuxCpu, …)
+#   BTAG        the backend's BackendLib tag     (TapeBackend, …)
+#   HTAG        the Idris Hardware tag           (Cpu, AppleGpu, Cuda 0)
+#   LANE_TOKEN  the backend's module and loader name (Tape → Ml.Executor.Tape,
+#               loadTape, withTape)
+#   LANE_EX     the lane's executor, spelled out (`TorchExecutor TMps`)
+#   LANE_F      the lane's dtype, spelled out (`F32`), or the <BACKEND>_DTYPE
+#               override
+#   SIMPLE_EX   `Ml.Executor.<B>.Simple.Ex` at the lane's hardware
+#   SIMPLE_F    `Ml.Executor.<B>.Simple.F` at the lane's hardware, or the
+#               override
+# The generated module states `Ex = SIMPLE_EX` and `F = SIMPLE_F` as `Refl`
+# proofs, so a LANE_EX / LANE_F here that disagrees with the backend's
+# `Simple` module fails to compile. The cell is spelled out rather than
+# written as SIMPLE_EX because a module importing the generated one does not
+# import `Simple` (its `Ex` would clash), and Idris cannot unfold a name its
+# importer cannot see.
+# The hardware each backend runs on mirrors its `Preset` instances in
+# packages/idris-ml-<b>/src/Ml/Executor/<B>/Core.idr; a combination with no
+# Preset (tape on metal) fails the generated module's `backendHasPreset`.
+# Each line ends with `\` so the expansion stays one shell command with the
+# caller's trailing `sed`.
+define GEN_LANE
+case "$(MACHINE_RESOLVED)" in \
+		mac-m-series)   MTAG="MacMSeries" ;; \
+		mac-intel)      MTAG="MacIntel" ;; \
+		intel-cuda-*)   MTAG="IntelCuda $$(echo $(MACHINE_RESOLVED) | sed 's/intel-cuda-//')" ;; \
+		linux-cpu)      MTAG="LinuxCpu" ;; \
+		linux-cuda-*)   MTAG="LinuxCuda $$(echo $(MACHINE_RESOLVED) | sed 's/linux-cuda-//')" ;; \
+		*)              MTAG="MacMSeries" ;; \
 	esac; \
-	if [ -n "$(TORCH_DTYPE)" ] && [ "$(PRIMARY)" = "torch" ]; then DTYPE="$(TORCH_DTYPE)"; fi; \
-	if [ -n "$(MLX_DTYPE)"   ] && [ "$(PRIMARY)" = "mlx"   ]; then DTYPE="$(MLX_DTYPE)";   fi; \
-	if [ -n "$(TAPE_DTYPE)"  ] && [ "$(PRIMARY)" = "tape"  ]; then DTYPE="$(TAPE_DTYPE)";  fi;
+	case "$(HARDWARE_RESOLVED)" in \
+		cpu)    HTAG="Cpu" ;;       \
+		metal)  HTAG="AppleGpu" ;;  \
+		cuda)   HTAG="Cuda 0" ;;    \
+		*)      HTAG="Cpu" ;;       \
+	esac; \
+	case "$(PRIMARY)/$(HARDWARE_RESOLVED)" in \
+		torch/cpu)    LANE_TOKEN="Torch"; LANE_HW=" TCpu";       LANE_F="F64" ;; \
+		torch/metal)  LANE_TOKEN="Torch"; LANE_HW=" TMps";       LANE_F="F32" ;; \
+		torch/cuda)   LANE_TOKEN="Torch"; LANE_HW=" (TCuda 0)";  LANE_F="F64" ;; \
+		mlx/cpu)      LANE_TOKEN="Mlx";   LANE_HW=" MCpu";       LANE_F="F64" ;; \
+		mlx/metal)    LANE_TOKEN="Mlx";   LANE_HW=" MGpu";       LANE_F="F32" ;; \
+		*)            LANE_TOKEN="Tape";  LANE_HW="";            LANE_F="F64" ;; \
+	esac; \
+	BTAG="$${LANE_TOKEN}Backend"; \
+	LANE_EX="$${LANE_TOKEN}Executor$${LANE_HW}"; \
+	SIMPLE_EX="Ml.Executor.$${LANE_TOKEN}.Simple.Ex$${LANE_HW}"; \
+	SIMPLE_F="Ml.Executor.$${LANE_TOKEN}.Simple.F$${LANE_HW}"; \
+	OVERRIDE_F=""; \
+	if [ -n "$(TORCH_DTYPE)" ] && [ "$$LANE_TOKEN" = "Torch" ]; then OVERRIDE_F="$(TORCH_DTYPE)"; fi; \
+	if [ -n "$(MLX_DTYPE)"   ] && [ "$$LANE_TOKEN" = "Mlx"   ]; then OVERRIDE_F="$(MLX_DTYPE)";   fi; \
+	if [ -n "$(TAPE_DTYPE)"  ] && [ "$$LANE_TOKEN" = "Tape"  ]; then OVERRIDE_F="$(TAPE_DTYPE)";  fi; \
+	if [ -n "$$OVERRIDE_F" ]; then LANE_F="$$OVERRIDE_F"; SIMPLE_F="$$OVERRIDE_F"; fi;
+endef
+
+# Render template $< into $@ with the lane GEN_LANE resolved. Write-if-
+# different: render to `.tmp`, then `cmp` against the existing generated
+# file and `mv` only when content actually differs, so reruns within one
+# set keep the .idr's mtime stable and the per-set ttc cache warm.
+define RENDER_LANE_MODULE
+	@$(GEN_LANE) \
+	sed "s|@CHOSEN_MACHINE_TAG@|$$MTAG|g; s|@PRIMARY_BACKEND_TAG@|$$BTAG|g; s|@CHOSEN_HARDWARE_TAG@|$$HTAG|g; s|@LANE_TOKEN@|$$LANE_TOKEN|g; s|@LANE_EX@|$$LANE_EX|g; s|@LANE_F@|$$LANE_F|g; s|@SIMPLE_EX@|$$SIMPLE_EX|g; s|@SIMPLE_F@|$$SIMPLE_F|g; s|@PRIMARY@|$(PRIMARY)|g" $< > $@.tmp; \
+	if cmp -s $@.tmp $@ 2>/dev/null; then rm $@.tmp; else mv $@.tmp $@; fi
+	@echo "[$(notdir $@)] MACHINE=$(MACHINE_RESOLVED) PRIMARY=$(PRIMARY) HARDWARE=$(HARDWARE_RESOLVED) → Ex = $$(awk -F' = ' '/^Ex = / { print $$2; exit }' $@) / F = $$(awk -F' = ' '/^F = / { print $$2; exit }' $@)"
 endef
 
 $(BUILDCONFIG_IDR): $(BUILDCONFIG_IN) $(BUILD)/.buildconfig-stamp
-	@case "$(MACHINE_RESOLVED)" in \
-		mac-m-series)   MTAG="MacMSeries" ;; \
-		mac-intel)      MTAG="MacIntel" ;; \
-		intel-cuda-*)   MTAG="IntelCuda $$(echo $(MACHINE_RESOLVED) | sed 's/intel-cuda-//')" ;; \
-		linux-cpu)      MTAG="LinuxCpu" ;; \
-		linux-cuda-*)   MTAG="LinuxCuda $$(echo $(MACHINE_RESOLVED) | sed 's/linux-cuda-//')" ;; \
-		*)              MTAG="MacMSeries" ;; \
-	esac; \
-	case "$(PRIMARY)" in \
-		tape)  BTAG="TapeBackend" ;;  \
-		torch) BTAG="TorchBackend" ;; \
-		mlx)   BTAG="MlxBackend" ;;   \
-		*)     BTAG="TapeBackend" ;;  \
-	esac; \
-	case "$(HARDWARE_RESOLVED)" in \
-		cpu)    HTAG="Cpu" ;;       \
-		metal)  HTAG="AppleGpu" ;;  \
-		cuda)   HTAG="Cuda 0" ;;    \
-		*)      HTAG="Cpu" ;;       \
-	esac; \
-	$(GEN_ETYPE_DTYPE) \
-	sed "s|@CHOSEN_MACHINE_TAG@|$$MTAG|g; s|@PRIMARY_BACKEND_TAG@|$$BTAG|g; s|@CHOSEN_HARDWARE_TAG@|$$HTAG|g; s|@EXAMPLE_EXECUTOR_TYPE@|$$ETYPE|g; s|@EXAMPLE_DTYPE_TYPE@|$$DTYPE|g" $< > $@.tmp; \
-	if cmp -s $@.tmp $@ 2>/dev/null; then rm $@.tmp; else mv $@.tmp $@; fi
-	@echo "[BuildConfig] MACHINE=$(MACHINE_RESOLVED) PRIMARY=$(PRIMARY) HARDWARE=$(HARDWARE_RESOLVED) → ExampleExecutor=$$(awk -F' = ' '/^ExampleExecutor = / { print $$2; exit }' $@) / ExampleDType=$$(awk -F' = ' '/^ExampleDType = / { print $$2; exit }' $@)"
+	$(RENDER_LANE_MODULE)
 
 $(TESTCONFIG_IDR): $(TESTCONFIG_IN) $(BUILD)/.buildconfig-stamp
-	@case "$(MACHINE_RESOLVED)" in \
-		mac-m-series)   MTAG="MacMSeries" ;; \
-		mac-intel)      MTAG="MacIntel" ;; \
-		intel-cuda-*)   MTAG="IntelCuda $$(echo $(MACHINE_RESOLVED) | sed 's/intel-cuda-//')" ;; \
-		linux-cpu)      MTAG="LinuxCpu" ;; \
-		linux-cuda-*)   MTAG="LinuxCuda $$(echo $(MACHINE_RESOLVED) | sed 's/linux-cuda-//')" ;; \
-		*)              MTAG="MacMSeries" ;; \
-	esac; \
-	case "$(PRIMARY)" in \
-		tape)  BTAG="TapeBackend" ;;  \
-		torch) BTAG="TorchBackend" ;; \
-		mlx)   BTAG="MlxBackend" ;;   \
-		*)     BTAG="TapeBackend" ;;  \
-	esac; \
-	case "$(HARDWARE_RESOLVED)" in \
-		cpu)    HTAG="Cpu" ;;       \
-		metal)  HTAG="AppleGpu" ;;  \
-		cuda)   HTAG="Cuda 0" ;;    \
-		*)      HTAG="Cpu" ;;       \
-	esac; \
-	$(GEN_ETYPE_DTYPE) \
-	sed "s|@CHOSEN_MACHINE_TAG@|$$MTAG|g; s|@PRIMARY_BACKEND_TAG@|$$BTAG|g; s|@CHOSEN_HARDWARE_TAG@|$$HTAG|g; s|@EXAMPLE_EXECUTOR_TYPE@|$$ETYPE|g; s|@EXAMPLE_DTYPE_TYPE@|$$DTYPE|g; s|@PRIMARY@|$(PRIMARY)|g" $< > $@.tmp; \
-	if cmp -s $@.tmp $@ 2>/dev/null; then rm $@.tmp; else mv $@.tmp $@; fi
-	@echo "[TestConfig] MACHINE=$(MACHINE_RESOLVED) PRIMARY=$(PRIMARY) HARDWARE=$(HARDWARE_RESOLVED) → TestExecutor=$$(awk -F' = ' '/^TestExecutor = / { print $$2; exit }' $@) / TestDType=$$(awk -F' = ' '/^TestDType = / { print $$2; exit }' $@)"
+	$(RENDER_LANE_MODULE)
 
-# The transformers test ipkg uses the same template as idris-ml's; both
-# resolve to the same content (same active PRIMARY × hw envs). Generated
-# by re-running the same sed substitution against the transformers
-# template — the two .in files stay in sync (mirror copies).
 $(IDRIS_TRANSFORMERS_TESTCONFIG_IDR): $(IDRIS_TRANSFORMERS_TESTCONFIG_IN) $(BUILD)/.buildconfig-stamp
-	@case "$(MACHINE_RESOLVED)" in \
-		mac-m-series)   MTAG="MacMSeries" ;; \
-		mac-intel)      MTAG="MacIntel" ;; \
-		intel-cuda-*)   MTAG="IntelCuda $$(echo $(MACHINE_RESOLVED) | sed 's/intel-cuda-//')" ;; \
-		linux-cpu)      MTAG="LinuxCpu" ;; \
-		linux-cuda-*)   MTAG="LinuxCuda $$(echo $(MACHINE_RESOLVED) | sed 's/linux-cuda-//')" ;; \
-		*)              MTAG="MacMSeries" ;; \
-	esac; \
-	case "$(PRIMARY)" in \
-		tape)  BTAG="TapeBackend" ;;  \
-		torch) BTAG="TorchBackend" ;; \
-		mlx)   BTAG="MlxBackend" ;;   \
-		*)     BTAG="TapeBackend" ;;  \
-	esac; \
-	case "$(HARDWARE_RESOLVED)" in \
-		cpu)    HTAG="Cpu" ;;       \
-		metal)  HTAG="AppleGpu" ;;  \
-		cuda)   HTAG="Cuda 0" ;;    \
-		*)      HTAG="Cpu" ;;       \
-	esac; \
-	$(GEN_ETYPE_DTYPE) \
-	sed "s|@CHOSEN_MACHINE_TAG@|$$MTAG|g; s|@PRIMARY_BACKEND_TAG@|$$BTAG|g; s|@CHOSEN_HARDWARE_TAG@|$$HTAG|g; s|@EXAMPLE_EXECUTOR_TYPE@|$$ETYPE|g; s|@EXAMPLE_DTYPE_TYPE@|$$DTYPE|g; s|@PRIMARY@|$(PRIMARY)|g" $< > $@.tmp; \
-	if cmp -s $@.tmp $@ 2>/dev/null; then rm $@.tmp; else mv $@.tmp $@; fi
-	@echo "[TestConfig:transformers] MACHINE=$(MACHINE_RESOLVED) PRIMARY=$(PRIMARY) HARDWARE=$(HARDWARE_RESOLVED) → TestExecutor=$$(awk -F' = ' '/^TestExecutor = / { print $$2; exit }' $@) / TestDType=$$(awk -F' = ' '/^TestDType = / { print $$2; exit }' $@)"
-
-# Same always-touch logic as the .buildconfig-stamp recipe above; see
-# the comment there for why a content-equal stamp still needs an mtime
-# bump when other backend sets share the generated `.idr` file paths.
-$(BUILD)/.hwconfig-stamp: FORCE | $(BUILD)
-	@if [ "$$(cat $@ 2>/dev/null)" != "$(HWCONFIG_KEY)" ]; then echo "$(HWCONFIG_KEY)" > $@; else touch $@; fi
-
-# Emit one `Linked` instance per backend in BACKEND_LIST, appended to the
-# .in header. Per-backend linkage admits every hardware variant of that
-# backend (runtime presence is the EAFP concern, not this gate).
-# Write-if-different (see BuildConfig rule above for rationale).
-$(HWCONFIG_IDR): $(HWCONFIG_IN) $(BUILD)/.hwconfig-stamp
-	@{ cat $(HWCONFIG_IN); \
-	   for b in $(BACKEND_LIST); do \
-	     case $$b in \
-	       tape)  printf 'public export\nLinked TapeExecutor where\n\n' ;; \
-	       torch) printf 'public export\n{hw : TorchHwDev} -> Linked (TorchExecutor hw) where\n\n' ;; \
-	       mlx)   printf 'public export\n{s : MlxStream} -> Linked (MlxExecutor s) where\n\n' ;; \
-	     esac; \
-	   done; \
-	 } > $@.tmp
-	@if cmp -s $@.tmp $@ 2>/dev/null; then rm $@.tmp; else mv $@.tmp $@; fi
-	@echo "[HwConfig] BACKEND=$(BACKEND) → Linked instances for: $(BACKEND_LIST)"
-
-# Emit `builtinExecutors : IO (List SomeExecutor)` as the concatenation of
-# one `IO (List SomeExecutor)` per linked backend, seeded with `pure []` so
-# the empty BACKEND case is a well-typed `pure []`. Each `someExecutor {ex}
-# {dt}` resolves its Linked / Compatible / HardwareClassed / UserExecutorTape
-# constraints from the instances brought in via `import Executor` / `import
-# Tensor`. torch lists TCpu and TMps, then one `TCuda n` per CUDA device that
-# `cuda_device_count` reports (0 without CUDA), which is why the list is an
-# IO action; EAFP then filters the candidates to what's present.
-$(HWDEVICES_IDR): $(HWDEVICES_IN) $(BUILD)/.hwconfig-stamp
-	@{ cat $(HWDEVICES_IN); \
-	   for b in $(BACKEND_LIST); do \
-	     case $$b in \
-	       torch) printf '||| One torch candidate per CUDA device libtorch counts:\n||| `TCuda 0` .. `TCuda (k - 1)`, none without CUDA.\ntorchCudaExecutors : IO (List SomeExecutor)\ntorchCudaExecutors = do\n  k <- primIO prim__cudaDeviceCountTorch\n  pure $$ if k <= 0 then [] else map cuda [0 .. cast (k - 1)]\n  where\n    cuda : Nat -> SomeExecutor\n    cuda i = someExecutor {ex = TorchExecutor (TCuda i)} {dt = F64}\n\n' ;; \
-	     esac; \
-	   done; \
-	   printf 'public export\nbuiltinExecutors : IO (List SomeExecutor)\nbuiltinExecutors = map concat $$ sequence\n  [ pure []\n'; \
-	   for b in $(BACKEND_LIST); do \
-	     case $$b in \
-	       tape)  printf '  , pure [someExecutor {ex = TapeExecutor} {dt = F64}]\n' ;; \
-	       torch) printf '  , pure [ someExecutor {ex = TorchExecutor TCpu} {dt = F64}\n         , someExecutor {ex = TorchExecutor TMps} {dt = F32} ]\n  , torchCudaExecutors\n' ;; \
-	       mlx)   printf '  , pure [ someExecutor {ex = MlxExecutor MCpu} {dt = F64}\n         , someExecutor {ex = MlxExecutor MGpu} {dt = F32} ]\n' ;; \
-	     esac; \
-	   done; \
-	   printf '  ]\n'; \
-	 } > $@.tmp
-	@if cmp -s $@.tmp $@ 2>/dev/null; then rm $@.tmp; else mv $@.tmp $@; fi
-	@echo "[HwExecutors] BACKEND=$(BACKEND) → builtinExecutors for: $(BACKEND_LIST)"
-
-# Library-side Ml.Config cell — only the (executor, dtype) substitution
-# (no Machine/Hardware/Preset tags; this cell is just the `Ml.Simple` pin).
-# Shares the BuildConfig key + stamp (same active tuple). The ETYPE/DTYPE
-# case mirrors the BuildConfig rule — keep in sync when adding a Preset.
-$(MLCONFIG_IDR): $(MLCONFIG_IN) $(BUILD)/.buildconfig-stamp
-	@$(GEN_ETYPE_DTYPE) \
-	sed "s|@EXAMPLE_EXECUTOR_TYPE@|$$ETYPE|g; s|@EXAMPLE_DTYPE_TYPE@|$$DTYPE|g" $< > $@.tmp; \
-	if cmp -s $@.tmp $@ 2>/dev/null; then rm $@.tmp; else mv $@.tmp $@; fi
-	@echo "[Ml.Config] PRIMARY=$(PRIMARY) HARDWARE=$(HARDWARE_RESOLVED) → DefaultExecutor=$$(awk -F' = ' '/^DefaultExecutor = / { print $$2; exit }' $@) / DefaultDType=$$(awk -F' = ' '/^DefaultDType = / { print $$2; exit }' $@)"
+	$(RENDER_LANE_MODULE)

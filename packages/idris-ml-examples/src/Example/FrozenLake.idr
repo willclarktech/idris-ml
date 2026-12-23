@@ -193,8 +193,8 @@ evalN q (S k) acc = do
 -- Main
 ----------------------------------------------------------------------
 
-main : IO ()
-main = do
+runExample : Linked ExampleExecutor => IO ()
+runExample = do
   requireMachine {m = ChosenMachine}
   args <- getArgs
   let cfg = parseArgs defaultConfig specs (drop 1 args)
@@ -233,3 +233,6 @@ main = do
       putStrLn $ formatResult [("avg_return", show avgReturn),
                                ("epochs", show epochsDone),
                                ("seed", show cfg.seed)]
+
+main : IO ()
+main = withExampleBackend runExample

@@ -1,34 +1,29 @@
-||| Build-time selection of the (Machine, Backend, Hardware) triple the
-||| Idris unit test suite targets. Generated from this template by the
-||| Makefile rule at `Makefile`'s TESTCONFIG_IDR target — observes
-||| `PRIMARY` + `HARDWARE` + `MACHINE` at build time and substitutes the
-||| chosen type tags into this template via sed. Same trick as the
-||| example-side `BuildConfig.idr` and per-build `HwConfig.idr`; the
-||| test ipkg can't import either of those (they live in
-||| `idris-ml-examples` / generated downstream of `Tensor`), so the test
-||| sourcedir gets its own copy.
+||| Build-time selection of the lane the Idris unit test suite runs on.
+||| Generated from this template by `mk/genconfig.mk`, which observes
+||| `PRIMARY` (the first backend in `BACKEND`), `HARDWARE` and `MACHINE` at
+||| build time and substitutes the lane into this template. Same template as
+||| the examples' `BuildConfig.idr`; the test ipkg can't import that (it
+||| lives in `idris-ml-examples`), so the test sourcedir gets its own copy.
 |||
-||| The Executor and DType drop out via the `Preset` typeclass; the
-||| `Provides` constraint enforces that the requested Hardware is
-||| reachable on the chosen Machine. Mismatched combinations fail at
-||| test-compile with clear "no instance Preset …" / "no instance
-||| Provides …" errors.
-|||
-||| Pre-existing unit tests used to pin `{ex=TapeExecutor}` directly,
-||| binding them to the tape backend. Tests now spell `{ex=TestExecutor}`
-||| and resolve to the active primary at build time.
+||| `Ex` / `TestExecutor` and `F` / `TestDType` are the lane's
+||| `Ml.Executor.<Backend>.Simple` cell at the lane's hardware, or a dtype a
+||| `<BACKEND>_DTYPE` override names. The module re-exports the lane's
+||| backend module, so a test names no backend. The `Provides` and
+||| `Preset` checks below reject a hardware the machine or backend lacks at
+||| test-compile.
 |||
 ||| Idris-2 cannot drive type-level selection from a runtime env var —
-||| types are fixed at elaboration. The generated `TestConfig.idr` is in
+||| types are fixed at elaboration. The generated `Test/Config.idr` is in
 ||| `.gitignore`. Do not edit the generated file directly; edit this
 ||| `.in` template instead.
 module Test.Config
 
-import public Ml.Executor
-import public Ml.Executor.Tape
-import public Ml.Executor.Torch
-import public Ml.Executor.Mlx
+import System
+
 import public Ml.BackendLib
+import public Ml.Executor
+import public Ml.Executor.@LANE_TOKEN@
+import Ml.Executor.@LANE_TOKEN@.Simple
 import public Ml.Hardware
 import public Ml.Machine
 import public Ml.Preset
@@ -48,17 +43,37 @@ public export
 TestHardware : Type
 TestHardware = @CHOSEN_HARDWARE_TAG@
 
-||| Test Executor — sed-substituted directly (typeclass methods don't
-||| unfold during constraint search; emit the resolved type so
-||| `UserExecutorTraining TestExecutor` reduces cleanly).
+||| The lane's executor: `Ml.Executor.<Backend>.Simple.Ex` at the lane's
+||| hardware, substituted from `PRIMARY` and `TORCH_DEVICE` / `MLX_DEVICE`.
+public export
+Ex : Type
+Ex = @LANE_EX@
+
+||| The lane's dtype: `Ml.Executor.<Backend>.Simple.F` at the lane's
+||| hardware, or the dtype a `<BACKEND>_DTYPE` override names.
+public export
+F : Type
+F = @LANE_F@
+
+||| `Ex` is the lane's `Simple` executor. The cell is spelled out above
+||| because a module importing this one does not see `Simple`, whose `Ex`
+||| would clash with this one; these proofs keep the two from drifting.
+exIsLaneSimple : Test.Config.Ex = @SIMPLE_EX@
+exIsLaneSimple = Refl
+
+||| `F` is the lane's `Simple` dtype, or the override.
+fIsLaneSimple : Test.Config.F = @SIMPLE_F@
+fIsLaneSimple = Refl
+
+||| The test executor, the lane's `Ex`.
 public export
 TestExecutor : Type
-TestExecutor = @EXAMPLE_EXECUTOR_TYPE@
+TestExecutor = Test.Config.Ex
 
-||| Test DType — sed-substituted directly (same reason).
+||| The test dtype, the lane's `F`.
 public export
 TestDType : Type
-TestDType = @EXAMPLE_DTYPE_TYPE@
+TestDType = Test.Config.F
 
 ||| Lowercase name of the primary backend ("tape" / "torch" / "mlx"),
 ||| as seen at TestConfig generation time. Value-level mirror of the
@@ -77,3 +92,22 @@ machineProvidesHardware = %search
 public export
 backendHasPreset : Preset TestPrimaryBackendTag TestHardware
 backendHasPreset = %search
+
+||| Runs a backend's `load…` and returns its token. When the library, or a
+||| library it depends on, cannot be opened, the program exits 1 with a
+||| message naming the file.
+export
+requireLoaded : (backend : String) -> IO (Maybe lib) -> IO lib
+requireLoaded backend load = do
+  Just lib <- load
+    | Nothing => die ("libidrisml_" ++ backend ++ " could not be opened: it, or a library it needs, is missing beside the executable. Build with " ++ backend ++ " in BACKEND.")
+  pure lib
+
+||| Loads the lane's backend library (`load@LANE_TOKEN@`) and runs `k`
+||| with the `Linked TestExecutor` instance it unlocks. When the library
+||| cannot be opened, the test suite does not run (`requireLoaded`).
+export
+withTestBackend : (Linked TestExecutor => IO a) -> IO a
+withTestBackend k = do
+  lib <- requireLoaded "@PRIMARY@" load@LANE_TOKEN@
+  with@LANE_TOKEN@ lib k

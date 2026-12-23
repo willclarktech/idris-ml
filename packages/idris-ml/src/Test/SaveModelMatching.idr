@@ -31,7 +31,7 @@ readScalar1d t = primItem1d {ex=TestExecutor} t.tensorPtr 0
 -- saved name should be restored; the unsaved one stays at 99.0.
 -- ---------------------------------------------------------------
 
-saveMatchingExactNameTest : IO Bool
+saveMatchingExactNameTest : Linked TestExecutor => IO Bool
 saveMatchingExactNameTest = do
   path <- tempPath "idris-ml-l2-savematch-exact.safetensors"
   -- Register two params with distinct names and known values.
@@ -59,7 +59,7 @@ saveMatchingExactNameTest = do
 -- adapter params and exclude the unrelated backbone weight.
 -- ---------------------------------------------------------------
 
-saveBySuffixesPicksAdaptersTest : IO Bool
+saveBySuffixesPicksAdaptersTest : Linked TestExecutor => IO Bool
 saveBySuffixesPicksAdaptersTest = do
   path <- tempPath "idris-ml-l2-savematch-suffixes.safetensors"
   -- A backbone weight + two LoRA-style adapter params (matches the
@@ -92,7 +92,7 @@ saveBySuffixesPicksAdaptersTest = do
 -- guard so the LoRA adapter-save path can early-error cleanly.
 -- ---------------------------------------------------------------
 
-emptyMatchFailsTest : IO Bool
+emptyMatchFailsTest : Linked TestExecutor => IO Bool
 emptyMatchFailsTest = do
   path <- tempPath "idris-ml-l2-savematch-empty.safetensors"
   ok <- saveModelMatching {ex=TestExecutor} path (\_ => False)
@@ -106,7 +106,7 @@ emptyMatchFailsTest = do
 -- worked example.
 -- ---------------------------------------------------------------
 
-freezeGroupBySuffixSmokeTest : IO Bool
+freezeGroupBySuffixSmokeTest : Linked TestExecutor => IO Bool
 freezeGroupBySuffixSmokeTest = do
   opt <- sgd {ex=TestExecutor} 0.1 defaultOpts
   _ <- tparam1dConst {ex=TestExecutor} {dt=TestDType} {n=1} "L2.freeze.x.lora_A" 0.0
@@ -119,7 +119,7 @@ freezeGroupBySuffixSmokeTest = do
   check "freezeGroup / unfreezeGroup by suffix run without error" True
 
 export
-tests : List (IO Bool)
+tests : Linked TestExecutor => List (IO Bool)
 tests =
   [ saveMatchingExactNameTest
   , saveBySuffixesPicksAdaptersTest

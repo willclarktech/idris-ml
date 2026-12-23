@@ -14,7 +14,7 @@ import Test.Config
 
 -- weight [3,2] = rows [1,2],[3,4],[5,6]; tokens [0,2] → flattened
 -- [row0, row2] = [1,2,5,6].
-lookupForward : IO Bool
+lookupForward : Linked TestExecutor => IO Bool
 lookupForward = do
   w <- param {ex=TestExecutor} {dt=TestDType} {dims=[3, 2]} "et.w"
             (FromVect [1.0, 2.0, 3.0, 4.0, 5.0, 6.0])
@@ -25,14 +25,14 @@ lookupForward = do
   check ("Embedding lookup flattens rows (got " ++ show vs ++ ")")
         (vs == [1.0, 2.0, 5.0, 6.0])
 
-paramExposed : IO Bool
+paramExposed : Linked TestExecutor => IO Bool
 paramExposed = do
   w <- param {ex=TestExecutor} {dt=TestDType} {dims=[3, 2]} "ep.w" (Const 0.0)
   let emb = the (Embedding 3 2 TestExecutor TestDType WithGrad) (MkEmbedding w)
   check "Params (Embedding) exposes weight"
         (mapMaybe paramName (params emb) == ["ep.w"])
 
-smartCtorName : IO Bool
+smartCtorName : Linked TestExecutor => IO Bool
 smartCtorName = do
   _ <- runInit $ scoped "tok" (embedding {ex=TestExecutor} {dt=TestDType} {g=WithGrad} {vocab=5} {embedDim=4})
   cnt <- getParamCount {ex=TestExecutor}
@@ -41,5 +41,5 @@ smartCtorName = do
         ("tok.embedding_0.weight" `elem` names)
 
 export
-tests : List (IO Bool)
+tests : Linked TestExecutor => List (IO Bool)
 tests = [lookupForward, paramExposed, smartCtorName]

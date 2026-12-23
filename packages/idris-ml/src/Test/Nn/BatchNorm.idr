@@ -16,7 +16,7 @@ import Test.Config
 -- Eval mode with running mean=0, var=1, gamma=1, beta=0:
 --   out = (x - 0)/sqrt(1 + 1e-5) * 1 + 0 ≈ x.
 -- channels=2, spatialDim=1 → i = o = 2; x = [3, 4].
-evalUsesRunningStats : IO Bool
+evalUsesRunningStats : Linked TestExecutor => IO Bool
 evalUsesRunningStats = do
   g <- param  {ex=TestExecutor} {dt=TestDType} {dims=[2]} "bn.g" (Const 1.0)
   b <- param  {ex=TestExecutor} {dt=TestDType} {dims=[2]} "bn.b" (Const 0.0)
@@ -30,7 +30,7 @@ evalUsesRunningStats = do
   check ("eval BatchNorm ≈ identity with default stats (got [" ++ show v0 ++ ", " ++ show v1 ++ "])")
         (abs (v0 - 3.0) < 1.0e-3 && abs (v1 - 4.0) < 1.0e-3)
 
-paramsAreGammaBeta : IO Bool
+paramsAreGammaBeta : Linked TestExecutor => IO Bool
 paramsAreGammaBeta = do
   g <- param  {ex=TestExecutor} {dt=TestDType} {dims=[2]} "bp.g" (Const 1.0)
   b <- param  {ex=TestExecutor} {dt=TestDType} {dims=[2]} "bp.b" (Const 0.0)
@@ -40,7 +40,7 @@ paramsAreGammaBeta = do
   check ("Params (BatchNorm) = gamma,beta only (got " ++ show (mapMaybe paramName (params bn)) ++ ")")
         (mapMaybe paramName (params bn) == ["bp.g", "bp.b"])
 
-smartCtorNames : IO Bool
+smartCtorNames : Linked TestExecutor => IO Bool
 smartCtorNames = do
   _ <- runInit $ scoped "net" (batchNorm {ex=TestExecutor} {dt=TestDType} {g=WithGrad} {channels=4} {spatialDim=1})
   cnt <- getParamCount {ex=TestExecutor}
@@ -52,7 +52,7 @@ smartCtorNames = do
 -- them, but save/load MUST persist them (they hold trained statistics).
 -- This roundtrip drives the running stats off their 0/1 init in training
 -- mode, saves, then loads into a fresh model and checks the stats came back.
-bufferRoundtrip : IO Bool
+bufferRoundtrip : Linked TestExecutor => IO Bool
 bufferRoundtrip = do
   path <- tempPath "idris-ml-bn-buffer-roundtrip.safetensors"
   -- Trained model: run training-mode forwards so running stats diverge.
@@ -81,5 +81,5 @@ bufferRoundtrip = do
   pure (r0 && r1 && r2 && r3)
 
 export
-tests : List (IO Bool)
+tests : Linked TestExecutor => List (IO Bool)
 tests = [evalUsesRunningStats, paramsAreGammaBeta, smartCtorNames, bufferRoundtrip]

@@ -1,6 +1,8 @@
 /* Backend meta surface — mlx.
  *
  *   - backend_name              "mlx"
+ *   - idrisml_init              1: the library opened and its dependencies
+ *                               resolved, which is all the loader checks.
  *   - backend_reset_for_eval    tape_reset + re-anchor each param as
  *                               an OP_CONST entry so backward sees the
  *                               (now-cleared-grad) params on the next
@@ -24,6 +26,10 @@ extern "C" void param_clear(void);
 
 extern "C" const char* backend_name(void) {
 	return "mlx";
+}
+
+extern "C" int idrisml_init(void) {
+	return 1;
 }
 
 /* See backend.h: explicit pre-exit cleanup. No-op on mlx today —

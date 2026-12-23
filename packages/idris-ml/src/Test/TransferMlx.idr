@@ -1,7 +1,7 @@
 ||| Tests for `toExecutor` that need mlx: the hops through mlx, and the
 ||| F32 round-trip across both GPUs, which skips on a host without MPS.
 |||
-||| Requires a build that links tape, torch and mlx on macOS:
+||| Requires the tape, torch and mlx libraries, so macOS:
 |||
 |||     make test-unit-multi-backend     # BACKEND=torch,tape,mlx
 |||
@@ -12,6 +12,9 @@ module Test.TransferMlx
 import Data.Vect
 
 import Ml.Executor
+import Ml.Executor.Mlx
+import Ml.Executor.Tape
+import Ml.Executor.Torch
 import Ml.Tensor
 import Test.Harness
 
@@ -87,7 +90,7 @@ roundtripF32Smoke = do
 ||| Every transfer case, in the order the macOS suite has always run
 ||| them; the tape and torch-on-CPU ones come from `Test.Transfer`.
 export
-tests : List (IO Bool)
+tests : Linked (TorchExecutor TCpu) => List (IO Bool)
 tests =
   [ intraTapeSmoke
   , intraTorchHwSmoke

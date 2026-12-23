@@ -14,8 +14,8 @@
 # it ran concurrently — `rm -rf $(BUILD)/ttc-*` deleting build dirs
 # mid-elaboration (observed: install-gym/install-core dying with no
 # output inside example-checkpoint-demo under MAKEFLAGS=-j2).
-.PHONY: install-random install-core install-gym install-transformers \
-        install-notebook install-examples install-test-harness install \
+.PHONY: install-random install-core install-backend-packages install-gym \
+        install-transformers install-notebook install-examples install-test-harness install \
         check-idris-ml check-gym check-transformers check-idris check
 
 # Install idris-random to local prefix. A leaf: `depends = base` only, and
@@ -23,8 +23,21 @@
 install-random: $(BUILD)/.library-cache-stamp
 	@cd packages/idris-random && IDRIS2_PREFIX=$(IDRIS2_LOCAL) $(IDRIS2) --build-dir $(CURDIR)/$(BUILD)/ttc-idris-random --install idris-random.ipkg > $(CURDIR)/$(BUILD)/ttc-idris-random-install.log 2>&1 || { tail -40 $(CURDIR)/$(BUILD)/ttc-idris-random-install.log; exit 1; }
 
-install-core: install-random backend $(HWCONFIG_IDR) $(HWDEVICES_IDR) $(MLCONFIG_IDR) $(BUILD)/.library-cache-stamp
+install-core: install-random backend $(BUILD)/.library-cache-stamp
 	@cd packages/idris-ml && IDRIS2_PREFIX=$(IDRIS2_LOCAL) $(IDRIS2) --build-dir $(CURDIR)/$(BUILD)/ttc-idris-ml --install idris-ml.ipkg > $(CURDIR)/$(BUILD)/ttc-idris-ml-install.log 2>&1 || { tail -40 $(CURDIR)/$(BUILD)/ttc-idris-ml-install.log; exit 1; }
+
+# Install the three backend packages (idris-ml-tape, idris-ml-torch,
+# idris-ml-mlx) to the local prefix, whatever BACKEND lists: their Idris
+# modules build on every host, since a backend's own library is opened at
+# runtime by its loader, not at build time. The examples and test ipkgs,
+# whose generated lane module imports whichever backend the lane names,
+# depend on all three; BACKEND decides which backend libraries are built and
+# which `-p idris-ml-<b>` flags IDRIS_FLAGS passes.
+install-backend-packages: install-core
+	@for b in $(BACKEND_PACKAGES); do \
+	  log=$(CURDIR)/$(BUILD)/ttc-$$b-install.log; \
+	  (cd packages/$$b && IDRIS2_PREFIX=$(IDRIS2_LOCAL) $(IDRIS2) --build-dir $(CURDIR)/$(BUILD)/ttc-$$b --install $$b.ipkg) > $$log 2>&1 || { tail -40 $$log; exit 1; }; \
+	done
 
 # Install gym to local prefix
 install-gym: install-random $(BUILD)/.library-cache-stamp
@@ -56,11 +69,11 @@ install-transformers: install-core
 	done
 
 # Install notebook prelude to local prefix
-install-notebook: install-core install-transformers
+install-notebook: install-backend-packages install-transformers
 	@cd packages/idris-ml-notebook && IDRIS2_PREFIX=$(IDRIS2_LOCAL) $(IDRIS2) --build-dir $(CURDIR)/$(BUILD)/ttc-idris-ml-notebook --install idris-ml-notebook.ipkg > $(CURDIR)/$(BUILD)/ttc-idris-ml-notebook-install.log 2>&1 || { tail -40 $(CURDIR)/$(BUILD)/ttc-idris-ml-notebook-install.log; exit 1; }
 
 # Install idris-ml-examples as a library (needed by its test harness)
-install-examples: install-core install-gym install-transformers $(BUILDCONFIG_IDR)
+install-examples: install-backend-packages install-gym install-transformers $(BUILDCONFIG_IDR)
 	@cd packages/idris-ml-examples && IDRIS2_PREFIX=$(IDRIS2_LOCAL) $(IDRIS2) --build-dir $(CURDIR)/$(BUILD)/ttc-idris-ml-examples --install idris-ml-examples.ipkg > $(CURDIR)/$(BUILD)/ttc-idris-ml-examples-install.log 2>&1 || { tail -40 $(CURDIR)/$(BUILD)/ttc-idris-ml-examples-install.log; exit 1; }
 
 # Install the shared test harness (Test.Harness) used by every package's
@@ -76,7 +89,7 @@ install-test-harness:
 # Install all Idris packages locally. install-test-harness is NOT
 # in the chain — pack lazily installs idris-test the first time
 # any tests ipkg references it.
-install: install-random install-core install-gym install-transformers install-notebook install-examples
+install: install-random install-core install-backend-packages install-gym install-transformers install-notebook install-examples
 
 # Type-check the idris-ml core library only. Fastest single-package
 # gate. The `check` aggregator below is the daily-driver default.

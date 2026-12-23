@@ -16,13 +16,13 @@ import Test.Harness
 import Test.Config
 
 -- Small NTM: 4 memory slots × width 3, hidden 8, in/out 2.
-mkNtm : IO (Ntm 4 3 8 2 2 TestExecutor TestDType WithGrad)
+mkNtm : Linked TestExecutor => IO (Ntm 4 3 8 2 2 TestExecutor TestDType WithGrad)
 mkNtm = runInit (ntm {n=4} {m=3} {h=8} {i=2} {o=2})
 
-inp2 : IO (Tensor [2] TestExecutor TestDType WithGrad)
+inp2 : Linked TestExecutor => IO (Tensor [2] TestExecutor TestDType WithGrad)
 inp2 = retypeGrad <$> tensor {ex=TestExecutor} {dt=TestDType} {dims=[2]} (Const 0.5)
 
-stepCarriesState : IO Bool
+stepCarriesState : Linked TestExecutor => IO Bool
 stepCarriesState = do
   nt0 <- mkNtm
   x   <- inp2
@@ -36,7 +36,7 @@ stepCarriesState = do
   check ("NTM forward finite + memory state carried (got " ++ show v1 ++ ", " ++ show v2 ++ ")")
         (v1 == v1 && v2 == v2 && abs (v1 - v2) > 1.0e-9)  -- v==v rejects NaN
 
-resetRestores : IO Bool
+resetRestores : Linked TestExecutor => IO Bool
 resetRestores = do
   nt0 <- mkNtm
   x   <- inp2
@@ -52,14 +52,14 @@ resetRestores = do
   check ("NTM recurReset restores first-step output (got " ++ show vA ++ " vs " ++ show vR ++ ")")
         (abs (vA - vR) < 1.0e-9)
 
-paramsCompose : IO Bool
+paramsCompose : Linked TestExecutor => IO Bool
 paramsCompose = do
   nt0 <- mkNtm
   -- controller LSTM (6) + 3 heads (2 each) + memory_init (1) + read_out (1) = 14.
   check ("Params (Ntm) composes sub-layers (got " ++ show (length (params nt0)) ++ ")")
         (length (params nt0) == 14)
 
-smartCtorNames : IO Bool
+smartCtorNames : Linked TestExecutor => IO Bool
 smartCtorNames = do
   _ <- mkNtm
   cnt <- getParamCount {ex=TestExecutor}
@@ -71,7 +71,7 @@ smartCtorNames = do
 -- NoGrad-from-birth: `ntm {g=NoGrad}` builds every learnable param tape-free
 -- (controller + heads weakened via their grad-poly sub-ctors; memInit weakened
 -- directly; the iro read-out is a NoGrad state constant).
-noGradConstructs : IO Bool
+noGradConstructs : Linked TestExecutor => IO Bool
 noGradConstructs = do
   nt <- runInit (ntm {ex=TestExecutor} {dt=TestDType} {n=4} {m=3} {h=8} {i=2} {o=2} {g=NoGrad})
   let flags = the (List Int) (map (\p => primRequiresGrad {ex=TestExecutor} p.paramPtr) (params nt))
@@ -79,5 +79,5 @@ noGradConstructs = do
         (all (== 0) flags)
 
 export
-tests : List (IO Bool)
+tests : Linked TestExecutor => List (IO Bool)
 tests = [stepCarriesState, resetRestores, paramsCompose, smartCtorNames, noGradConstructs]

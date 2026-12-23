@@ -6,12 +6,13 @@ import Data.List
 import Data.Vect
 import System
 
+import BuildConfig
 import Example.Reinforce
 import Gym.ClassicControl.CartPole
 import Gym.Vector
+import Ml
 import Ml.Compat.Random
 import Ml.Rng
-import Ml.Simple
 import Ml.Train
 import Random.Source
 import Test.Harness
@@ -27,7 +28,7 @@ testMaxSteps = 20
 ||| what makes the parity assertion meaningful (the init values
 ||| themselves don't matter). Mirrors the example's `Policy` MLP
 ||| (4 -> 128 -> tanh -> 2) on the `Nn`/`runInit` surface.
-mkModel : IO Policy
+mkModel : Linked Ex => IO Policy
 mkModel = do
   srand 12345  -- deterministic init for parity reproducibility
   runInit $ do
@@ -69,7 +70,7 @@ initState = MkCP 0 0 0 0
 ||| Stage 1 parity: batched with N=1 must produce identical
 ||| per-episode total reward to a single sequential rollout, given
 ||| matched decisions and initial state.
-testParityN1 : IO Bool
+testParityN1 : Linked Ex => IO Bool
 testParityN1 = do
   model <- mkModel
   rngSeq <- replayRng "fake decisions" [] [] (fakeDecisions testMaxSteps 0)
@@ -92,7 +93,7 @@ testParityN1 = do
 ||| Stage 2 parity: batched with N=2 over two desynchronized decision
 ||| sequences produces per-env total rewards matching individual sequential
 ||| rollouts. Catches isolation bugs between envs in the batched code.
-testParityN2 : IO Bool
+testParityN2 : Linked Ex => IO Bool
 testParityN2 = do
   model <- mkModel
   let ds1 = fakeDecisions testMaxSteps 0
@@ -124,7 +125,7 @@ testParityN2 = do
 ||| A recording one decision short of an episode: the rollout stops at the
 ||| draw past its end with the fixture's `RanOut ChoiceDraws`, rather than
 ||| stepping the env on a stand-in action.
-testShortRolloutStops : IO Bool
+testShortRolloutStops : Linked Ex => IO Bool
 testShortRolloutStops = do
   model <- mkModel
   rng   <- replayRng "three decisions" [] [] [0, 1, 0]
@@ -140,7 +141,7 @@ testShortRolloutStops = do
 
 ||| The same short recording through training: `runTrainSeq` returns the
 ||| `ReplayError` instead of results, so `main` has no results line to print.
-testShortTrainingStops : IO Bool
+testShortTrainingStops : Linked Ex => IO Bool
 testShortTrainingStops = do
   rng     <- replayRng "three decisions" [] [] [0, 1, 0]
   opt     <- adam 0.001 defaultOpts
@@ -153,7 +154,7 @@ testShortTrainingStops = do
     Right results => check ("training on a short recording returned results " ++ show results) False
 
 export
-tests : List (IO Bool)
+tests : Linked Ex => List (IO Bool)
 tests =
   [ testParityN1
   , testParityN2

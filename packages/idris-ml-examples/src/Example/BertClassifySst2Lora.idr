@@ -172,13 +172,13 @@ posVect = arangeSeqLen
 typeVect : Vect SeqLen Double
 typeVect = replicate SeqLen 0.0
 
-mkIdsTensor : Vect SeqLen Double -> IO (Tensor [SeqLen] ExampleExecutor ExampleDType WithGrad)
+mkIdsTensor : Linked ExampleExecutor => Vect SeqLen Double -> IO (Tensor [SeqLen] ExampleExecutor ExampleDType WithGrad)
 mkIdsTensor xs = ioRerun (\_ =>
   let raw = bulkToTensor {ex=ExampleExecutor} {dt=ExampleDType}
                          (VArray (map SArray xs))
   in tinput1d {n=SeqLen} raw)
 
-mkMaskTensor : Vect SeqLen Double
+mkMaskTensor : Linked ExampleExecutor => Vect SeqLen Double
             -> IO (Tensor [SeqLen, SeqLen] ExampleExecutor ExampleDType WithGrad)
 mkMaskTensor posMask = do
   let flat  = toAttentionMask2d {seqLen=SeqLen} posMask
@@ -194,7 +194,7 @@ mkMaskTensor posMask = do
       let b' = prim__setDouble b off v
       in fillBuf b' (off + 1) rest
 
-oneHotTensor : Nat -> IO (Tensor [NumClasses] ExampleExecutor ExampleDType WithGrad)
+oneHotTensor : Linked ExampleExecutor => Nat -> IO (Tensor [NumClasses] ExampleExecutor ExampleDType WithGrad)
 oneHotTensor lbl = ioRerun (\_ =>
   let oneHot : Vect NumClasses Double
       oneHot = case lbl of
@@ -207,7 +207,7 @@ oneHotTensor lbl = ioRerun (\_ =>
 -- Forward with the LoRA adapters threaded in. The frozen backbone `model` is
 -- read-only (ω); the trained `adapters` are threaded single-owner via
 -- hfBertSeqClassifyForwardWithLoraL.
-forwardOneLoraL : Model -> (1 _ : Adapters) -> PaddedExample
+forwardOneLoraL : Linked ExampleExecutor => Model -> (1 _ : Adapters) -> PaddedExample
                -> L IO {use = 1} (LPair (!* (Tensor [NumClasses] ExampleExecutor ExampleDType WithGrad)) Adapters)
 forwardOneLoraL model adapters (ids, mask, _) = do
   (idsT, posT, typT, mskT) <-
@@ -227,7 +227,7 @@ forwardOneLoraL model adapters (ids, mask, _) = do
         {numClasses=NumClasses} {r=LoraR}
         model adapters idsT posT typT (Just mskT)
 
-exampleLossL : Model -> (1 _ : Adapters) -> PaddedExample
+exampleLossL : Linked ExampleExecutor => Model -> (1 _ : Adapters) -> PaddedExample
             -> L IO {use = 1} (LPair (!* (Tensor [] ExampleExecutor ExampleDType WithGrad)) Adapters)
 exampleLossL model adapters ex@(_, _, label) = do
   (MkBang logits # adapters') <- forwardOneLoraL model adapters ex
@@ -238,7 +238,7 @@ exampleLossL model adapters ex@(_, _, label) = do
 discardAdapters : (1 _ : Adapters) -> L IO ()
 discardAdapters (MkBertLoraAdapters _ _ _ _) = pure ()
 
-sumScalars : Tensor [] ExampleExecutor ExampleDType WithGrad
+sumScalars : Linked ExampleExecutor => Tensor [] ExampleExecutor ExampleDType WithGrad
           -> List (Tensor [] ExampleExecutor ExampleDType WithGrad)
           -> IO (Tensor [] ExampleExecutor ExampleDType WithGrad)
 sumScalars acc []        = pure acc
@@ -246,7 +246,7 @@ sumScalars acc (x :: xs) = do
   acc' <- tadd acc x
   sumScalars acc' xs
 
-epochLoraL : NativeOptimizer ExampleExecutor
+epochLoraL : Linked ExampleExecutor => NativeOptimizer ExampleExecutor
           -> (batchSize : Nat) -> Model -> (1 _ : Adapters) -> List PaddedExample
           -> L IO {use = 1} (LPair (!* Double) Adapters)
 epochLoraL opt batchSize model adapters items = go adapters 0.0 0 items
@@ -271,14 +271,14 @@ epochLoraL opt batchSize model adapters items = go adapters 0.0 0 items
                        trainStep opt meanLoss)
       go adapters' (accLoss + v) (S nBatches) rest
 
-predictClassL : Model -> (1 _ : Adapters) -> PaddedExample -> L IO {use = 1} (LPair (!* Nat) Adapters)
+predictClassL : Linked ExampleExecutor => Model -> (1 _ : Adapters) -> PaddedExample -> L IO {use = 1} (LPair (!* Nat) Adapters)
 predictClassL model adapters ex = do
   (MkBang logits # adapters') <- forwardOneLoraL model adapters ex
   let v0 = primItem1d {ex=ExampleExecutor} logits.tensorPtr 0
       v1 = primItem1d {ex=ExampleExecutor} logits.tensorPtr 1
   pure1 (MkBang (if v0 >= v1 then the Nat 0 else 1) # adapters')
 
-heldOutAccuracyL : Model -> (1 _ : Adapters) -> List PaddedExample -> L IO {use = 1} (LPair (!* Double) Adapters)
+heldOutAccuracyL : Linked ExampleExecutor => Model -> (1 _ : Adapters) -> List PaddedExample -> L IO {use = 1} (LPair (!* Double) Adapters)
 heldOutAccuracyL model adapters items = withNoGradL {ex=ExampleExecutor} $ do
   (MkBang nh # adapters') <- go adapters items 0 0
   let (n, hits) = nh
@@ -310,8 +310,8 @@ capAt n xs = take n xs
 
 %default partial
 
-main : IO ()
-main = do
+runExample : Linked ExampleExecutor => IO ()
+runExample = do
   argv <- getArgs
   let cfg = parseArgs defaultConfig specs (drop 1 argv)
   srand cfg.seed
@@ -410,3 +410,6 @@ main = do
             if ok
               then putStrLn $ "Saved LoRA adapter to " ++ cfg.saveAdapter
               else putStrLn $ "WARNING: failed to save adapter to " ++ cfg.saveAdapter
+
+main : IO ()
+main = withExampleBackend runExample

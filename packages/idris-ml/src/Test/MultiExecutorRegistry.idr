@@ -13,7 +13,7 @@
 ||| `param_register_return` symbol — link-aliased to the *primary*
 ||| backend — so it landed in tape's registry instead of torch's.
 |||
-||| Requires a build that links tape and torch:
+||| Requires the tape and torch libraries:
 |||
 |||     make test-unit-multi-backend-linux     # BACKEND=tape,torch
 |||
@@ -24,6 +24,8 @@ module Test.MultiExecutorRegistry
 import Data.Vect
 
 import Ml.Executor
+import Ml.Executor.Tape
+import Ml.Executor.Torch
 import Ml.Tensor
 import Test.Harness
 
@@ -31,7 +33,7 @@ import Test.Harness
 ||| count grows by exactly one while tape's count is unchanged —
 ||| proving the two registries are independent and that registration
 ||| dispatches on the type-level device, not the link-time primary.
-registryIsolation : IO Bool
+registryIsolation : Linked (TorchExecutor TCpu) => IO Bool
 registryIsolation = do
   tapeBefore  <- getParamCount {ex=TapeExecutor}
   torchBefore <- getParamCount {ex=TorchExecutor TCpu}
@@ -44,7 +46,7 @@ registryIsolation = do
 
 ||| The mirror direction: a tape param must not appear in torch's
 ||| registry either.
-registryIsolationTape : IO Bool
+registryIsolationTape : Linked TapeExecutor => IO Bool
 registryIsolationTape = do
   tapeBefore  <- getParamCount {ex=TapeExecutor}
   torchBefore <- getParamCount {ex=TorchExecutor TCpu}
@@ -56,7 +58,7 @@ registryIsolationTape = do
   pure (ok1 && ok2)
 
 export
-tests : List (IO Bool)
+tests : Linked TapeExecutor => Linked (TorchExecutor TCpu) => List (IO Bool)
 tests =
   [ registryIsolation
   , registryIsolationTape

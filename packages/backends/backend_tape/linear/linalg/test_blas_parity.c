@@ -3,7 +3,7 @@
  * ([64,784] @ [784,256]).
  *
  * Tape has two paths for these kernels: CBLAS (Accelerate on macOS, a
- * CBLAS found at build time on Linux) and plain C loops (`TAPE_CBLAS=0`).
+ * CBLAS found at build time on Linux) and plain C loops (`TAPE_BLAS=none`).
  * `make BACKEND=tape test-unit-c` on Linux runs this suite through both,
  * so each path is held to the same bound and the two cannot drift apart.
  *

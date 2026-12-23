@@ -1,6 +1,6 @@
 # Backend packages: the backend list as a set of dependencies
 
-**Status: design proposal, carried out by the steps in [Migration](#6-migration).** The symbol gate and the library's export list (step 2) are in the tree, though no CI step runs the gate yet; the library is not yet split. This note settles what the split would look like and what it would cost, so the layout can be judged before anything is restructured.
+**Status: design proposal, carried out by the steps in [Migration](#6-migration).** Steps 1 to 8 are in the tree: each backend is its own library and its own Idris package, `idris-ml` builds from a clean clone, and each package's `preinstall` hook builds its library for `pack install`. No CI step runs the symbol gate or the module-prefix gate yet. This note settles what the split would look like and what it would cost, so the layout can be judged before anything is restructured.
 
 **Guiding principle: additive.** Adding a backend adds API and never changes or removes any. Every choice below is tested against that rule, and the table in [Additivity check](#additivity-check) lists the result for each one. No backend is privileged: tape is a backend package like torch and mlx, so the rule holds for every backend, including the first one a program adds.
 

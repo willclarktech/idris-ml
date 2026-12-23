@@ -20,8 +20,8 @@ tape_CFLAGS := -DACCELERATE_NEW_LAPACK
 tape_LDFLAGS_Darwin := -framework Accelerate
 # TAPE_HAVE_CBLAS gates every cblas_* call in tape; without it the
 # kernels run plain C loops. macOS always has it (Accelerate). On Linux,
-# TAPE_CBLAS (config.mk) picks: `auto` defines it when a CBLAS is found
-# here, `0` forces the C loops so the fallback stays tested.
+# TAPE_BLAS (config.mk) picks: `auto` defines it when a CBLAS is found
+# here, `none` forces the C loops so the fallback stays tested.
 #
 # Linux lookup order: pkg-config's openblas.pc first (the nix dev shell
 # ships it) so the include + lib paths are explicit — the coverage
@@ -32,7 +32,7 @@ tape_LDFLAGS_Darwin := -framework Accelerate
 TAPE_CBLAS_PROBE = $(shell printf '\043include <cblas.h>\nint main(void) { double x = 0; cblas_dscal(1, 2.0, &x, 1); return 0; }\n' | $(tape_CC) -x c - -o /dev/null $(1) >/dev/null 2>&1 && echo '$(1)')
 ifeq ($(UNAME),Darwin)
 tape_CFLAGS += -DTAPE_HAVE_CBLAS
-else ifneq ($(TAPE_CBLAS),0)
+else ifneq ($(TAPE_BLAS),none)
 TAPE_BLAS_LIBS := $(shell pkg-config --libs openblas 2>/dev/null)
 ifneq ($(strip $(TAPE_BLAS_LIBS)),)
 tape_CFLAGS += $(shell pkg-config --cflags openblas 2>/dev/null)
@@ -41,6 +41,15 @@ TAPE_BLAS_LIBS := $(firstword $(foreach lib,-lopenblas -lcblas -lblas,$(call TAP
 endif
 ifneq ($(strip $(TAPE_BLAS_LIBS)),)
 tape_CFLAGS += -DTAPE_HAVE_CBLAS
+endif
+endif
+ifeq ($(UNAME)-$(TAPE_BLAS),Linux-auto)
+ifeq ($(filter -DTAPE_HAVE_CBLAS,$(tape_CFLAGS)),)
+ifeq ($(MAKELEVEL),0)
+ifneq ($(filter tape,$(BACKEND_LIST)),)
+$(shell echo 'idris-ml-tape: no CBLAS found, building without BLAS (slower Adam updates); install libopenblas-dev and rebuild to use it' >&2)
+endif
+endif
 endif
 endif
 # The BLAS path the matrix kernels take, recorded on perf-log rows.
@@ -168,8 +177,15 @@ mlx_LDFLAGS_Darwin := -L$(MLX_LIB) -lmlx -Wl,-rpath,$(MLX_LIB) -framework Accele
 # when mlx isn't in BACKEND_LIST.
 mlx_LDFLAGS_Linux :=
 
-# Final dylib path — one file, all listed backends in it, primary aliases.
+# The libraries: `libidrisml` holds the core files and needs libc and libm
+# alone; each backend in BACKEND_LIST gets its own `libidrisml_<b>`, linked
+# against `libidrisml`. An Idris program loads the core at startup (its `C:`
+# declarations name it) and each backend library when it calls that
+# backend's `load…`, so every built library is copied into each `_app`
+# directory (LIBS).
 LIB := $(BUILD)/libidrisml.$(LIB_EXT)
+BACKEND_LIBS := $(foreach b,$(BACKEND_LIST),$(BUILD)/libidrisml_$(b).$(LIB_EXT))
+LIBS := $(LIB) $(BACKEND_LIBS)
 
 # Primary backend's rename header, for the C tools and tests that link
 # against the dylib by the primary's names (bench_ops, the Criterion
@@ -236,23 +252,15 @@ TRAINING_ADAPTER_BACKENDS := $(sort $(SHARED_BACKENDS_param_registry) \
                                     $(SHARED_BACKENDS_ffi_shims) \
                                     $(SHARED_BACKENDS_dtype_streamed))
 
-# Per-backend object outputs. All three backends now live entirely under
-# their backend_<b>/ trees — no `backend_<b>.{c,cpp}` monoliths to compile.
-# Backends that haven't been modularized yet would fall through this
-# filter-out and pick up a monolithic `backend_<b>.o` via the compile
-# rule below; today the list is empty.
-BACKEND_OBJS := $(foreach b,$(filter-out tape torch mlx,$(BACKEND_LIST)),$(BUILD)/backend_$(b).o)
-
-# Pull in each backend's modular .o set when that backend is in BACKEND_LIST.
-ifneq ($(filter tape,$(BACKEND_LIST)),)
-  BACKEND_OBJS += $(BACKEND_TAPE_OBJS)
-endif
-ifneq ($(filter torch,$(BACKEND_LIST)),)
-  BACKEND_OBJS += $(BACKEND_TORCH_OBJS)
-endif
-ifneq ($(filter mlx,$(BACKEND_LIST)),)
-  BACKEND_OBJS += $(BACKEND_MLX_OBJS)
-endif
+# Per-backend object outputs, one list per backend library
+# (`BACKEND_OBJS_<b>`). All three backends live entirely under their
+# backend_<b>/ trees. A backend that hasn't been modularized would pick up
+# a monolithic `backend_<b>.o` via the compile rule below; today there is
+# none. BACKEND_OBJS, the union, is defined below SAFETENSORS_OBJS.
+BACKEND_OBJS_tape  := $(BACKEND_TAPE_OBJS)
+BACKEND_OBJS_torch := $(BACKEND_TORCH_OBJS)
+BACKEND_OBJS_mlx   := $(BACKEND_MLX_OBJS)
+$(foreach b,$(filter-out tape torch mlx,$(BACKEND_LIST)),$(eval BACKEND_OBJS_$(b) := $(BUILD)/backend_$(b).o))
 
 # Per-backend compile template — generates a rule for each backend's
 # backend_<b>.o file. Each backend uses its own CC + CFLAGS + rename
@@ -340,11 +348,12 @@ endef
 $(foreach b,$(BACKEND_LIST),$(eval $(call shared_training_compile_rule,$(b))))
 
 # Per-TU object selection. For each shared/training/<TU>.c, link the .o
-# variant for every backend in its SHARED_BACKENDS_<tu> list (intersected
-# with BACKEND_LIST so non-active backends don't pull objects).
+# variant into the library of every backend in its SHARED_BACKENDS_<tu>
+# list (intersected with BACKEND_LIST so non-active backends don't pull
+# objects).
 define add_shared_training_obj
 ifneq ($$(filter $(2),$(BACKEND_LIST)),)
-BACKEND_OBJS += $(BUILD)/shared_training_$(2)/$(1).o
+BACKEND_OBJS_$(2) += $(BUILD)/shared_training_$(2)/$(1).o
 endif
 endef
 
@@ -374,22 +383,28 @@ CJSON_VERSION   := v1.7.18
 CJSON_DIR       := $(VENDORED_DIR)/cJSON
 CJSON_C         := $(CJSON_DIR)/cJSON.c
 CJSON_H         := $(CJSON_DIR)/cJSON.h
-CJSON_URL_BASE  := https://raw.githubusercontent.com/DaveGamble/cJSON/$(CJSON_VERSION)
+CJSON_REPO      := https://github.com/DaveGamble/cJSON
 CJSON_C_SHA256  := 75c51de8fa40ac9d7a99319c6330719bd692eb81c0a869265f3d4c682533f9b9
 CJSON_H_SHA256  := 0578cc29132912edbc88f83207a8fc76e5db3db0605497e909a9384ef3cc474b
 
 $(CJSON_DIR):
 	mkdir -p $@
 
+# Each file is copied out of a shallow clone at the pinned tag, then checked.
+# $(1) = file name, $(2) = its expected SHA-256.
+define fetch-cjson-file
+	@echo "[vendor] fetching cJSON $(CJSON_VERSION) $(1)"
+	@clone=$$(mktemp -d) && \
+		git -c advice.detachedHead=false clone --quiet --depth 1 --branch $(CJSON_VERSION) $(CJSON_REPO) "$$clone" && \
+		cp "$$clone/$(1)" $@ && rm -rf "$$clone"
+	@echo "$(2)  $@" | sha256sum --check --quiet - || { rm -f $@; exit 1; }
+endef
+
 $(CJSON_C): | $(CJSON_DIR)
-	@echo "[vendor] fetching cJSON $(CJSON_VERSION) cJSON.c"
-	@curl -fsSL -o $@ $(CJSON_URL_BASE)/cJSON.c
-	@echo "$(CJSON_C_SHA256)  $@" | shasum -a 256 -c -
+	$(call fetch-cjson-file,cJSON.c,$(CJSON_C_SHA256))
 
 $(CJSON_H): | $(CJSON_DIR)
-	@echo "[vendor] fetching cJSON $(CJSON_VERSION) cJSON.h"
-	@curl -fsSL -o $@ $(CJSON_URL_BASE)/cJSON.h
-	@echo "$(CJSON_H_SHA256)  $@" | shasum -a 256 -c -
+	$(call fetch-cjson-file,cJSON.h,$(CJSON_H_SHA256))
 
 vendor-deps: $(CJSON_C) $(CJSON_H)
 .PHONY: vendor-deps
@@ -427,9 +442,13 @@ else
 endif
 
 SAFETENSORS_OBJS := $(foreach b,$(BACKEND_LIST),$(BUILD)/safetensors_$(b).o)
-# The core files: backend-free, compiled once, exported unsuffixed.
+$(foreach b,$(BACKEND_LIST),$(eval BACKEND_OBJS_$(b) += $(BUILD)/safetensors_$(b).o))
+# Every backend library's objects, for the C test suite's one-binary link.
+BACKEND_OBJS := $(foreach b,$(BACKEND_LIST),$(BACKEND_OBJS_$(b)))
+# The core files: backend-free, compiled once, exported unsuffixed. They
+# are `libidrisml`'s whole content.
 CORE_OBJS := $(BUILD)/safetensors_raw.o $(BUILD)/safetensors_convert.o $(BUILD)/cJSON.o $(BUILD)/shared_utils.o $(BUILD)/idx.o $(BUILD)/log.o $(BUILD)/probes.o
-SHARED_OBJ := $(SAFETENSORS_OBJS) $(CORE_OBJS)
+SHARED_OBJ := $(CORE_OBJS)
 
 # Overridable so the coverage path can force clang on Linux (EXTRA_CFLAGS
 # carries clang-only instrumentation flags there) — same contract as the
@@ -491,26 +510,21 @@ gen-executor-instances:
 check-executor-instances:
 	@python3 scripts/codegen/gen-executor-instances.py --check
 
-# Final link compiler: c++ if any C++ backend (torch/mlx) is in the
-# list, else cc. Picks the right runtime libraries automatically.
-ifneq ($(filter torch mlx,$(BACKEND_LIST)),)
-  LINK_CC := c++
-else
-  LINK_CC := cc
-endif
+# Each backend library links with its own compiler, so a C++ backend
+# (torch/mlx) gets the C++ runtime and tape does not. The core library
+# links with $(SHARED_CC).
+tape_LINK_CC = $(tape_CC)
+torch_LINK_CC = $(torch_CC)
+mlx_LINK_CC = $(mlx_CC)
 
-# Union of per-backend link flags for the current platform.
+# Union of per-backend link flags for the current platform, for the C
+# test suite, which links every backend's objects into one binary.
 BACKEND_LDFLAGS := $(foreach b,$(BACKEND_LIST),$($(b)_LDFLAGS_$(UNAME)))
 
-# Stamp that records the current BACKEND value. Touched only when the
-# value differs from disk; the dylib depends on it so changing BACKEND
-# invalidates the previous link even when target file names match.
-# `FORCE` runs every invocation so the comparison happens each time.
+# A prerequisite that always runs, for the stamps below and in
+# mk/genconfig.mk that compare their content on every invocation.
 .PHONY: FORCE
 FORCE:
-
-$(BUILD)/.backend-stamp: FORCE | $(BUILD)
-	@[ "$$(cat $@ 2>/dev/null)" = "$(BACKEND)" ] || { echo "$(BACKEND)" > $@; }
 
 # Content guard for the C build artifacts — the object-file twin of
 # mk/config.mk's .library-src-sha. Pure mtime dependency tracking is
@@ -524,8 +538,8 @@ $(BUILD)/.backend-stamp: FORCE | $(BUILD)
 BACKEND_C_SRCS := $(shell find packages/backends \( -name '*.c' -o -name '*.cpp' -o -name '*.h' -o -name '*.hpp' \) 2>/dev/null)
 
 $(BUILD)/.backends-src-sha: FORCE | $(BUILD)
-	@cat $(BACKEND_C_SRCS) | shasum -a 256 | cut -d' ' -f1 | cmp -s - $@ 2>/dev/null || \
-		cat $(BACKEND_C_SRCS) | shasum -a 256 | cut -d' ' -f1 > $@
+	@cat $(BACKEND_C_SRCS) | sha256sum | cut -d' ' -f1 | cmp -s - $@ 2>/dev/null || \
+		cat $(BACKEND_C_SRCS) | sha256sum | cut -d' ' -f1 > $@
 
 # A NORMAL prerequisite of every backend object + the final link. Its
 # mtime bumps (via touch) only when .backends-src-sha changed — i.e. when
@@ -544,37 +558,50 @@ $(BUILD)/.backends-cache-stamp: $(BUILD)/.backends-src-sha | $(BUILD)
 $(BUILD):
 	mkdir -p $(BUILD)
 
-# The export list: `*_<b>` and `*_<b>_streamed` (mlx's stream-tagged
-# kernels) for every linked backend, and the core files' own symbols, read
-# from their objects. It depends on this file so a change to the patterns
-# relinks existing build trees. Everything else (tape's
-# `make_tensor`, `arena_alloc`, `prof_*`, C++ template instantiations) is
-# local to the library, so a second loaded library cannot be shadowed by
-# it or shadow it; `make test-integration-lint-backend-symbols` checks the
-# result. GNU ld takes a version script, ld64 an exported-symbols list
-# whose names carry Mach-O's leading underscore (which nm prints).
+# The export lists. `libidrisml` exports the core files' own symbols, read
+# from their objects; `libidrisml_<b>` exports `*_<b>` and `*_<b>_streamed`
+# (mlx's stream-tagged kernels) and nothing else. Each list depends on this
+# file so a change to the patterns relinks existing build trees.
+# Everything else (tape's `make_tensor`, `arena_alloc`, `prof_*`, C++
+# template instantiations) is local to its library, so a second loaded
+# library cannot be shadowed by it or shadow it; `make
+# test-integration-lint-backend-symbols` checks the result. GNU ld takes a
+# version script, ld64 an exported-symbols list whose names carry Mach-O's
+# leading underscore (which nm prints).
+#
+# A backend library records `libidrisml` as a dependency (DT_NEEDED on
+# Linux, a load command on macOS) found beside it ($ORIGIN /
+# @loader_path): Chez opens libraries without RTLD_GLOBAL, so the core
+# symbols a backend calls are not visible to it otherwise.
 LIB_EXPORTS := $(BUILD)/libidrisml.exports
 ifeq ($(UNAME),Darwin)
-LIB_EXPORTS_LDFLAGS := -Wl,-exported_symbols_list,$(LIB_EXPORTS)
-$(LIB_EXPORTS): $(CORE_OBJS) $(BUILD)/.backend-stamp mk/backends.mk | $(BUILD)
-	{ printf '_*_%s\n_*_%s_streamed\n' $(foreach b,$(BACKEND_LIST),$(b) $(b)); \
-	  nm --extern-only --defined-only $(CORE_OBJS) | awk 'NF == 3 { print $$3 }' | sort -u; } > $@
+exports_ldflags = -Wl,-exported_symbols_list,$(1)
+install_name_ldflags = -Wl,-install_name,@rpath/$(notdir $(1))
+BACKEND_LIB_RPATH := -Wl,-rpath,@loader_path
+$(LIB_EXPORTS): $(CORE_OBJS) mk/backends.mk | $(BUILD)
+	nm --extern-only --defined-only $(CORE_OBJS) | awk 'NF == 3 { print $$3 }' | sort -u > $@
+$(BUILD)/libidrisml_%.exports: mk/backends.mk | $(BUILD)
+	printf '_*_%s\n_*_%s_streamed\n' $* $* > $@
 else
-LIB_EXPORTS_LDFLAGS := -Wl,--version-script=$(LIB_EXPORTS)
-$(LIB_EXPORTS): $(CORE_OBJS) $(BUILD)/.backend-stamp mk/backends.mk | $(BUILD)
-	{ echo '{ global:'; printf '  *_%s;\n  *_%s_streamed;\n' $(foreach b,$(BACKEND_LIST),$(b) $(b)); \
+exports_ldflags = -Wl,--version-script=$(1)
+install_name_ldflags =
+BACKEND_LIB_RPATH := -Wl,-rpath,'$$ORIGIN'
+$(LIB_EXPORTS): $(CORE_OBJS) mk/backends.mk | $(BUILD)
+	{ echo '{ global:'; \
 	  nm --extern-only --defined-only $(CORE_OBJS) | awk 'NF == 3 { print "  " $$3 ";" }' | sort -u; \
 	  echo '  local: *;'; echo '};'; } > $@
+$(BUILD)/libidrisml_%.exports: mk/backends.mk | $(BUILD)
+	printf '{ global:\n  *_%s;\n  *_%s_streamed;\n  local: *;\n};\n' $* $* > $@
 endif
 
-# Final link: all listed backends' .o + shared objects (safetensors
-# once per backend). One dylib, no symlink. Every symbol is reached by its
-# suffixed name from the per-instance UserExecutor methods — no aliases.
-$(LIB): $(BACKEND_OBJS) $(SHARED_OBJ) $(LIB_EXPORTS) $(BUILD)/.backend-stamp $(BUILD)/.backends-cache-stamp | $(BUILD)
-	$(LINK_CC) -O2 -shared $(EXTRA_LDFLAGS) $(LIB_EXPORTS_LDFLAGS) -o $@ $(BACKEND_OBJS) $(SHARED_OBJ) $(BACKEND_LDFLAGS)
+$(LIB): $(CORE_OBJS) $(LIB_EXPORTS) $(BUILD)/.backends-cache-stamp | $(BUILD)
+	$(SHARED_CC) -O2 -shared $(EXTRA_LDFLAGS) $(call exports_ldflags,$(LIB_EXPORTS)) $(call install_name_ldflags,$@) -o $@ $(CORE_OBJS) -lm
 
-# Multi-link: one libidrisml.{so,dylib} with all listed BACKENDs in it.
-# Primary backend's symbols are exported under both unified
-# (`tensor_add`) and suffixed (`tensor_add_<primary>`) names; other
-# backends' symbols are reachable only via their suffixed names.
-backend: $(LIB)
+define backend_lib_rule
+$(BUILD)/libidrisml_$(1).$(LIB_EXT): $(BACKEND_OBJS_$(1)) $(LIB) $(BUILD)/libidrisml_$(1).exports $(BUILD)/.backends-cache-stamp | $(BUILD)
+	$$($(1)_LINK_CC) -O2 -shared $$(EXTRA_LDFLAGS) $$(call exports_ldflags,$(BUILD)/libidrisml_$(1).exports) $$(call install_name_ldflags,$$@) -o $$@ $(BACKEND_OBJS_$(1)) -L$(BUILD) -lidrisml $$(BACKEND_LIB_RPATH) $$($(1)_LDFLAGS_$(UNAME))
+endef
+
+$(foreach b,$(BACKEND_LIST),$(eval $(call backend_lib_rule,$(b))))
+
+backend: $(LIBS)

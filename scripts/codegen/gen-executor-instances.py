@@ -33,17 +33,17 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "scripts" / "codegen"))
 from ffi_manifest import MANIFEST, Entry  # noqa: E402
 
-EXEC_DIR = REPO_ROOT / "packages" / "idris-ml" / "src" / "Ml" / "Executor"
-
 
 def _backend_files(b: str) -> list[Path]:
-    """Per-backend instance files: the per-slice modules under
-    Executor/<Backend>/ plus the umbrella Executor/<Backend>.idr (which
-    carries the empty Training-aggregate block). Globbed so future slices
-    auto-include. The generator finds marker blocks by the preceding
-    `instance ... where` header regardless of which file they live in."""
+    """Per-backend instance files, in the backend's own package
+    (packages/idris-ml-<b>): the per-slice modules under Executor/<Backend>/
+    plus the umbrella Executor/<Backend>.idr (which carries the empty
+    Training-aggregate block). Globbed so future slices auto-include. The
+    generator finds marker blocks by the preceding `instance ... where`
+    header regardless of which file they live in."""
+    exec_dir = REPO_ROOT / "packages" / f"idris-ml-{b}" / "src" / "Ml" / "Executor"
     cap = b.capitalize()
-    return sorted((EXEC_DIR / cap).glob("*.idr")) + [EXEC_DIR / f"{cap}.idr"]
+    return sorted((exec_dir / cap).glob("*.idr")) + [exec_dir / f"{cap}.idr"]
 
 
 FILES = {b: _backend_files(b) for b in ("tape", "torch", "mlx")}

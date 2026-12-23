@@ -58,7 +58,7 @@ perf_commit_with_dirty() {
 	printf '%s' "$commit"
 }
 
-# BLAS path of the tape build the environment selects (TAPE_CBLAS etc.):
+# BLAS path of the tape build the environment selects (TAPE_BLAS etc.):
 # accelerate / openblas / cblas / blas / none.
 perf_tape_blas() {
 	make --no-print-directory --silent --directory "$PERF_REPO_ROOT" print-TAPE_BLAS_PATH

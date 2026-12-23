@@ -33,7 +33,7 @@ import Test.Config
 -- gating (zero_grad → backward → step; off-graph params keep grad 0) keeps
 -- the two param sets from cross-updating in the shared registry.
 
-constG : {r : Nat} -> {dims : Vect r Nat} -> Double -> IO (Tensor dims TestExecutor TestDType WithGrad)
+constG : Linked TestExecutor => {r : Nat} -> {dims : Vect r Nat} -> Double -> IO (Tensor dims TestExecutor TestDType WithGrad)
 constG v = do
   t <- tensor {ex=TestExecutor} {dt=TestDType} {dims} (Const v)
   pure (retypeGrad t)
@@ -50,7 +50,7 @@ mse2d p t = ioRerun (\_ =>
 -- Fresh input/target each step (graph leaves are not reused across
 -- backward passes — matches a real training loop's per-batch inputs).
 -- Linear: consumes the net, threads it back beside the (banged) loss.
-stepSeq : Optimizer TestExecutor -> (1 _ : Seq 3 2 TestExecutor TestDType WithGrad) ->
+stepSeq : Linked TestExecutor => Optimizer TestExecutor -> (1 _ : Seq 3 2 TestExecutor TestDType WithGrad) ->
           L IO {use=1} (LPair (!* (Either ReplayError Double)) (Seq 3 2 TestExecutor TestDType WithGrad))
 stepSeq opt net = do
   x    <- liftIO1 (constG {dims=[2,3]} 1.0)
@@ -62,7 +62,7 @@ stepSeq opt net = do
   pure1 (MkBang (Right d) # net')
 
 -- Thread the linear net through `n` steps, accumulating losses (reversed).
-loopSeq : Optimizer TestExecutor -> Nat -> List Double ->
+loopSeq : Linked TestExecutor => Optimizer TestExecutor -> Nat -> List Double ->
           (1 _ : Seq 3 2 TestExecutor TestDType WithGrad) ->
           L IO {use=1} (LPair (!* (Either ReplayError (List Double))) (Seq 3 2 TestExecutor TestDType WithGrad))
 loopSeq _   Z     acc net = pure1 (MkBang (Right (reverse acc)) # net)
@@ -71,7 +71,7 @@ loopSeq opt (S k) acc net = do
     | (MkBang (Left err) # net') => pure1 (MkBang (Left err) # net')
   loopSeq opt k (d :: acc) net'
 
-stepRef : Optimizer TestExecutor ->
+stepRef : Linked TestExecutor => Optimizer TestExecutor ->
           Tensor [4,3] TestExecutor TestDType WithGrad -> Tensor [4] TestExecutor TestDType WithGrad ->
           Tensor [2,4] TestExecutor TestDType WithGrad -> Tensor [2] TestExecutor TestDType WithGrad ->
           IO Double
@@ -87,7 +87,7 @@ stepRef opt w1 b1 w2 b2 = do
 loopN : Nat -> (Int -> IO Double) -> IO (List Double)
 loopN n f = traverse f [0 .. cast {to=Int} n - 1]
 
-trainsIdentically : IO Bool
+trainsIdentically : Linked TestExecutor => IO Bool
 trainsIdentically = do
   -- NEW Seq, params "seq.*"
   sw1 <- param {ex=TestExecutor} {dt=TestDType} {dims=[4, 3]} "seq.w1" (Const 0.1)
@@ -121,5 +121,5 @@ trainsIdentically = do
         (maxDiff < 1.0e-9 && decreased)
 
 export
-tests : List (IO Bool)
+tests : Linked TestExecutor => List (IO Bool)
 tests = [trainsIdentically]

@@ -11,6 +11,7 @@ import System
 import Gym.ClassicControl.CartPole
 import Gym.Env
 import Gym.Vector
+import Ml
 import Ml.Array
 import Ml.Compat.Random
 import Ml.Fit
@@ -18,7 +19,6 @@ import Ml.Hpo.LrFinder
 import Ml.RL.Gae
 import Ml.Rng
 import Ml.Sampler
-import Ml.Simple
 import Ml.Train
 import Random.Source
 
@@ -51,14 +51,14 @@ Actor = Seq ObsDim NumActions Ex F WithGrad
 Critic : Type
 Critic = Seq ObsDim 1 Ex F WithGrad
 
-mkActor : Init Actor
+mkActor : Linked Ex => Init Actor
 mkActor = scoped "actor" $ do
   l1 <- linear {i=ObsDim} {o=Hidden}
   l2 <- linear {i=Hidden} {o=Hidden}
   l3 <- linear {i=Hidden} {o=NumActions}
   pure (l1 ~~> tanhA ~~> l2 ~~> tanhA ~~> l3 ~~> Nil)
 
-mkCritic : Init Critic
+mkCritic : Linked Ex => Init Critic
 mkCritic = scoped "critic" $ do
   l1 <- linear {i=ObsDim} {o=Hidden}
   l2 <- linear {i=Hidden} {o=Hidden}
@@ -126,7 +126,7 @@ mkRollSteps (o :: os) (a :: as) (r :: rs) (v :: vs) (d :: ds) =
 ||| Idris-side per-op overhead across NumEnvs samples. Done envs
 ||| auto-reset so the [NumEnvs, ObsDim] shape stays constant. A draw the
 ||| replay could not serve stops the rollout there.
-rolloutBatchedL : {n : Nat} -> Rng -> (1 _ : Actor) -> (1 _ : Critic) -> VecEnv n CPState ->
+rolloutBatchedL : Linked Ex => {n : Nat} -> Rng -> (1 _ : Actor) -> (1 _ : Critic) -> VecEnv n CPState ->
                   Source -> Nat ->
                   L IO {use = 1} (LPair (!* (Either ReplayError (Vect n (List RollStep), VecEnv n CPState, Source)))
                                         (LPair Actor Critic))
@@ -171,7 +171,7 @@ rolloutBatchedL rng actor critic v0 seed0 rolloutLen = do
 -- GAE helpers (pure Double — no autograd)
 ----------------------------------------------------------------------
 
-bootstrapVL : (1 _ : Critic) -> Vect ObsDim Double -> L IO {use = 1} (LPair (!* (Either ReplayError Double)) Critic)
+bootstrapVL : Linked Ex => (1 _ : Critic) -> Vect ObsDim Double -> L IO {use = 1} (LPair (!* (Either ReplayError Double)) Critic)
 bootstrapVL critic obs = do
   stateV <- liftIO1 (ioRerun (\_ =>
     the (Tensor [1, ObsDim] Ex F WithGrad)
@@ -180,7 +180,7 @@ bootstrapVL critic obs = do
     | (MkBang (Left err) # critic') => pure1 (MkBang (Left err) # critic')
   pure1 (MkBang (Right (primItem2d {ex=Ex} valueV.tensorPtr 0 0)) # critic')
 
-computeBootstrapL : (1 _ : Critic) -> List RollStep -> CPState ->
+computeBootstrapL : Linked Ex => (1 _ : Critic) -> List RollStep -> CPState ->
                     L IO {use = 1} (LPair (!* (Either ReplayError Double)) Critic)
 computeBootstrapL critic [] _          = pure1 (MkBang (Right 0.0) # critic)
 computeBootstrapL critic steps finalSt =
@@ -216,7 +216,7 @@ normAdvs triples =
 -- Per-step A2C loss (autograd-tracked)
 ----------------------------------------------------------------------
 
-perStepLoss : {n : Nat} -> (logitsB : Tensor [n, NumActions] Ex F WithGrad) ->
+perStepLoss : Linked Ex => {n : Nat} -> (logitsB : Tensor [n, NumActions] Ex F WithGrad) ->
               (valuesB : Tensor [n, 1] Ex F WithGrad) -> (rowIdx : Int) ->
               Double -> Double ->
               (RollStep, Double, Double) -> IO (Tensor [] Ex F WithGrad)
@@ -251,7 +251,7 @@ perStepLoss logitsB valuesB rowIdx entropyCoef valueCoef (step, adv, retT) = do
   pure (MkTensor (primAdd {ex=Ex} (primAdd {ex=Ex} policyT.tensorPtr valueTerm.tensorPtr)
                           entTerm.tensorPtr) Nothing)
 
-aggregateLoss : List (Tensor [] Ex F WithGrad) -> IO (Tensor [] Ex F WithGrad)
+aggregateLoss : Linked Ex => List (Tensor [] Ex F WithGrad) -> IO (Tensor [] Ex F WithGrad)
 aggregateLoss losses = do
   zero <- tconstScalar 0.0
   let summed = foldl (\a, b => MkTensor (primAdd {ex=Ex} a.tensorPtr b.tensorPtr) Nothing) zero losses
@@ -262,7 +262,7 @@ aggregateLoss losses = do
 -- triples. One batched actor + critic forward over the flat batch, then
 -- per-sample policy/value/entropy losses indexed into the [B, NumActions]
 -- / [B, 1] outputs.
-buildLossFromMergedL : (1 _ : Actor) -> (1 _ : Critic) -> Double -> Double ->
+buildLossFromMergedL : Linked Ex => (1 _ : Actor) -> (1 _ : Critic) -> Double -> Double ->
                        List (RollStep, Double, Double) ->
                        L IO {use = 1} (LPair (!* (Either ReplayError (Tensor [] Ex F WithGrad))) (LPair Actor Critic))
 buildLossFromMergedL actor critic entropyCoef valueCoef merged = do
@@ -296,7 +296,7 @@ buildLossFromMergedL actor critic entropyCoef valueCoef merged = do
 -- concat into one flat triples list and normalize across the whole batch
 -- (matches PyTorch's SyncVectorEnv update where advantages are normalized
 -- over T*N samples, not per-env).
-buildLossBatchedL : {n : Nat} -> (1 _ : Actor) -> (1 _ : Critic) ->
+buildLossBatchedL : Linked Ex => {n : Nat} -> (1 _ : Actor) -> (1 _ : Critic) ->
                     Double -> Double -> Double -> Double ->
                     Vect n (List RollStep) -> Vect n Double ->
                     L IO {use = 1} (LPair (!* (Either ReplayError (Tensor [] Ex F WithGrad))) (LPair Actor Critic))
@@ -358,7 +358,7 @@ specs = [ Arg "--lr" (\v, c => { lr := cast v } c)
 
 -- Per-env bootstrap: critic forward on each env's final state. Skips
 -- envs whose last step terminated (those contribute 0 to GAE).
-computeBootstrapsBatchedL : (1 _ : Critic) -> Vect n (List RollStep) -> VecEnv n CPState ->
+computeBootstrapsBatchedL : Linked Ex => (1 _ : Critic) -> Vect n (List RollStep) -> VecEnv n CPState ->
                             L IO {use = 1} (LPair (!* (Either ReplayError (Vect n Double))) Critic)
 computeBootstrapsBatchedL critic stepLists v = batchOver critic stepLists v.envs
   where
@@ -372,7 +372,7 @@ computeBootstrapsBatchedL critic stepLists v = batchOver critic stepLists v.envs
       (MkBang bs # critic'') <- batchOver critic' rest ss
       pure1 (MkBang (map (b ::) bs) # critic'')
 
-a2cEpochL : Optimizer Ex -> Config -> (1 _ : A2CState) -> L IO {use = 1} (LPair (!* (Either ReplayError Double)) A2CState)
+a2cEpochL : Linked Ex => Optimizer Ex -> Config -> (1 _ : A2CState) -> L IO {use = 1} (LPair (!* (Either ReplayError Double)) A2CState)
 a2cEpochL opt cfg (MkA2C actor critic envRef retRef seedRef rng) = do
   startEnvs <- liftIO1 (readIORef envRef)
   startSeed <- liftIO1 (readIORef seedRef)
@@ -427,7 +427,7 @@ a2cEpochL opt cfg (MkA2C actor critic envRef retRef seedRef rng) = do
 -- Greedy evaluation
 ----------------------------------------------------------------------
 
-greedyActL : (1 _ : Actor) -> Vect ObsDim Double -> L IO {use = 1} (LPair (!* (Either ReplayError Nat)) Actor)
+greedyActL : Linked Ex => (1 _ : Actor) -> Vect ObsDim Double -> L IO {use = 1} (LPair (!* (Either ReplayError Nat)) Actor)
 greedyActL actor obs = do
   stateV <- liftIO1 (ioRerun (\_ =>
     the (Tensor [1, ObsDim] Ex F WithGrad)
@@ -438,7 +438,7 @@ greedyActL actor obs = do
       l1 = primItem2d {ex=Ex} logits.tensorPtr 0 1
   pure1 (MkBang (Right (if l0 >= l1 then the Nat 0 else 1)) # actor')
 
-evalEpL : (1 _ : Actor) -> CPState -> Nat -> Double -> L IO {use = 1} (LPair (!* (Either ReplayError Double)) Actor)
+evalEpL : Linked Ex => (1 _ : Actor) -> CPState -> Nat -> Double -> L IO {use = 1} (LPair (!* (Either ReplayError Double)) Actor)
 evalEpL actor _ Z acc      = pure1 (MkBang (Right acc) # actor)
 evalEpL actor st (S k) acc = do
   (MkBang (Right a) # actor') <- greedyActL actor (observeVec st)
@@ -452,7 +452,7 @@ evalEpL actor st (S k) acc = do
 -- `env.reset()` does. A fixed start would make every greedy episode the same
 -- trajectory, so the mean over N of them would carry one sample's worth of
 -- information.
-evalNL : (1 _ : Actor) -> Source -> Nat -> Double -> L IO {use = 1} (LPair (!* (Either ReplayError Double)) Actor)
+evalNL : Linked Ex => (1 _ : Actor) -> Source -> Nat -> Double -> L IO {use = 1} (LPair (!* (Either ReplayError Double)) Actor)
 evalNL actor _ Z acc        = pure1 (MkBang (Right acc) # actor)
 evalNL actor seed (S k) acc = do
   let (st0, seed') = reset {state=CPState} {action=Nat} {obs=Vect ObsDim Double} seed
@@ -464,7 +464,7 @@ evalNL actor seed (S k) acc = do
 -- State construction / eval / discard (linear)
 ----------------------------------------------------------------------
 
-buildStateL : Maybe Replay -> L IO {use = 1} A2CState
+buildStateL : Linked Ex => Maybe Replay -> L IO {use = 1} A2CState
 buildStateL recorded = do
   actor  <- runInitL mkActor
   critic <- runInitL mkCritic
@@ -483,7 +483,7 @@ discardStateL (MkA2C actor critic _ _ _ _) = do
   discard actor
   discard critic
 
-finalReportL : Config -> Nat -> (1 _ : A2CState) -> L IO (Either ReplayError ())
+finalReportL : Linked Ex => Config -> Nat -> (1 _ : A2CState) -> L IO (Either ReplayError ())
 finalReportL cfg epochsDone (MkA2C actor critic _ _ seedRef _) = do
   let nEval = the Nat 50
   evalSeed <- liftIO1 (readIORef seedRef)
@@ -507,7 +507,7 @@ finalReportL cfg epochsDone (MkA2C actor critic _ _ seedRef _) = do
 
 %default partial
 
-lrFindCfg : LrFindConfig
+lrFindCfg : Linked Ex => LrFindConfig
 lrFindCfg = { numIters := 100 } defaultLrFindConfig
 
 -- Terminal consumer of the trained-but-unused lrFind state: discard it, then
@@ -524,7 +524,7 @@ finishLrFind (MkBang (Right _) # st') = do
     putStrLn "Done — re-run without --lr-find at the recommended LR."
   pure (Right ())
 
-runLrFind : Config -> Maybe Replay -> IO (Either ReplayError ())
+runLrFind : Linked Ex => Config -> Maybe Replay -> IO (Either ReplayError ())
 runLrFind cfg recorded = Control.Linear.LIO.run $ do
   st0 <- buildStateL recorded
   opt <- liftIO1 (adam cfg.lr ({ clip := NormClip 0.5 } defaultOpts))
@@ -533,7 +533,7 @@ runLrFind cfg recorded = Control.Linear.LIO.run $ do
        (\s, _ => a2cEpochL opt cfg s) (pure ()) opt st0)
     finishLrFind
 
-runTrain : Config -> Maybe Replay -> IO (Either ReplayError ())
+runTrain : Linked Ex => Config -> Maybe Replay -> IO (Either ReplayError ())
 runTrain cfg recorded = Control.Linear.LIO.run $ do
   st0 <- buildStateL recorded
   -- Single Adam over both actor + critic (all params registered).
@@ -553,8 +553,8 @@ runTrain cfg recorded = Control.Linear.LIO.run $ do
     | (MkBang (Left err) # trained) => do discardStateL trained; pure (Left err)
   finalReportL cfg epochsDone trained
 
-main : IO ()
-main = do
+runExample : Linked Ex => IO ()
+runExample = do
   requireMachine {m = ChosenMachine}
   args <- getArgs
   let cfg = parseArgs defaultConfig specs (drop 1 args)
@@ -579,3 +579,6 @@ main = do
                           pure (Just replay)
   outcome <- if cfg.lrFind then runLrFind cfg recorded else runTrain cfg recorded
   either (die . show) pure outcome
+
+main : IO ()
+main = withExampleBackend runExample

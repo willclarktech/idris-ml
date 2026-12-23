@@ -3,13 +3,14 @@
 ||| primIntraMigrate) and the cross-backend host round-trip both ways
 ||| (differing tags).
 |||
-||| Requires a build that links tape and torch:
+||| Requires the tape and torch libraries:
 |||
 |||     make test-unit-multi-backend-linux     # BACKEND=tape,torch
 |||
 ||| `make test` (single-backend) does NOT include this module: the
 ||| per-backend `UserExecutorTransfer` instances reach tape and torch
-||| C symbols by name, and a single-backend build links only one set.
+||| C symbols by name, and a single-backend build builds only one
+||| backend library.
 ||| The cases that also need mlx live in `Test.TransferMlx`.
 module Test.Transfer
 
@@ -17,6 +18,8 @@ import Data.List
 import Data.Vect
 
 import Ml.Executor
+import Ml.Executor.Tape
+import Ml.Executor.Torch
 import Ml.Tensor
 import Test.Harness
 
@@ -110,7 +113,7 @@ intraTapeSmoke = do
 ||| construction (the `Compatible (TorchExecutor TMps) F64` non-instance
 ||| pre-empts the type, but we still need to land on F32 at runtime).
 export
-intraTorchHwSmoke : IO Bool
+intraTorchHwSmoke : Linked (TorchExecutor TCpu) => IO Bool
 intraTorchHwSmoke = do
   -- Build F64 then narrow to F32 via tcastUnsafe — keeps the cast
   -- path exercised alongside the direct F32 create the
@@ -177,7 +180,7 @@ f32StorageProbe label = do
 ||| The tape and torch-on-CPU cases. `Test.TransferMlx.tests` runs
 ||| these too, interleaved with the mlx and Metal cases.
 export
-tests : List (IO Bool)
+tests : Linked (TorchExecutor TCpu) => List (IO Bool)
 tests =
   [ intraTapeSmoke
   , intraTorchHwSmoke

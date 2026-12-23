@@ -18,7 +18,7 @@ read4 t = [ primItem2d {ex=TestExecutor} t.tensorPtr i j
           | (i, j) <- the (List (Int, Int)) [(0,0),(0,1),(1,0),(1,1)] ]
 
 -- relu zeroes negatives, passes positives — elementwise over the batch.
-reluForward : IO Bool
+reluForward : Linked TestExecutor => IO Bool
 reluForward = do
   x   <- tensor {ex=TestExecutor} {dt=TestDType} {dims=[2, 2]}
                 (FromVect [-1.0, 2.0, -3.0, 4.0])
@@ -37,5 +37,5 @@ noParams =
         (length (params (the (Activation 2 2 TestExecutor TestDType NoGrad) reluA)) == 0)
 
 export
-tests : List (IO Bool)
+tests : Linked TestExecutor => List (IO Bool)
 tests = [reluForward, noParams]

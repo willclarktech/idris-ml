@@ -62,7 +62,7 @@ dataset-tinyshakespeare: $(TINYSHAKESPEARE_FILE)
 # Build and run examples (require: make install)
 example-supervised: install
 	$(IDRIS2) $(IDRIS_FLAGS) -o supervised $(EXAMPLE_SRC)/Example/Supervised.idr
-	cp $(LIB) $(BUILD)/exec/supervised_app/
+	cp $(LIBS) $(BUILD)/exec/supervised_app/
 	./$(BUILD)/exec/supervised $(SEED_FLAG) $(SUPERVISED_ARGS)
 
 # BERT classification fine-tune on a synthetic 3-class task. Demonstrates
@@ -73,7 +73,7 @@ example-supervised: install
 # follow-up TODO row.
 example-bert-classify-finetune: install install-transformers
 	$(IDRIS2) $(IDRIS_FLAGS) -p idris-transformers -o bert-classify-finetune $(EXAMPLE_SRC)/Example/BertClassifyFinetune.idr
-	cp $(LIB) $(BUILD)/exec/bert-classify-finetune_app/
+	cp $(LIBS) $(BUILD)/exec/bert-classify-finetune_app/
 	./$(BUILD)/exec/bert-classify-finetune $(SEED_FLAG) $(BERT_FINETUNE_ARGS)
 
 # SST-2 dataset pattern: $(SST2_DATA_DIR)/{train,validation}.tsv. Pattern
@@ -99,7 +99,7 @@ example-bert-classify-sst2-finetune: install install-transformers \
 		$(SST2_DATA_DIR)/train.tsv $(SST2_DATA_DIR)/validation.tsv
 	$(IDRIS2) $(IDRIS_FLAGS) -p idris-transformers -o bert-classify-sst2-finetune \
 		$(EXAMPLE_SRC)/Example/BertClassifySst2Finetune.idr
-	cp $(LIB) $(BUILD)/exec/bert-classify-sst2-finetune_app/
+	cp $(LIBS) $(BUILD)/exec/bert-classify-sst2-finetune_app/
 	./$(BUILD)/exec/bert-classify-sst2-finetune $(SEED_FLAG) $(BERT_SST2_ARGS)
 
 # LoRA fine-tune variant: same backbone + dataset + classifier, but
@@ -113,7 +113,7 @@ example-bert-classify-sst2-lora: install install-transformers \
 		$(SST2_DATA_DIR)/train.tsv $(SST2_DATA_DIR)/validation.tsv
 	$(IDRIS2) $(IDRIS_FLAGS) -p idris-transformers -o bert-classify-sst2-lora \
 		$(EXAMPLE_SRC)/Example/BertClassifySst2Lora.idr
-	cp $(LIB) $(BUILD)/exec/bert-classify-sst2-lora_app/
+	cp $(LIBS) $(BUILD)/exec/bert-classify-sst2-lora_app/
 	./$(BUILD)/exec/bert-classify-sst2-lora $(SEED_FLAG) $(BERT_SST2_LORA_ARGS)
 
 # Tokenize Tiny Shakespeare via distilgpt2's BPE for use by the GPT-2
@@ -145,7 +145,7 @@ example-gpt2-lm-finetune: install install-transformers \
 		data/tinyshakespeare/input.distilgpt2.tokens
 	$(IDRIS2) $(IDRIS_FLAGS) -p idris-transformers -o gpt2-lm-finetune \
 		$(EXAMPLE_SRC)/Example/Gpt2LmFinetune.idr
-	cp $(LIB) $(BUILD)/exec/gpt2-lm-finetune_app/
+	cp $(LIBS) $(BUILD)/exec/gpt2-lm-finetune_app/
 	./$(BUILD)/exec/gpt2-lm-finetune $(SEED_FLAG) $(GPT2_LM_ARGS)
 
 ref-gpt2-lm-finetune: models/distilgpt2/model.safetensors \
@@ -159,7 +159,7 @@ example-bert-mlm-finetune: install install-transformers \
 		data/tinyshakespeare/input.bert-tiny.tokens
 	$(IDRIS2) $(IDRIS_FLAGS) -p idris-transformers -o bert-mlm-finetune \
 		$(EXAMPLE_SRC)/Example/BertMlmFinetune.idr
-	cp $(LIB) $(BUILD)/exec/bert-mlm-finetune_app/
+	cp $(LIBS) $(BUILD)/exec/bert-mlm-finetune_app/
 	./$(BUILD)/exec/bert-mlm-finetune $(SEED_FLAG) $(BERT_MLM_ARGS)
 
 ref-bert-mlm-finetune: models/google/bert_uncased_L-2_H-128_A-2/model.safetensors \
@@ -205,7 +205,7 @@ hf-fixtures: $(TRANSFORMERS_TEST_FIXTURES)
 
 example-bert-inference: install $(HF_MODELS_DIR)/google/bert_uncased_L-2_H-128_A-2/model.safetensors
 	$(IDRIS2) $(IDRIS_FLAGS) -o bert-inference $(EXAMPLE_SRC)/Example/BertInference.idr
-	cp $(LIB) $(BUILD)/exec/bert-inference_app/
+	cp $(LIBS) $(BUILD)/exec/bert-inference_app/
 	./$(BUILD)/exec/bert-inference
 
 # Cross-language correctness gate for HfBert: regenerates the Python
@@ -215,7 +215,7 @@ test-e2e-bert-roundtrip: install $(HF_MODELS_DIR)/google/bert_uncased_L-2_H-128_
 	cd packages/pytorch && uv run pytest \
 		../idris-transformers/scripts/test_save_oracle.py -v
 	$(IDRIS2) $(IDRIS_FLAGS) -o bert-inference $(EXAMPLE_SRC)/Example/BertInference.idr
-	cp $(LIB) $(BUILD)/exec/bert-inference_app/
+	cp $(LIBS) $(BUILD)/exec/bert-inference_app/
 	./$(BUILD)/exec/bert-inference --dump-pooled > $(BUILD)/bert-idris-out.txt
 	cd packages/pytorch && uv run python \
 		../idris-transformers/scripts/compare_inference.py \
@@ -227,7 +227,7 @@ test-e2e-bert-roundtrip: install $(HF_MODELS_DIR)/google/bert_uncased_L-2_H-128_
 # pattern rule above.
 example-gpt2-inference: install $(HF_MODELS_DIR)/distilgpt2/model.safetensors
 	$(IDRIS2) $(IDRIS_FLAGS) -o gpt2-inference $(EXAMPLE_SRC)/Example/Gpt2Inference.idr
-	cp $(LIB) $(BUILD)/exec/gpt2-inference_app/
+	cp $(LIBS) $(BUILD)/exec/gpt2-inference_app/
 	./$(BUILD)/exec/gpt2-inference
 
 # Cross-language correctness gate for HfGpt2: regenerate the Python
@@ -261,7 +261,7 @@ example-gpt2-inference: install $(HF_MODELS_DIR)/distilgpt2/model.safetensors
 example-llama-inference: install $(HF_MODELS_DIR)/unsloth/Llama-3.2-1B/model.safetensors
 	$(IDRIS2) $(IDRIS_FLAGS) --check $(EXAMPLE_SRC)/Example/LlamaCacheGen.idr
 	$(IDRIS2) $(IDRIS_FLAGS) -o llama-inference $(EXAMPLE_SRC)/Example/LlamaInference.idr
-	cp $(LIB) $(BUILD)/exec/llama-inference_app/
+	cp $(LIBS) $(BUILD)/exec/llama-inference_app/
 	./$(BUILD)/exec/llama-inference
 
 # Fast feedback loop for LlamaInference: type-check only (`--check`),
@@ -321,7 +321,7 @@ test-integration-lint-hf-finetune: install
 # `BACKEND=mlx MLX_DEVICE=gpu make example-bitnet-inference`.
 example-bitnet-inference: install $(HF_MODELS_DIR)/microsoft/bitnet-b1.58-2B-4T/model.safetensors
 	$(IDRIS2) $(IDRIS_FLAGS) -o bitnet-inference $(EXAMPLE_SRC)/Example/BitNetInference.idr
-	cp $(LIB) $(BUILD)/exec/bitnet-inference_app/
+	cp $(LIBS) $(BUILD)/exec/bitnet-inference_app/
 	./$(BUILD)/exec/bitnet-inference
 
 # Cross-language correctness gate for HfBitNet: regenerate the Python
@@ -338,7 +338,7 @@ test-e2e-bitnet-roundtrip: install $(HF_MODELS_DIR)/microsoft/bitnet-b1.58-2B-4T
 	cd packages/pytorch && uv run python \
 		../idris-transformers/scripts/save_oracle_bitnet.py
 	$(IDRIS2) $(IDRIS_FLAGS) -o bitnet-inference $(EXAMPLE_SRC)/Example/BitNetInference.idr
-	cp $(LIB) $(BUILD)/exec/bitnet-inference_app/
+	cp $(LIBS) $(BUILD)/exec/bitnet-inference_app/
 	./$(BUILD)/exec/bitnet-inference --dump-logits > $(BUILD)/bitnet-idris-out.txt
 	cd packages/pytorch && uv run python \
 		../idris-transformers/scripts/compare_inference.py \
@@ -350,7 +350,7 @@ test-e2e-gpt2-roundtrip: install $(HF_MODELS_DIR)/distilgpt2/model.safetensors
 	cd packages/pytorch && uv run pytest \
 		../idris-transformers/scripts/test_save_oracle_gpt2.py -v
 	$(IDRIS2) $(IDRIS_FLAGS) -o gpt2-inference $(EXAMPLE_SRC)/Example/Gpt2Inference.idr
-	cp $(LIB) $(BUILD)/exec/gpt2-inference_app/
+	cp $(LIBS) $(BUILD)/exec/gpt2-inference_app/
 	./$(BUILD)/exec/gpt2-inference --dump-final-hidden > $(BUILD)/gpt2-idris-out.txt
 	cd packages/pytorch && uv run python \
 		../idris-transformers/scripts/compare_inference.py \
@@ -372,7 +372,7 @@ test-e2e-llama-roundtrip: install $(HF_MODELS_DIR)/unsloth/Llama-3.2-1B/model.sa
 	cd packages/pytorch && uv run pytest \
 		../idris-transformers/scripts/test_save_oracle_llama.py -v
 	$(IDRIS2) $(IDRIS_FLAGS) -o llama-inference $(EXAMPLE_SRC)/Example/LlamaInference.idr
-	cp $(LIB) $(BUILD)/exec/llama-inference_app/
+	cp $(LIBS) $(BUILD)/exec/llama-inference_app/
 	./$(BUILD)/exec/llama-inference --dump-final-hidden > $(BUILD)/llama-idris-out.txt
 	cd packages/pytorch && uv run python \
 		../idris-transformers/scripts/compare_inference.py \
@@ -402,7 +402,7 @@ test-e2e-llama-generate-roundtrip: install $(HF_MODELS_DIR)/unsloth/Llama-3.2-1B
 	cd packages/pytorch && uv run pytest \
 		../idris-transformers/scripts/test_save_oracle_llama_generate.py -v
 	$(IDRIS2) $(IDRIS_FLAGS) -o llama-inference $(EXAMPLE_SRC)/Example/LlamaInference.idr
-	cp $(LIB) $(BUILD)/exec/llama-inference_app/
+	cp $(LIBS) $(BUILD)/exec/llama-inference_app/
 	./$(BUILD)/exec/llama-inference --dump-tokens --num-tokens 8 > $(BUILD)/llama-tokens-out.txt
 	cd packages/pytorch && uv run python \
 		../idris-transformers/scripts/compare_inference.py \
@@ -434,7 +434,7 @@ HFLLAMA_PROFILE_OUT ?= $(BUILD)/hfllama-decode-profile.json
 profile-hfllama-decode: install $(HFLLAMA_MODEL_DIR)/model.safetensors
 	@test "$(PRIMARY)" = torch || { echo "profile-hfllama-decode: the decode profile lives in the torch backend; run with BACKEND=torch (got $(PRIMARY))" >&2; exit 1; }
 	$(IDRIS2) $(IDRIS_FLAGS) -o llama-inference $(EXAMPLE_SRC)/Example/LlamaInference.idr
-	cp $(LIB) $(BUILD)/exec/llama-inference_app/
+	cp $(LIBS) $(BUILD)/exec/llama-inference_app/
 	IDRISML_DECODE_PROFILE=$(HFLLAMA_PROFILE_MEASURES) IDRISML_DECODE_PROFILE_OUT=$(HFLLAMA_PROFILE_OUT) \
 		./$(BUILD)/exec/llama-inference --model-dir $(HFLLAMA_MODEL_DIR) \
 		--prompt-ids $(HFLLAMA_PROMPT_IDS) --num-tokens $(HFLLAMA_PROFILE_TOKENS)
@@ -455,17 +455,17 @@ $(BUILD)/tiny-llama/model.safetensors: packages/idris-transformers/scripts/make_
 
 example-rnn: install
 	$(IDRIS2) $(IDRIS_FLAGS) -o rnn $(EXAMPLE_SRC)/Example/Rnn.idr
-	cp $(LIB) $(BUILD)/exec/rnn_app/
+	cp $(LIBS) $(BUILD)/exec/rnn_app/
 	./$(BUILD)/exec/rnn $(SEED_FLAG) $(RNN_ARGS)
 
 example-lstm: install
 	$(IDRIS2) $(IDRIS_FLAGS) -o lstm $(EXAMPLE_SRC)/Example/Lstm.idr
-	cp $(LIB) $(BUILD)/exec/lstm_app/
+	cp $(LIBS) $(BUILD)/exec/lstm_app/
 	./$(BUILD)/exec/lstm $(SEED_FLAG) $(LSTM_ARGS)
 
 example-gru: install
 	$(IDRIS2) $(IDRIS_FLAGS) -o gru $(EXAMPLE_SRC)/Example/Gru.idr
-	cp $(LIB) $(BUILD)/exec/gru_app/
+	cp $(LIBS) $(BUILD)/exec/gru_app/
 	./$(BUILD)/exec/gru $(SEED_FLAG) $(GRU_ARGS)
 
 # BringYourOwn — worked example of a user-supplied backend. Builds
@@ -479,37 +479,37 @@ $(BUILD)/libbyo.$(LIB_EXT): $(BACKENDS_DIR)/backend_byo.c | $(BUILD)
 
 example-bring-your-own: install $(BUILD)/libbyo.$(LIB_EXT)
 	$(IDRIS2) $(IDRIS_FLAGS) -o bring-your-own $(EXAMPLE_SRC)/Example/BringYourOwn.idr
-	cp $(LIB) $(BUILD)/libbyo.$(LIB_EXT) $(BUILD)/exec/bring-your-own_app/
+	cp $(LIBS) $(BUILD)/libbyo.$(LIB_EXT) $(BUILD)/exec/bring-your-own_app/
 	./$(BUILD)/exec/bring-your-own
 
 example-ntm-copy: install
 	$(IDRIS2) $(IDRIS_FLAGS) -o ntm-copy $(EXAMPLE_SRC)/Example/NtmCopy.idr
-	cp $(LIB) $(BUILD)/exec/ntm-copy_app/
+	cp $(LIBS) $(BUILD)/exec/ntm-copy_app/
 	$(STDBUF) ./$(BUILD)/exec/ntm-copy $(SEED_FLAG) $(NTM_COPY_ARGS)
 
 example-ntm-associative-recall: install
 	$(IDRIS2) $(IDRIS_FLAGS) -o ntm-associative-recall $(EXAMPLE_SRC)/Example/NtmAssociativeRecall.idr
-	cp $(LIB) $(BUILD)/exec/ntm-associative-recall_app/
+	cp $(LIBS) $(BUILD)/exec/ntm-associative-recall_app/
 	$(STDBUF) ./$(BUILD)/exec/ntm-associative-recall $(SEED_FLAG) $(NTM_ASSOCIATIVE_RECALL_ARGS)
 
 example-dnc-copy: install
 	$(IDRIS2) $(IDRIS_FLAGS) -o dnc-copy $(EXAMPLE_SRC)/Example/DncCopy.idr
-	cp $(LIB) $(BUILD)/exec/dnc-copy_app/
+	cp $(LIBS) $(BUILD)/exec/dnc-copy_app/
 	$(STDBUF) ./$(BUILD)/exec/dnc-copy $(SEED_FLAG) $(DNC_COPY_ARGS)
 
 example-dnc-recall: install
 	$(IDRIS2) $(IDRIS_FLAGS) -o dnc-recall $(EXAMPLE_SRC)/Example/DncAssociativeRecall.idr
-	cp $(LIB) $(BUILD)/exec/dnc-recall_app/
+	cp $(LIBS) $(BUILD)/exec/dnc-recall_app/
 	$(STDBUF) ./$(BUILD)/exec/dnc-recall $(SEED_FLAG) $(DNC_RECALL_ARGS)
 
 example-transformer: install
 	$(IDRIS2) $(IDRIS_FLAGS) -o transformer $(EXAMPLE_SRC)/Example/Transformer.idr
-	cp $(LIB) $(BUILD)/exec/transformer_app/
+	cp $(LIBS) $(BUILD)/exec/transformer_app/
 	./$(BUILD)/exec/transformer $(SEED_FLAG) $(TRANSFORMER_ARGS)
 
 example-tcast-demo: install
 	$(IDRIS2) $(IDRIS_FLAGS) -o tcast-demo $(EXAMPLE_SRC)/Example/TCastDemo.idr
-	cp $(LIB) $(BUILD)/exec/tcast-demo_app/
+	cp $(LIBS) $(BUILD)/exec/tcast-demo_app/
 	./$(BUILD)/exec/tcast-demo $(TCAST_DEMO_ARGS)
 
 # Cross-language dtype serialization demo. Forces BACKEND=torch (bf16/f16/
@@ -519,7 +519,7 @@ example-tcast-demo: install
 example-dtype-serialize:
 	$(MAKE) BACKEND=torch install >/dev/null
 	$(IDRIS2) $(IDRIS_FLAGS) -o dtype-serialize $(EXAMPLE_SRC)/Example/DTypeSerialize.idr
-	cp $(LIB) $(BUILD)/exec/dtype-serialize_app/
+	cp $(LIBS) $(BUILD)/exec/dtype-serialize_app/
 	./$(BUILD)/exec/dtype-serialize $(SCRATCH_DIR)/idrisml-dtypes.safetensors
 	@if [ -x packages/pytorch/.venv/bin/python3 ]; then \
 		echo "=== cross-language verify (safetensors.torch) ==="; \
@@ -532,16 +532,14 @@ example-dtype-serialize:
 # tensor is Compatible only on torch-cpu/cuda), then runs the typed
 # targsort/tgather/tscatterAdd round-trip with order-sensitive readouts.
 # The whole recipe must run under the torch build key: an inner
-# `$(MAKE) BACKEND=torch install` alone leaves IDRIS_FLAGS/BUILD/LIB
+# `$(MAKE) BACKEND=torch install` alone leaves IDRIS_FLAGS/BUILD/LIBS
 # expanded for the caller's backend, and the example then elaborates
-# against a tree whose generated HwConfig lacks
-# Linked (TorchExecutor TCpu) — latent since the constraint-bundle
-# sweep put Linked inside Backend; surfaced in CI run 27434768856
-# once the ttc cache fixes let test-integration reach this step.
+# against the caller's generated BuildConfig and runs without
+# libidrisml_torch beside it.
 ifeq ($(BACKEND),torch)
 example-index-ops: install
 	$(IDRIS2) $(IDRIS_FLAGS) -o index-ops $(EXAMPLE_SRC)/Example/IndexOps.idr
-	cp $(LIB) $(BUILD)/exec/index-ops_app/
+	cp $(LIBS) $(BUILD)/exec/index-ops_app/
 	./$(BUILD)/exec/index-ops
 else
 example-index-ops:
@@ -549,11 +547,12 @@ example-index-ops:
 endif
 
 # Compile-time (device, dtype) Compatible gate demo. The example's `ok*`
-# witnesses typecheck against the real constructor across all backends;
-# main constructs on the build-selected cell, so it runs on any BACKEND.
+# witnesses name every backend's executors, so it is compiled with every
+# backend package (IDRIS_ALL_BACKEND_FLAGS); main constructs on the lane's
+# cell, so it runs on any BACKEND.
 example-dtype-pitch: install
-	$(IDRIS2) $(IDRIS_FLAGS) -o dtype-pitch $(EXAMPLE_SRC)/Example/DTypePitch.idr
-	cp $(LIB) $(BUILD)/exec/dtype-pitch_app/
+	$(IDRIS2) $(IDRIS_FLAGS) $(IDRIS_ALL_BACKEND_FLAGS) -o dtype-pitch $(EXAMPLE_SRC)/Example/DTypePitch.idr
+	cp $(LIBS) $(BUILD)/exec/dtype-pitch_app/
 	./$(BUILD)/exec/dtype-pitch
 
 # Cross-dtype SafeTensors round-trip smoke test for L63.
@@ -568,13 +567,13 @@ example-precision-checkpoint:
 	@echo "=== Step 1: save F32 (BACKEND=mlx MLX_DEVICE=gpu) ==="
 	$(MAKE) BACKEND=mlx MLX_DEVICE=gpu install >/dev/null
 	$(IDRIS2) $(IDRIS_FLAGS) -o precision-checkpoint $(EXAMPLE_SRC)/Example/PrecisionCheckpoint.idr
-	cp $(LIB) $(BUILD)/exec/precision-checkpoint_app/
+	cp $(LIBS) $(BUILD)/exec/precision-checkpoint_app/
 	./$(BUILD)/exec/precision-checkpoint --mode save --path $(SCRATCH_DIR)/precision-checkpoint.safetensors --expect pass
 	@echo ""
 	@echo "=== Step 2: load-strict into F64 (BACKEND=mlx), expect FAIL ==="
 	$(MAKE) BACKEND=mlx install >/dev/null
 	$(IDRIS2) $(IDRIS_FLAGS) -o precision-checkpoint $(EXAMPLE_SRC)/Example/PrecisionCheckpoint.idr
-	cp $(LIB) $(BUILD)/exec/precision-checkpoint_app/
+	cp $(LIBS) $(BUILD)/exec/precision-checkpoint_app/
 	./$(BUILD)/exec/precision-checkpoint --mode load-strict --path $(SCRATCH_DIR)/precision-checkpoint.safetensors --expect fail
 	@echo ""
 	@echo "=== Step 3: load-cast into F64 (BACKEND=mlx), expect PASS ==="
@@ -588,7 +587,7 @@ example-precision-checkpoint:
 # See scripts/test-log-level-profile-gate.sh.
 test-integration-log-level-profile-gate: install
 	$(IDRIS2) $(IDRIS_FLAGS) -o supervised $(EXAMPLE_SRC)/Example/Supervised.idr
-	cp $(LIB) $(BUILD)/exec/supervised_app/
+	cp $(LIBS) $(BUILD)/exec/supervised_app/
 	bash scripts/test-log-level-profile-gate.sh ./$(BUILD)/exec/supervised
 
 # Training-loop checkpoint/resume smoke test (tape backend, fast).
@@ -597,20 +596,20 @@ test-integration-log-level-profile-gate: install
 # integration. See scripts/test-checkpoint-resume.sh.
 test-integration-checkpoint-resume: install
 	$(IDRIS2) $(IDRIS_FLAGS) -o gpt $(EXAMPLE_SRC)/Example/Gpt.idr
-	cp $(LIB) $(BUILD)/exec/gpt_app/
+	cp $(LIBS) $(BUILD)/exec/gpt_app/
 	bash scripts/test-checkpoint-resume.sh ./$(BUILD)/exec/gpt
 
-# Mlx-only: cross-stream MlxCpu F64 / MlxGpu F32 smoke test. Builds
-# under any BACKEND list that includes mlx; references MlxCpu / MlxGpu
-# directly, so won't link under tape-only or torch-only builds.
+# Mlx-only: cross-stream MlxCpu F64 / MlxGpu F32 smoke test. Names the
+# mlx executors, so it is compiled with every backend package
+# (IDRIS_ALL_BACKEND_FLAGS); it runs where the mlx library is built.
 example-mlx-stream-demo: install
-	$(IDRIS2) $(IDRIS_FLAGS) -o mlx-stream-demo $(EXAMPLE_SRC)/Example/MlxStreamDemo.idr
-	cp $(LIB) $(BUILD)/exec/mlx-stream-demo_app/
+	$(IDRIS2) $(IDRIS_FLAGS) $(IDRIS_ALL_BACKEND_FLAGS) -o mlx-stream-demo $(EXAMPLE_SRC)/Example/MlxStreamDemo.idr
+	cp $(LIBS) $(BUILD)/exec/mlx-stream-demo_app/
 	./$(BUILD)/exec/mlx-stream-demo $(MLX_STREAM_DEMO_ARGS)
 
 example-gpt: install
 	$(IDRIS2) $(IDRIS_FLAGS) -o gpt $(EXAMPLE_SRC)/Example/Gpt.idr
-	cp $(LIB) $(BUILD)/exec/gpt_app/
+	cp $(LIBS) $(BUILD)/exec/gpt_app/
 	$(STDBUF) ./$(BUILD)/exec/gpt $(SEED_FLAG) $(GPT_ARGS)
 
 # Full-corpus convergence run (~hours on tape). Default `make example-gpt`
@@ -618,108 +617,108 @@ example-gpt: install
 # convergence target (matching nanoGPT/train_shakespeare_char.py).
 example-gpt-full: install $(TINYSHAKESPEARE_FILE)
 	$(IDRIS2) $(IDRIS_FLAGS) -o gpt $(EXAMPLE_SRC)/Example/Gpt.idr
-	cp $(LIB) $(BUILD)/exec/gpt_app/
+	cp $(LIBS) $(BUILD)/exec/gpt_app/
 	$(STDBUF) ./$(BUILD)/exec/gpt $(SEED_FLAG) --corpus tinyshakespeare --epochs 1000 $(GPT_ARGS)
 
 example-mnist: install $(MNIST_SENTINEL)
 	$(IDRIS2) $(IDRIS_FLAGS) -o mnist $(EXAMPLE_SRC)/Example/Mnist.idr
-	cp $(LIB) $(BUILD)/exec/mnist_app/
+	cp $(LIBS) $(BUILD)/exec/mnist_app/
 	$(STDBUF) ./$(BUILD)/exec/mnist $(SEED_FLAG) $(MNIST_ARGS)
 
 example-seq-classify: install
 	$(IDRIS2) $(IDRIS_FLAGS) -o seq-classify $(EXAMPLE_SRC)/Example/SeqClassify.idr
-	cp $(LIB) $(BUILD)/exec/seq-classify_app/
+	cp $(LIBS) $(BUILD)/exec/seq-classify_app/
 	$(STDBUF) ./$(BUILD)/exec/seq-classify $(SEED_FLAG) $(SEQ_CLASSIFY_ARGS)
 
 example-reinforce: install
 	$(IDRIS2) $(IDRIS_FLAGS) -o reinforce $(EXAMPLE_SRC)/Example/Reinforce.idr
-	cp $(LIB) $(BUILD)/exec/reinforce_app/
+	cp $(LIBS) $(BUILD)/exec/reinforce_app/
 	./$(BUILD)/exec/reinforce $(SEED_FLAG) $(REINFORCE_ARGS)
 
 example-q-learning: install
 	$(IDRIS2) $(IDRIS_FLAGS) -o q-learning $(EXAMPLE_SRC)/Example/QLearning.idr
-	cp $(LIB) $(BUILD)/exec/q-learning_app/
+	cp $(LIBS) $(BUILD)/exec/q-learning_app/
 	./$(BUILD)/exec/q-learning $(SEED_FLAG) $(Q_LEARNING_ARGS)
 
 example-sarsa: install
 	$(IDRIS2) $(IDRIS_FLAGS) -o sarsa $(EXAMPLE_SRC)/Example/Sarsa.idr
-	cp $(LIB) $(BUILD)/exec/sarsa_app/
+	cp $(LIBS) $(BUILD)/exec/sarsa_app/
 	./$(BUILD)/exec/sarsa $(SEED_FLAG) $(SARSA_ARGS)
 
 example-monte-carlo: install
 	$(IDRIS2) $(IDRIS_FLAGS) -o monte-carlo $(EXAMPLE_SRC)/Example/MonteCarlo.idr
-	cp $(LIB) $(BUILD)/exec/monte-carlo_app/
+	cp $(LIBS) $(BUILD)/exec/monte-carlo_app/
 	./$(BUILD)/exec/monte-carlo $(SEED_FLAG) $(MONTE_CARLO_ARGS)
 
 example-frozen-lake: install
 	$(IDRIS2) $(IDRIS_FLAGS) -o frozen-lake $(EXAMPLE_SRC)/Example/FrozenLake.idr
-	cp $(LIB) $(BUILD)/exec/frozen-lake_app/
+	cp $(LIBS) $(BUILD)/exec/frozen-lake_app/
 	./$(BUILD)/exec/frozen-lake $(SEED_FLAG) $(FROZEN_LAKE_ARGS)
 
 # Model-based planning from FrozenLake's transition probabilities; no
 # backend tensors, and no PyTorch peer (nothing is trained).
 example-value-iteration: install
 	$(IDRIS2) $(IDRIS_FLAGS) -o value-iteration $(EXAMPLE_SRC)/Example/ValueIteration.idr
-	cp $(LIB) $(BUILD)/exec/value-iteration_app/
+	cp $(LIBS) $(BUILD)/exec/value-iteration_app/
 	./$(BUILD)/exec/value-iteration $(SEED_FLAG) $(VALUE_ITERATION_ARGS)
 
 example-taxi: install
 	$(IDRIS2) $(IDRIS_FLAGS) -o taxi $(EXAMPLE_SRC)/Example/Taxi.idr
-	cp $(LIB) $(BUILD)/exec/taxi_app/
+	cp $(LIBS) $(BUILD)/exec/taxi_app/
 	./$(BUILD)/exec/taxi $(SEED_FLAG) $(TAXI_ARGS)
 
 example-dqn: install
 	$(IDRIS2) $(IDRIS_FLAGS) -o dqn $(EXAMPLE_SRC)/Example/Dqn.idr
-	cp $(LIB) $(BUILD)/exec/dqn_app/
+	cp $(LIBS) $(BUILD)/exec/dqn_app/
 	$(STDBUF) ./$(BUILD)/exec/dqn $(SEED_FLAG) $(DQN_ARGS)
 
 example-double-dqn: install
 	$(IDRIS2) $(IDRIS_FLAGS) -o double-dqn $(EXAMPLE_SRC)/Example/DoubleDqn.idr
-	cp $(LIB) $(BUILD)/exec/double-dqn_app/
+	cp $(LIBS) $(BUILD)/exec/double-dqn_app/
 	$(STDBUF) ./$(BUILD)/exec/double-dqn $(SEED_FLAG) $(DOUBLE_DQN_ARGS)
 
 example-mountain-car: install
 	$(IDRIS2) $(IDRIS_FLAGS) -o mountain-car $(EXAMPLE_SRC)/Example/MountainCar.idr
-	cp $(LIB) $(BUILD)/exec/mountain-car_app/
+	cp $(LIBS) $(BUILD)/exec/mountain-car_app/
 	$(STDBUF) ./$(BUILD)/exec/mountain-car $(SEED_FLAG) $(MOUNTAIN_CAR_ARGS)
 
 example-mountain-car-cont: install
 	$(IDRIS2) $(IDRIS_FLAGS) -o mountain-car-cont $(EXAMPLE_SRC)/Example/MountainCarCont.idr
-	cp $(LIB) $(BUILD)/exec/mountain-car-cont_app/
+	cp $(LIBS) $(BUILD)/exec/mountain-car-cont_app/
 	$(STDBUF) ./$(BUILD)/exec/mountain-car-cont $(SEED_FLAG) $(MOUNTAIN_CAR_CONT_ARGS)
 
 example-a2c: install
 	$(IDRIS2) $(IDRIS_FLAGS) -o a2c $(EXAMPLE_SRC)/Example/A2c.idr
-	cp $(LIB) $(BUILD)/exec/a2c_app/
+	cp $(LIBS) $(BUILD)/exec/a2c_app/
 	$(STDBUF) ./$(BUILD)/exec/a2c $(SEED_FLAG) $(A2C_ARGS)
 
 example-ppo: install
 	$(IDRIS2) $(IDRIS_FLAGS) -o ppo $(EXAMPLE_SRC)/Example/Ppo.idr
-	cp $(LIB) $(BUILD)/exec/ppo_app/
+	cp $(LIBS) $(BUILD)/exec/ppo_app/
 	$(STDBUF) ./$(BUILD)/exec/ppo $(SEED_FLAG) $(PPO_ARGS)
 
 example-sac: install
 	$(IDRIS2) $(IDRIS_FLAGS) -o sac $(EXAMPLE_SRC)/Example/Sac.idr
-	cp $(LIB) $(BUILD)/exec/sac_app/
+	cp $(LIBS) $(BUILD)/exec/sac_app/
 	$(STDBUF) ./$(BUILD)/exec/sac $(SEED_FLAG) $(SAC_ARGS)
 
 # Live cross-backend Tensor transfer demo. References
-# TapeExecutor/TorchExecutor/MlxExecutor directly, so it needs all three
-# backends both linked into the dylib and present in the build's HwConfig.
+# TapeExecutor/TorchExecutor/MlxExecutor directly and loads all three
+# backend libraries, so it needs all three built.
 # Gated on $(HAVE_ALL_MULTI_BACKENDS) (mk/config.mk): builds + runs against
 # the SELECTED multi-backend tree when all of $(MULTI_BACKEND_REQUIRED) are
 # in BACKEND; clean-skips (exit 0) otherwise. Opt in with
-# `make BACKEND=tape,torch,mlx example-transfer`. No force-build: a stray
-# cross-backend hop in a single-backend build is now a compile-time
-# `Linked` error, not a runtime FFI-resolution crash. Every leg constructs
+# `make BACKEND=tape,torch,mlx example-transfer`. No force-build: on a
+# build missing a backend the program exits at its start, naming the
+# library it could not open. Every leg constructs
 # in its declared dtype directly — `primCreateFromHost` threads the
 # RuntimeDType dtag through each backend's `tensor_create_streamed`, so the
 # F32 hop needs no cast workaround and the primary choice carries no dtype
 # significance.
 ifeq ($(HAVE_ALL_MULTI_BACKENDS),yes)
 example-transfer: install
-	$(IDRIS2) $(IDRIS_FLAGS) -o transfer $(EXAMPLE_SRC)/Example/Transfer.idr
-	cp $(LIB) $(BUILD)/exec/transfer_app/
+	$(IDRIS2) $(IDRIS_FLAGS) $(IDRIS_ALL_BACKEND_FLAGS) -o transfer $(EXAMPLE_SRC)/Example/Transfer.idr
+	cp $(LIBS) $(BUILD)/exec/transfer_app/
 	./$(BUILD)/exec/transfer $(TRANSFER_ARGS)
 else
 example-transfer:
@@ -733,8 +732,8 @@ endif
 # precisions.
 ifeq ($(HAVE_ALL_MULTI_BACKENDS),yes)
 example-precision-demo: install
-	$(IDRIS2) $(IDRIS_FLAGS) -o precision-demo $(EXAMPLE_SRC)/Example/PrecisionDemo.idr
-	cp $(LIB) $(BUILD)/exec/precision-demo_app/
+	$(IDRIS2) $(IDRIS_FLAGS) $(IDRIS_ALL_BACKEND_FLAGS) -o precision-demo $(EXAMPLE_SRC)/Example/PrecisionDemo.idr
+	cp $(LIBS) $(BUILD)/exec/precision-demo_app/
 	./$(BUILD)/exec/precision-demo $(PRECISION_DEMO_ARGS)
 else
 example-precision-demo:
@@ -746,7 +745,7 @@ endif
 # drives the tape→mlx→torch on-disk round-trip via three calls.
 example-checkpoint: install
 	$(IDRIS2) $(IDRIS_FLAGS) -o checkpoint $(EXAMPLE_SRC)/Example/Checkpoint.idr
-	cp $(LIB) $(BUILD)/exec/checkpoint_app/
+	cp $(LIBS) $(BUILD)/exec/checkpoint_app/
 	./$(BUILD)/exec/checkpoint $(SEED_FLAG) $(CHECKPOINT_ARGS)
 
 example-checkpoint-demo:
@@ -761,7 +760,7 @@ example-checkpoint-demo:
 
 example-matmul-bench: install
 	$(IDRIS2) $(IDRIS_FLAGS) -o matmul-bench $(EXAMPLE_SRC)/Example/MatmulBench.idr
-	cp $(LIB) $(BUILD)/exec/matmul-bench_app/
+	cp $(LIBS) $(BUILD)/exec/matmul-bench_app/
 	$(STDBUF) ./$(BUILD)/exec/matmul-bench $(MATMUL_BENCH_ARGS)
 
 # Idris-level rank-3 broadcast microbench. Counterpart to the
@@ -773,12 +772,12 @@ example-matmul-bench: install
 # backends — any wrap-layer overhead measured here applies symmetrically.
 example-rank-broadcast-bench: install
 	$(IDRIS2) $(IDRIS_FLAGS) -o rank-broadcast-bench $(EXAMPLE_SRC)/Example/RankBroadcastBench.idr
-	cp $(LIB) $(BUILD)/exec/rank-broadcast-bench_app/
+	cp $(LIBS) $(BUILD)/exec/rank-broadcast-bench_app/
 	$(STDBUF) ./$(BUILD)/exec/rank-broadcast-bench $(RANK_BROADCAST_BENCH_ARGS)
 
 example-bench: install
 	$(IDRIS2) $(IDRIS_FLAGS) -o bench $(EXAMPLE_SRC)/Example/Bench.idr
-	cp $(LIB) $(BUILD)/exec/bench_app/
+	cp $(LIBS) $(BUILD)/exec/bench_app/
 	@# Each benchmark runs in its own process. Sharing one process across
 	@# all six accumulates allocator state that nondeterministically trips
 	@# the unresolved tape stale-reader bug (high priority, unresolved).
@@ -788,7 +787,7 @@ example-bench: install
 
 example-profile: install
 	$(IDRIS2) $(IDRIS_FLAGS) -o profile $(EXAMPLE_SRC)/Example/Profile.idr
-	cp $(LIB) $(BUILD)/exec/profile_app/
+	cp $(LIBS) $(BUILD)/exec/profile_app/
 	./$(BUILD)/exec/profile
 
 sweep: backend

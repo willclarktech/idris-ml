@@ -28,8 +28,8 @@ import Data.Vect
 import System
 import System.Clock
 
+import Ml
 import Ml.Compat.Random
-import Ml.Simple
 
 import BuildConfig
 
@@ -83,7 +83,7 @@ LinearIters = 100
 LinearWarmup : Nat
 LinearWarmup = 10
 
-benchLinear : IO (Either ReplayError ())
+benchLinear : Linked Ex => IO (Either ReplayError ())
 benchLinear = do
   model <- runInit (linear {ex=Ex} {dt=F} {i=LinearI} {o=LinearO})
   opt <- sgd 0.01 defaultOpts
@@ -127,7 +127,7 @@ LstmWarmup = 10
 -- The LstmCell carries state in its record, so it must be threaded linearly
 -- across timesteps. A local linear repeat loop consumes the model each step
 -- and returns the advanced model beside the loss.
-lstmStep : Optimizer Ex -> (1 _ : Lstm LstmI LstmO Ex F WithGrad) ->
+lstmStep : Linked Ex => Optimizer Ex -> (1 _ : Lstm LstmI LstmO Ex F WithGrad) ->
            L IO {use = 1} (LPair (!* Double) (Lstm LstmI LstmO Ex F WithGrad))
 lstmStep opt m = do
   inp        <- liftIO1 (retypeGrad <$> tensor {dims=[LstmI]} (Const 0.1))
@@ -138,14 +138,14 @@ lstmStep opt m = do
                   trainStep opt l
   pure1 (MkBang d # m')
 
-repeatLstm : Optimizer Ex -> Nat -> (1 _ : Lstm LstmI LstmO Ex F WithGrad) ->
+repeatLstm : Linked Ex => Optimizer Ex -> Nat -> (1 _ : Lstm LstmI LstmO Ex F WithGrad) ->
              L IO {use = 1} (Lstm LstmI LstmO Ex F WithGrad)
 repeatLstm _   Z     m = pure1 m
 repeatLstm opt (S k) m = do
   (MkBang _ # m') <- lstmStep opt m
   repeatLstm opt k m'
 
-benchLstmCell : IO ()
+benchLstmCell : Linked Ex => IO ()
 benchLstmCell = Control.Linear.LIO.run $ do
   model <- runInitL (lstm {ex=Ex} {dt=F} {i=LstmI} {o=LstmO})
   opt <- liftIO1 (sgd 0.01 defaultOpts)
@@ -207,7 +207,7 @@ conv2dReport ms = "conv2d_block bs=" ++ show ConvBatch
           ++ " k=" ++ show ConvKH ++ "x" ++ show ConvKW
           ++ ":\t" ++ fmt3 ms ++ " ms\t(" ++ show ConvIters ++ " iters)"
 
-benchConv2dBlock : IO (Either ReplayError ())
+benchConv2dBlock : Linked Ex => IO (Either ReplayError ())
 benchConv2dBlock = do
   model <- runInit (conv2d {ex=Ex} {dt=F} {inC=ConvInC} {outC=ConvOutC} {h=ConvH} {w=ConvW}
                            {kH=ConvKH} {kW=ConvKW} {padH=0} {padW=0})
@@ -268,7 +268,7 @@ sumLosses (x :: xs) = go x xs
     go acc []        = pure acc
     go acc (y :: ys) = do s <- tadd acc y; go s ys
 
-ntmTwoPhaseStep : Optimizer Ex -> List (Vect NtmInputW Double) -> List (Vect NtmOutputW Double) ->
+ntmTwoPhaseStep : Linked Ex => Optimizer Ex -> List (Vect NtmInputW Double) -> List (Vect NtmOutputW Double) ->
                   Ntm NtmN NtmM NtmH NtmInputW NtmOutputW Ex F WithGrad ->
                   IO (Ntm NtmN NtmM NtmH NtmInputW NtmOutputW Ex F WithGrad, Double)
 ntmTwoPhaseStep opt encIns targs model = do
@@ -305,7 +305,7 @@ ntmTwoPhaseStep opt encIns targs model = do
       (MkBang ls # cellF) <- decodeLosses cell' rest
       pure1 (MkBang (l :: ls) # cellF)
 
-benchNtmHead : IO ()
+benchNtmHead : Linked Ex => IO ()
 benchNtmHead = do
   model <- runInit (ntm {n=NtmN} {m=NtmM} {h=NtmH} {i=NtmInputW} {o=NtmOutputW})
   opt <- rmsprop 0.0001 {alpha=0.95} {momentum=0.0} ({ clip := NormClip 10.0 } defaultOpts)
@@ -350,7 +350,7 @@ TxIters = 50
 TxWarmup : Nat
 TxWarmup = 5
 
-benchTransformerBlock : IO (Either ReplayError ())
+benchTransformerBlock : Linked Ex => IO (Either ReplayError ())
 benchTransformerBlock = do
   model <- runInit (transformerBlock {ex=Ex} {dt=F} {dModel=TxDModel} {numHeads=TxHeads} {headDim=TxHeadDim})
   opt <- sgd 0.01 defaultOpts
@@ -381,8 +381,8 @@ benchTransformerBlock = do
 -- Main
 ----------------------------------------------------------------------
 
-main : IO ()
-main = do
+runExample : Linked Ex => IO ()
+runExample = do
   requireMachine {m = ChosenMachine}
   putStrLn "--- Linear ---"
   benchLinear >>= either (die . show) pure
@@ -400,3 +400,6 @@ main = do
   benchTransformerBlock >>= either (die . show) pure
   putStrLn ""
   putStrLn "=== Done ==="
+
+main : IO ()
+main = withExampleBackend runExample

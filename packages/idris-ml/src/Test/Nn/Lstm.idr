@@ -19,7 +19,7 @@ import Test.Config
 -- the C kernel's gate order, so assert deterministic *properties* instead:
 -- hidden bounded in (-1,1), state carried (step2 ≠ step1), reset restores
 -- step1 exactly.
-mkLstm1 : IO (Lstm 1 1 TestExecutor TestDType WithGrad)
+mkLstm1 : Linked TestExecutor => IO (Lstm 1 1 TestExecutor TestDType WithGrad)
 mkLstm1 = do
   iw <- param {ex=TestExecutor} {dt=TestDType} {dims=[4, 1]} "ls.iw" (Const 1.0)
   rw <- param {ex=TestExecutor} {dt=TestDType} {dims=[4, 1]} "ls.rw" (Const 1.0)
@@ -29,10 +29,10 @@ mkLstm1 = do
   c0 <- param {ex=TestExecutor} {dt=TestDType} {dims=[1]}    "ls.c0" (Const 0.0)
   pure (MkLstm iw rw ib hb h0 c0 Nothing Nothing)
 
-inp1 : IO (Tensor [1] TestExecutor TestDType WithGrad)
+inp1 : Linked TestExecutor => IO (Tensor [1] TestExecutor TestDType WithGrad)
 inp1 = retypeGrad <$> tensor {ex=TestExecutor} {dt=TestDType} {dims=[1]} (Const 1.0)
 
-stepCarriesState : IO Bool
+stepCarriesState : Linked TestExecutor => IO Bool
 stepCarriesState = do
   l0 <- mkLstm1
   x  <- inp1
@@ -46,7 +46,7 @@ stepCarriesState = do
   check ("LSTM hidden bounded + state carried (got " ++ show v1 ++ ", " ++ show v2 ++ ")")
         (abs v1 < 1.0 && abs v2 < 1.0 && abs (v2 - v1) > 1.0e-3)
 
-resetRestores : IO Bool
+resetRestores : Linked TestExecutor => IO Bool
 resetRestores = do
   lA <- mkLstm1
   lB <- mkLstm1
@@ -63,13 +63,13 @@ resetRestores = do
   check ("LSTM recurReset restores step-1 output (got " ++ show vA ++ " vs " ++ show vR ++ ")")
         (abs (vA - vR) < 1.0e-9)
 
-paramsExposed : IO Bool
+paramsExposed : Linked TestExecutor => IO Bool
 paramsExposed = do
   l0 <- mkLstm1
   check ("Params (Lstm) lists 6 learnable tensors (got " ++ show (mapMaybe paramName (params l0)) ++ ")")
         (mapMaybe paramName (params l0) == ["ls.iw", "ls.rw", "ls.ib", "ls.hb", "ls.h0", "ls.c0"])
 
-smartCtorNames : IO Bool
+smartCtorNames : Linked TestExecutor => IO Bool
 smartCtorNames = do
   _ <- runInit $ scoped "enc" (lstm {ex=TestExecutor} {dt=TestDType} {g=WithGrad} {i=3} {o=4})
   cnt <- getParamCount {ex=TestExecutor}
@@ -84,7 +84,7 @@ smartCtorNames = do
 -- than the spread: at equal variance only a uniform keeps every draw inside
 -- the bound. Over 2048 elements a normal clears it with probability
 -- 0.9167^2048, i.e. never.
-lstmInitIsXavierUniform : IO Bool
+lstmInitIsXavierUniform : Linked TestExecutor => IO Bool
 lstmInitIsXavierUniform = do
   m <- runInit $ scoped "li" (lstm {ex=TestExecutor} {dt=TestDType} {g=WithGrad} {i=32} {o=16})
   let bound = sqrt (6.0 / cast {to=Double} (32 + 64))
@@ -97,5 +97,5 @@ lstmInitIsXavierUniform = do
         (all (\w => abs w <= bound) ws && any (\w => w /= 0.0) ws)
 
 export
-tests : List (IO Bool)
+tests : Linked TestExecutor => List (IO Bool)
 tests = [stepCarriesState, resetRestores, paramsExposed, smartCtorNames, lstmInitIsXavierUniform]

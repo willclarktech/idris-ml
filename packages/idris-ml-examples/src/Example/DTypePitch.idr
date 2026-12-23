@@ -10,11 +10,11 @@
 |||     `Compatible (TorchExecutor TMps) F64` instance. Build-independent —
 |||     every backend's Compatible instances are always in scope.
 |||
-|||   * `Linked (0 ex : Executor)` — backend linkage. Only backends compiled
-|||     into this `libidrisml` (the `BACKEND` list) get a `Linked`
-|||     instance, emitted by the generated `HwConfig`. A tape-only build
-|||     has no `Linked (MlxExecutor _)`, so naming an mlx device at a
-|||     constructor fails to typecheck. Build-dependent.
+|||   * `Linked (0 ex : Executor)` — backend linkage. A built-in backend's
+|||     `Linked` instance exists only inside its `with…`, which needs the
+|||     token its `load…` returns once its library opens. Code that has
+|||     not loaded mlx has no `Linked (MlxExecutor _)`, so naming an mlx
+|||     device at a constructor fails to typecheck.
 |||
 |||   * `IsFloating (0 t : DType)` / `IsIntegral (0 t : DType)` — op-level
 |||     dtype-kind gates. Restriction at the *operation*, not just the
@@ -38,6 +38,9 @@ module Example.DTypePitch
 import Data.Vect
 
 import Ml.Executor
+import Ml.Executor.Mlx
+import Ml.Executor.Tape
+import Ml.Executor.Torch
 import Ml.Tensor
 
 import BuildConfig
@@ -74,7 +77,7 @@ okMlxGpuF32  = compatOK {ex=MlxExecutor MGpu}     {dt = F32}
 linkedOK : Linked ex => ()
 linkedOK = ()
 
-linkedExample : ()
+linkedExample : Linked ExampleExecutor => ()
 linkedExample = linkedOK {ex=ExampleExecutor}
 
 -- Uncomment on a build whose BACKEND omits that backend and it fails
@@ -119,8 +122,8 @@ okIntU8     : () ; okIntU8  = integralOK {dt = U8}
 -- badFloatBool : () ; badFloatBool = floatingOK {dt = Bool}  -- no IsFloating Bool
 -- badIntF32    : () ; badIntF32    = integralOK {dt = F32}   -- no IsIntegral (Float 32)
 
-main : IO ()
-main = do
+runExample : Linked ExampleExecutor => IO ()
+runExample = do
   requireMachine {m = ChosenMachine}
   putStrLn "=== device capability gates ==="
   putStrLn "Compatible (dtype) admits, on every build:"
@@ -138,3 +141,6 @@ main = do
                ++ " holding " ++ show (tensorItem v)
   putStrLn $ "RESULT\tgate=ok\tdevice=" ++ deviceName {ex=ExampleExecutor}
                ++ "\tdtype=" ++ dtypeName {t = ExampleDType}
+
+main : IO ()
+main = withExampleBackend runExample

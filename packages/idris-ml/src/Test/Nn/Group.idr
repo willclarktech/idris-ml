@@ -34,20 +34,20 @@ lin kind = do
 -- Two submodels whose scope names overlap as substrings ("actor" is a
 -- prefix of "actorX"): the exact-set groupOf must keep them disjoint where
 -- a substring match would leak "actorX"'s param into "actor"'s group.
-buildPair : IO (Lin 2 2 TestExecutor TestDType WithGrad, Lin 2 2 TestExecutor TestDType WithGrad)
+buildPair : Linked TestExecutor => IO (Lin 2 2 TestExecutor TestDType WithGrad, Lin 2 2 TestExecutor TestDType WithGrad)
 buildPair = runInit $ do
   a <- scoped "actor"  (lin "linear")
   b <- scoped "actorX" (lin "linear")
   pure (a, b)
 
-groupsAreExact : IO Bool
+groupsAreExact : Linked TestExecutor => IO Bool
 groupsAreExact = do
   (a, b) <- buildPair
   let ga = groupOf a
   check ("groupOf actor is exactly its own param (got " ++ show ga ++ ")")
         (ga == ["actor.linear_0.weight"])
 
-groupsDontLeak : IO Bool
+groupsDontLeak : Linked TestExecutor => IO Bool
 groupsDontLeak = do
   (a, b) <- buildPair
   let ga = groupOf a
@@ -59,7 +59,7 @@ groupsDontLeak = do
 -- returns its exact registry names beside the threaded-back model — the source
 -- that feeds `restrictTo` for optimizer ownership where the model is a `1`
 -- resource. Same exact-set guarantee as groupOf, on the linear path.
-reflectNamesIsExact : IO Bool
+reflectNamesIsExact : Linked TestExecutor => IO Bool
 reflectNamesIsExact = Control.Linear.LIO.run $ do
   a <- runInitL (scoped "rn" (lin {ex=TestExecutor} {dt=TestDType} "linear"))
   let (MkBang names # a') = reflectNames a
@@ -68,5 +68,5 @@ reflectNamesIsExact = Control.Linear.LIO.run $ do
                  (names == ["rn.linear_0.weight"]))
 
 export
-tests : List (IO Bool)
+tests : Linked TestExecutor => List (IO Bool)
 tests = [groupsAreExact, groupsDontLeak, reflectNamesIsExact]

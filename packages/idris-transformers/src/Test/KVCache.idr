@@ -26,13 +26,13 @@ import Test.Config
 -- Helpers
 ----------------------------------------------------------------------
 
-mkRow2 : {n : Nat} -> Vect n Double -> IO (Tensor [1, n] TestExecutor TestDType NoGrad)
+mkRow2 : Linked TestExecutor => {n : Nat} -> Vect n Double -> IO (Tensor [1, n] TestExecutor TestDType NoGrad)
 mkRow2 xs = do
   raw <- ioRerun (\_ => bulkToTensor2d {ex=TestExecutor} {dt=TestDType} {b=1} {i=n}
                                        [VArray (map SArray xs)])
   weakenGrad {ex=TestExecutor} (tinput2d {m=1} {n} raw)
 
-mkRows2 : {m, n : Nat} -> Vect m (Vect n Double) ->
+mkRows2 : Linked TestExecutor => {m, n : Nat} -> Vect m (Vect n Double) ->
           IO (Tensor [m, n] TestExecutor TestDType NoGrad)
 mkRows2 xss = do
   raw <- ioRerun (\_ => bulkToTensor2d {ex=TestExecutor} {dt=TestDType} {b=m} {i=n}
@@ -65,7 +65,7 @@ testEmptyLen =
 -- Bucket 2 — Append into Empty gives Filled s newK newV
 ----------------------------------------------------------------------
 
-testAppendIntoEmpty : IO Bool
+testAppendIntoEmpty : Linked TestExecutor => IO Bool
 testAppendIntoEmpty = do
   -- Append a [2, 3] row pair into an Empty cache.
   -- K data: [[1,2,3], [4,5,6]]; V data: [[7,8,9], [10,11,12]]
@@ -101,7 +101,7 @@ testAppendIntoEmpty = do
 -- Bucket 3 — Append into Filled concatenates along axis 0
 ----------------------------------------------------------------------
 
-testAppendIntoFilled : IO Bool
+testAppendIntoFilled : Linked TestExecutor => IO Bool
 testAppendIntoFilled = do
   -- Seed with [2, 3]; append [1, 3]; expect Filled 3 with the rows
   -- in order.
@@ -142,7 +142,7 @@ testAppendIntoFilled = do
 -- Bucket 4 — cacheLen accumulates correctly across multiple appends
 ----------------------------------------------------------------------
 
-testCacheLenAccumulates : IO Bool
+testCacheLenAccumulates : Linked TestExecutor => IO Bool
 testCacheLenAccumulates = do
   k1 <- mkRow2 {n=3} (the (Vect 3 Double) [1.0, 2.0, 3.0])
   v1 <- mkRow2 {n=3} (the (Vect 3 Double) [4.0, 5.0, 6.0])
@@ -168,7 +168,7 @@ testCacheLenAccumulates = do
 ----------------------------------------------------------------------
 
 public export
-suite : List (String, List (IO Bool))
+suite : Linked TestExecutor => List (String, List (IO Bool))
 suite =
   [ ("KVCache — empty + append + cacheLen",
      [ testEmptyLen

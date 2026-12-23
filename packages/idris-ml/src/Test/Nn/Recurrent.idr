@@ -18,7 +18,7 @@ import Test.Config
 -- o=i=1, W_ih=1, W_hh=0.5, biases 0, tanh, x=1, h0=0:
 --   step1: tanh(1·1 + 0.5·0 + 0)          = tanh(1)       ≈ 0.761594
 --   step2: tanh(1·1 + 0.5·0.761594 + 0)   = tanh(1.380797)≈ 0.881130
-mkRnn1 : IO (Rnn 1 1 TestExecutor TestDType WithGrad)
+mkRnn1 : Linked TestExecutor => IO (Rnn 1 1 TestExecutor TestDType WithGrad)
 mkRnn1 = do
   iw <- param {ex=TestExecutor} {dt=TestDType} {dims=[1, 1]} "rn.iw" (Const 1.0)
   rw <- param {ex=TestExecutor} {dt=TestDType} {dims=[1, 1]} "rn.rw" (Const 0.5)
@@ -26,12 +26,12 @@ mkRnn1 = do
   hb <- param {ex=TestExecutor} {dt=TestDType} {dims=[1]}    "rn.hb" (Const 0.0)
   pure (MkRnn iw rw ib hb (\_ => ttanh) Nothing)
 
-input1 : IO (Tensor [1] TestExecutor TestDType WithGrad)
+input1 : Linked TestExecutor => IO (Tensor [1] TestExecutor TestDType WithGrad)
 input1 = do
   x <- tensor {ex=TestExecutor} {dt=TestDType} {dims=[1]} (Const 1.0)
   pure (retypeGrad x)
 
-stepCarriesState : IO Bool
+stepCarriesState : Linked TestExecutor => IO Bool
 stepCarriesState = do
   r0 <- mkRnn1
   x  <- input1
@@ -45,7 +45,7 @@ stepCarriesState = do
   check ("recurStep carries hidden state (got " ++ show v1 ++ ", " ++ show v2 ++ ")")
         (abs (v1 - 0.761594) < 1.0e-4 && abs (v2 - 0.881130) < 1.0e-4)
 
-resetClearsState : IO Bool
+resetClearsState : Linked TestExecutor => IO Bool
 resetClearsState = do
   r0 <- mkRnn1
   x  <- input1
@@ -58,13 +58,13 @@ resetClearsState = do
   check ("recurReset restarts from zero state (got " ++ show vR ++ ")")
         (abs (vR - 0.761594) < 1.0e-4)
 
-paramsExposed : IO Bool
+paramsExposed : Linked TestExecutor => IO Bool
 paramsExposed = do
   r0 <- mkRnn1
   check ("Params (Rnn) = ih/hh weights+biases (got " ++ show (mapMaybe paramName (params r0)) ++ ")")
         (mapMaybe paramName (params r0) == ["rn.iw", "rn.rw", "rn.ib", "rn.hb"])
 
-smartCtorNames : IO Bool
+smartCtorNames : Linked TestExecutor => IO Bool
 smartCtorNames = do
   _ <- runInit $ scoped "enc" (rnn {ex=TestExecutor} {dt=TestDType} {g=WithGrad} {i=3} {o=4} ttanh)
   cnt <- getParamCount {ex=TestExecutor}
@@ -79,7 +79,7 @@ smartCtorNames = do
 -- than the spread: at equal variance only a uniform keeps every draw inside
 -- the bound. Over 1024 elements a normal clears it with probability
 -- 0.9167^1024, i.e. never.
-rnnInitIsXavierUniform : IO Bool
+rnnInitIsXavierUniform : Linked TestExecutor => IO Bool
 rnnInitIsXavierUniform = do
   m <- runInit $ scoped "ri" (rnn {ex=TestExecutor} {dt=TestDType} {g=WithGrad} {i=32} {o=32} ttanh)
   let bound = sqrt (6.0 / cast {to=Double} (32 + 32))
@@ -91,7 +91,7 @@ rnnInitIsXavierUniform = do
          ++ ", max " ++ show (foldl (\a, w => max a (abs w)) 0.0 ws) ++ ")")
         (all (\w => abs w <= bound) ws && any (\w => w /= 0.0) ws)
 
-stepMany : Nat -> Tensor [1] TestExecutor TestDType WithGrad ->
+stepMany : Linked TestExecutor => Nat -> Tensor [1] TestExecutor TestDType WithGrad ->
            (1 _ : Rnn 1 1 TestExecutor TestDType WithGrad) ->
            L IO {use=1} (Rnn 1 1 TestExecutor TestDType WithGrad)
 stepMany Z     _ r = pure1 r
@@ -99,7 +99,7 @@ stepMany (S k) x r = do
   (MkBang _ # r') <- recurStep r x
   stepMany k x (recurReset r')
 
-timeSteps : Nat -> Tensor [1] TestExecutor TestDType WithGrad ->
+timeSteps : Linked TestExecutor => Nat -> Tensor [1] TestExecutor TestDType WithGrad ->
             (1 _ : Rnn 1 1 TestExecutor TestDType WithGrad) ->
             L IO {use=1} (LPair (!* Integer) (Rnn 1 1 TestExecutor TestDType WithGrad))
 timeSteps n x r = do
@@ -114,7 +114,7 @@ timeSteps n x r = do
 -- wrapped its activation anew on every rebuild made step n walk n closures.
 -- The steps run without a tape, and dead handles are swept before each
 -- timed window, so neither a growing graph nor a backlog slows them too.
-stepTimeStaysFlat : IO Bool
+stepTimeStaysFlat : Linked TestExecutor => IO Bool
 stepTimeStaysFlat = do
   r0 <- mkRnn1
   x  <- input1
@@ -130,5 +130,5 @@ stepTimeStaysFlat = do
         (late < 3 * early)
 
 export
-tests : List (IO Bool)
+tests : Linked TestExecutor => List (IO Bool)
 tests = [stepCarriesState, resetClearsState, paramsExposed, smartCtorNames, rnnInitIsXavierUniform, stepTimeStaysFlat]

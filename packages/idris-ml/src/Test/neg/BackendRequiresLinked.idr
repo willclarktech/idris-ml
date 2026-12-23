@@ -5,10 +5,10 @@
 ||| (scripts/check-backend-bundle-gate.sh), which inverts the exit
 ||| code and asserts the error names the bundle.
 |||
-||| The load-bearing property: `Linked` is the per-build availability
-||| gate (instances generated into HwConfig.idr from BACKEND). A
-||| bundle that dropped it would let a tape-only build spell tensors
-||| on unlinked backends. If this file ever starts to compile, that
+||| The load-bearing property: `Linked` is the load gate (a built-in
+||| backend's instance exists only inside its `with…`, which needs the
+||| token its `load…` returns). A bundle that dropped it would let code
+||| spell tensors on a backend whose library was never loaded. If this file ever starts to compile, that
 ||| gate has regressed.
 
 module BackendRequiresLinked

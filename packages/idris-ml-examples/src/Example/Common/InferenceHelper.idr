@@ -36,7 +36,7 @@ import BuildConfig
 ||| Build a `[n] Double` tensor from a Vect of token IDs (already cast
 ||| to Double — the autograd surface is float-typed).
 public export
-mkIds : {n : Nat} -> Vect n Double
+mkIds : Linked ExampleExecutor => {n : Nat} -> Vect n Double
      -> Tensor [n] ExampleExecutor ExampleDType WithGrad
 mkIds xs =
   let raw = bulkToTensor {ex=ExampleExecutor} {dt=ExampleDType}

@@ -28,7 +28,7 @@ hasParam name = do
       nm <- primIO (primParamName {ex=TestExecutor} i)
       if nm == name then pure True else go (i + 1) n
 
-constFills : IO Bool
+constFills : Linked TestExecutor => IO Bool
 constFills = do
   t <- tensor {ex=TestExecutor} {dt=TestDType} {dims=[4]} (Const 7.0)
   check ("tensor (Const 7.0) fills [4] (got " ++ show (read4 t) ++ ")")
@@ -38,13 +38,13 @@ read22 : Tensor [2, 2] TestExecutor TestDType g -> List Double
 read22 t = [ primItem2d {ex=TestExecutor} t.tensorPtr i j
            | (i, j) <- the (List (Int, Int)) [(0, 0), (0, 1), (1, 0), (1, 1)] ]
 
-zerosFillRank2 : IO Bool
+zerosFillRank2 : Linked TestExecutor => IO Bool
 zerosFillRank2 = do
   t <- tensor {ex=TestExecutor} {dt=TestDType} {dims=[2, 2]} Zeros
   check ("tensor Zeros fills [2,2] (got " ++ show (read22 t) ++ ")")
         (all (== 0.0) (read22 t))
 
-fromVectMatchesBulk : IO Bool
+fromVectMatchesBulk : Linked TestExecutor => IO Bool
 fromVectMatchesBulk = do
   t <- tensor {ex=TestExecutor} {dt=TestDType} {dims=[4]} (FromVect [1.5, -2.0, 0.25, 9.0])
   o <- ioRerun (\_ => MkTensor
@@ -53,7 +53,7 @@ fromVectMatchesBulk = do
   let ok = read4 t == read4 (the (Tensor [4] TestExecutor TestDType NoGrad) o)
   check "tensor (FromVect ...) == bulkToTensor oracle" ok
 
-paramRegistersAndFills : IO Bool
+paramRegistersAndFills : Linked TestExecutor => IO Bool
 paramRegistersAndFills = do
   p <- param {ex=TestExecutor} {dt=TestDType} {dims=[4]} "cn_const_w" (Const 3.0)
   found <- hasParam "cn_const_w"
@@ -61,7 +61,7 @@ paramRegistersAndFills = do
          ++ ", registered " ++ show found ++ ")")
         (found && all (== 3.0) (read4 p))
 
-paramNormalVaries : IO Bool
+paramNormalVaries : Linked TestExecutor => IO Bool
 paramNormalVaries = do
   p <- param {ex=TestExecutor} {dt=TestDType} {dims=[4]} "cn_norm_w" (Normal 0.0 1.0)
   found <- hasParam "cn_norm_w"
@@ -73,21 +73,21 @@ paramNormalVaries = do
     head' (x :: _) = x
     head' []       = 0.0
 
-uniformWithinBounds : IO Bool
+uniformWithinBounds : Linked TestExecutor => IO Bool
 uniformWithinBounds = do
   t <- tensor {ex=TestExecutor} {dt=TestDType} {dims=[4]} (Uniform 2.0 3.0)
   let vs = read4 t
   check ("tensor (Uniform 2 3) in bounds (got " ++ show vs ++ ")")
         (all (\v => v >= 2.0 && v <= 3.0) vs)
 
-scalarParam : IO Bool
+scalarParam : Linked TestExecutor => IO Bool
 scalarParam = do
   p <- param {ex=TestExecutor} {dt=TestDType} {dims=[]} "cn_scalar_w" (Const 0.5)
   found <- hasParam "cn_scalar_w"
   check ("rank-0 param (Const 0.5) (got " ++ show (tensorItem p) ++ ")")
         (found && tensorItem p == 0.5)
 
-fromRowsBatch : IO Bool
+fromRowsBatch : Linked TestExecutor => IO Bool
 fromRowsBatch = do
   t <- tensor {ex=TestExecutor} {dt=TestDType} {dims=[2, 2]}
          (fromRows [[1.0, 2.0], [3.0, 4.0]])
@@ -95,7 +95,7 @@ fromRowsBatch = do
         (read22 t == [1.0, 2.0, 3.0, 4.0])
 
 export
-tests : List (IO Bool)
+tests : Linked TestExecutor => List (IO Bool)
 tests = [ constFills, zerosFillRank2, fromVectMatchesBulk
         , paramRegistersAndFills, paramNormalVaries
         , uniformWithinBounds, scalarParam, fromRowsBatch ]

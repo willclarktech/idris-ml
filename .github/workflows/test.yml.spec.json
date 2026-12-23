@@ -66,6 +66,14 @@
         "run": "make BACKEND=tape test-unit-c"
       },
       {
+        "name": "Run Criterion suite (tape, no BLAS, Ubuntu)",
+        "run": "make TAPE_BLAS=none BACKEND=tape test-unit-c",
+        "os": "ubuntu",
+        "comment": [
+          "Builds tape without a CBLAS, so the matrix kernels take their plain C loops, and runs the same suite. Ubuntu only: macOS always links Accelerate, whatever TAPE_BLAS says."
+        ]
+      },
+      {
         "name": "Run Criterion suite (torch, Ubuntu)",
         "run": "make BACKEND=torch test-unit-c",
         "os": "ubuntu"
@@ -458,6 +466,27 @@
         "run": "make test-integration-lint-backend-symbols",
         "comment": [
           "Runs the gate's self-test, then checks libidrisml exports only *_<backend> symbols plus the core objects' symbols, and that no two libraries export one name."
+        ]
+      },
+      {
+        "name": "Verify module prefixes match their package",
+        "run": "make test-integration-lint-module-prefix",
+        "comment": [
+          "Every module a backend package lists starts with Ml.Executor.<Backend>, and the core package lists none under Ml.Executor. outside Ml.Executor.Core."
+        ]
+      },
+      {
+        "name": "Build each backend package from a clean pack store",
+        "run": "make test-integration-build-backend-packages",
+        "comment": [
+          "A fixture program depending on idris-ml and idris-ml-tape alone builds and trains on tape; one naming MlxExecutor with the same dependencies fails to elaborate."
+        ]
+      },
+      {
+        "name": "Install the packages with pack and train a program",
+        "run": "make test-integration-build-pack-install",
+        "comment": [
+          "pack install idris-ml idris-ml-tape runs their preinstall hooks; a fixture built by pack build then trains on tape. Needs the network for cJSON."
         ]
       }
     ],

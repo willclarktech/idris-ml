@@ -1,6 +1,8 @@
 /* Backend meta surface — torch.
  *
  *   - backend_name              "torch"
+ *   - idrisml_init              1: the library opened and its dependencies
+ *                               resolved, which is all the loader checks.
  *   - backend_reset_for_eval    free_intermediates + zero every param's
  *                               grad. Fired between training phases (eval
  *                               loops, checkpoint reload).
@@ -20,6 +22,10 @@ extern "C" void param_clear(void);
 
 extern "C" const char* backend_name(void) {
 	return "torch";
+}
+
+extern "C" int idrisml_init(void) {
+	return 1;
 }
 
 extern "C" void backend_reset_for_eval(void) {

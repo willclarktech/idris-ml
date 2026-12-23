@@ -90,13 +90,13 @@ generateRepeats = do
 -- batched collation value-check: 3 (input[2], target[1]) pairs with
 -- known values, NoShuffle so order is preserved, b=3 → one ([3,2],[3,1])
 -- batch. Read back every cell via primItem2d and compare to the source.
-vec2 : Double -> Double -> IO (Tensor [2] TestExecutor TestDType NoGrad)
+vec2 : Linked TestExecutor => Double -> Double -> IO (Tensor [2] TestExecutor TestDType NoGrad)
 vec2 a b = tensor {ex=TestExecutor} {dt=TestDType} {dims=[2]} (FromVect [a, b])
 
-vec1 : Double -> IO (Tensor [1] TestExecutor TestDType NoGrad)
+vec1 : Linked TestExecutor => Double -> IO (Tensor [1] TestExecutor TestDType NoGrad)
 vec1 a = tensor {ex=TestExecutor} {dt=TestDType} {dims=[1]} (FromVect [a])
 
-batchedCollates : IO Bool
+batchedCollates : Linked TestExecutor => IO Bool
 batchedCollates = do
   i0 <- vec2 1.0 2.0; o0 <- vec1 10.0
   i1 <- vec2 3.0 4.0; o1 <- vec1 20.0
@@ -112,7 +112,7 @@ batchedCollates = do
                   (the (List (Int, Double)) [ (0,10.0),(1,20.0),(2,30.0) ])
   check "batched collates ([3,2] inputs + [3,1] targets, value-checked)" (inOk && tgtOk)
 
-batched1Collates : IO Bool
+batched1Collates : Linked TestExecutor => IO Bool
 batched1Collates = do
   i0 <- vec2 7.0 8.0
   i1 <- vec2 9.0 1.0
@@ -134,7 +134,7 @@ fileExists path = do
   closeFile f
   pure True
 
-idxDatasetLoads : IO Bool
+idxDatasetLoads : Linked TestExecutor => IO Bool
 idxDatasetLoads = do
   let img = "data/mnist/train-images-idx3-ubyte"
       lbl = "data/mnist/train-labels-idx1-ubyte"
@@ -155,7 +155,7 @@ idxDatasetLoads = do
                 (d.size > 0 && abs (onehotSum - 1.0) < 1.0e-9)
 
 export
-tests : List (IO Bool)
+tests : Linked TestExecutor => List (IO Bool)
 tests = [ fromVectRoundTrip, fromIndexedSquares
         , streamNoShuffleInOrder, streamShufflePermutes, streamShuffleSeeded
         , generateRepeats, batchedCollates, batched1Collates, idxDatasetLoads ]

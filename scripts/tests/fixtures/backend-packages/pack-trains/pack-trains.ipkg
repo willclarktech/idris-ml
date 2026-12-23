@@ -1,0 +1,15 @@
+package pack-trains
+
+-- A program built by pack that depends on the core and the tape backend and
+-- nothing else, with the postbuild line idris-ml-tape's README gives. Built
+-- and run by scripts/test-pack-install.sh.
+sourcedir = "src"
+
+depends = idris-ml
+        , idris-ml-tape
+
+main = Main
+
+executable = pack-trains
+
+postbuild = "IFS=:; for d in $IDRIS2_LIBS; do cp $d/libidrisml_tape.* build/exec/pack-trains_app/ 2>/dev/null; done; ls build/exec/pack-trains_app/libidrisml_tape.* >/dev/null"

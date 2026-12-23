@@ -94,7 +94,7 @@ Model = TfmModel ExampleExecutor ExampleDType WithGrad
 
 -- NumBlocks pre-norm transformer blocks followed by the final LayerNorm,
 -- assembled as a linear `Seq`.
-buildBody : (k : Nat) -> Init (Seq DModel DModel ExampleExecutor ExampleDType WithGrad)
+buildBody : Linked ExampleExecutor => (k : Nat) -> Init (Seq DModel DModel ExampleExecutor ExampleDType WithGrad)
 buildBody Z = do
   ln <- layerNorm {ex=ExampleExecutor} {dt=ExampleDType} {n=DModel}
   pure (ln :: Nil)
@@ -108,7 +108,7 @@ buildBody (S j) = do
 -- Single `Init Model` (PE folded in via `liftIO`) so the model can be born
 -- linear with `runInitL` (and IO with `runInit` for the lrFind path).
 partial
-mkModelInit : Init Model
+mkModelInit : Linked ExampleExecutor => Init Model
 mkModelInit = do
   e <- scoped "embed" (embedding {ex=ExampleExecutor} {dt=ExampleDType}
                                  {vocab=VocabSize} {embedDim=DModel})
@@ -128,7 +128,7 @@ mkModelInit = do
 -- threading the linear `body` through `forwardSeq`. The ω `emb`/`pe`/`headW`
 -- are read by projection. Returns the logits (banged) beside the rebuilt body.
 partial
-tfmForwardL : Embedding VocabSize DModel ExampleExecutor ExampleDType WithGrad ->
+tfmForwardL : Linked ExampleExecutor => Embedding VocabSize DModel ExampleExecutor ExampleDType WithGrad ->
               Tensor [SeqLen, DModel] ExampleExecutor ExampleDType WithGrad ->
               TMat VocabSize DModel ExampleExecutor ExampleDType WithGrad ->
               (1 _ : Seq DModel DModel ExampleExecutor ExampleDType WithGrad) ->
@@ -172,7 +172,7 @@ TfmSample : Type
 TfmSample = ( Tensor [SeqLen] ExampleExecutor ExampleDType WithGrad
             , Tensor [SeqLen, VocabSize] ExampleExecutor ExampleDType WithGrad )
 
-sortingSample : Rng -> Draw TfmSample
+sortingSample : Linked ExampleExecutor => Rng -> Draw TfmSample
 sortingSample rng = do
   tokens <- sequence (replicate InputLen (rng.natRange 0 (minus VocabSize 3)))
   let sorted = Data.List.sort tokens
@@ -187,7 +187,7 @@ sortingSample rng = do
       tgt2d      = primReshape2d {ex=ExampleExecutor} tgtFlat sI vI
   pure (MkTensor inT Nothing, MkTensor tgt2d Nothing)
 
-sortingBatch : Rng -> (n : Nat) -> Draw (Vect n TfmSample)
+sortingBatch : Linked ExampleExecutor => Rng -> (n : Nat) -> Draw (Vect n TfmSample)
 sortingBatch _   Z     = pure []
 sortingBatch rng (S k) = do
   s    <- sortingSample rng
@@ -201,7 +201,7 @@ sortingBatch rng (S k) = do
 -- CE on `[SeqLen, VocabSize]` logits + one-hot target, masked to the
 -- sorted/output portion (rows InputLen..SeqLen-1) so the random-prefix
 -- positions don't contribute. Mirrors the legacy `catCELossVar`.
-tfmLoss : Tensor [SeqLen, VocabSize] ExampleExecutor ExampleDType WithGrad ->
+tfmLoss : Linked ExampleExecutor => Tensor [SeqLen, VocabSize] ExampleExecutor ExampleDType WithGrad ->
           Tensor [SeqLen, VocabSize] ExampleExecutor ExampleDType WithGrad ->
           IO (Tensor [] ExampleExecutor ExampleDType WithGrad)
 tfmLoss logits targets = ioRerun (\_ =>
@@ -220,7 +220,7 @@ tfmLoss logits targets = ioRerun (\_ =>
 -- rest ω), thread the body through each sample's `tfmForwardL`, accumulate the
 -- (ω) per-sample losses, mean-reduce, rebuild the model with the final body.
 partial
-batchLossL : (1 _ : Model) -> Vect BatchSize TfmSample ->
+batchLossL : Linked ExampleExecutor => (1 _ : Model) -> Vect BatchSize TfmSample ->
              L IO {use = 1} (LPair (!* (Either ReplayError (Tensor [] ExampleExecutor ExampleDType WithGrad))) Model)
 batchLossL (MkTfmModel emb body headW pe) batch = do
   (MkBang (Right losses) # body') <- foldSamples emb headW pe body (toList batch) []
@@ -248,7 +248,7 @@ batchLossL (MkTfmModel emb body headW pe) batch = do
 -- One fused linear training step (loss + optimizer step) on a drawn batch; a
 -- batch the replay could not draw ends training there.
 partial
-stepL : Optimizer ExampleExecutor -> EpochStep ReplayError Model (Either ReplayError (Vect BatchSize TfmSample))
+stepL : Linked ExampleExecutor => Optimizer ExampleExecutor -> EpochStep ReplayError Model (Either ReplayError (Vect BatchSize TfmSample))
 stepL opt = stopOnLeft (supervisedStep opt batchLossL)
 
 ----------------------------------------------------------------------
@@ -296,7 +296,7 @@ record Config where
 defaultConfig : Config
 defaultConfig = MkConfig 0.001 1000 300 42 False "" 50 ""
 
-specs : List (ArgSpec Config)
+specs : Linked ExampleExecutor => List (ArgSpec Config)
 specs = [ Arg "--lr" (\v, c => { lr := cast v } c)
         , Arg "--epochs" (\v, c => { epochs := castNat v } c)
         , Arg "--patience" (\v, c => { patience := castNat v } c)
@@ -319,7 +319,7 @@ specs = [ Arg "--lr" (\v, c => { lr := cast v } c)
 -- decode + RESULT-report from the (ω) logits. An eval sample the replay could
 -- not draw is returned instead, before anything is reported.
 partial
-evalReportL : Rng -> List Nat -> Config -> Nat -> (1 _ : Model) -> L IO (Either ReplayError ())
+evalReportL : Linked ExampleExecutor => Rng -> List Nat -> Config -> Nat -> (1 _ : Model) -> L IO (Either ReplayError ())
 evalReportL rng positions cfg epochsDone (MkTfmModel emb body headW pe) = do
   Right inIdsTgt <- liftIO1 (runEitherT (sortingSample rng))
     | Left err => do discard body; pure (Left err)
@@ -379,7 +379,7 @@ finishLrFind (MkBang (Right _) # m') = do
   pure (Right ())
 
 partial
-runLrFind : Rng -> Config -> Optimizer ExampleExecutor -> IO (Either ReplayError ())
+runLrFind : Linked ExampleExecutor => Rng -> Config -> Optimizer ExampleExecutor -> IO (Either ReplayError ())
 runLrFind rng cfg opt = Control.Linear.LIO.run $ do
   -- lrFind on the linear surface (lrFind): the model is threaded through
   -- the sweep by stepL, then discarded.
@@ -390,7 +390,7 @@ runLrFind rng cfg opt = Control.Linear.LIO.run $ do
     finishLrFind
 
 partial
-runTrain : Rng -> List Nat -> Config -> Optimizer ExampleExecutor ->
+runTrain : Linked ExampleExecutor => Rng -> List Nat -> Config -> Optimizer ExampleExecutor ->
            TrainConfig Model -> IO (Either ReplayError ())
 runTrain rng positions cfg opt trainCfg = Control.Linear.LIO.run $ do
   -- Linear surface end to end: model born linear (runInitL), threaded
@@ -403,8 +403,8 @@ runTrain rng positions cfg opt trainCfg = Control.Linear.LIO.run $ do
   evalReportL rng positions cfg epochsDone trained
 
 partial
-main : IO ()
-main = do
+runExample : Linked ExampleExecutor => IO ()
+runExample = do
   requireMachine {m = ChosenMachine}
   args <- getArgs
   let cfg = parseArgs defaultConfig specs (drop 1 args)
@@ -443,3 +443,6 @@ main = do
                     pure replay.rng
   outcome <- if cfg.lrFind then runLrFind rng cfg opt else runTrain rng positions cfg opt trainCfg
   either (die . show) pure outcome
+
+main : IO ()
+main = withExampleBackend runExample

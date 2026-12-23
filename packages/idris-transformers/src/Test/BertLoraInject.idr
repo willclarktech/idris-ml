@@ -25,7 +25,7 @@ import Test.Config
 -- Helpers (mirror Test.HfBertAttentionMask)
 ----------------------------------------------------------------------
 
-mkIdsTensor : {n : Nat} -> Vect n Double -> IO (Tensor [n] TestExecutor TestDType WithGrad)
+mkIdsTensor : Linked TestExecutor => {n : Nat} -> Vect n Double -> IO (Tensor [n] TestExecutor TestDType WithGrad)
 mkIdsTensor xs = do
   raw <- ioRerun (\_ => bulkToTensor {ex=TestExecutor} {dt=TestDType}
                                      (VArray (map SArray xs)))
@@ -55,7 +55,7 @@ maxAbsDiff actual expected = go actual expected 0.0
 -- Shared tiny BERT (hidden=8, layers=1, heads=2)
 -- ---------------------------------------------------------------
 
-buildModel : (pfx : String)
+buildModel : Linked TestExecutor => (pfx : String)
           -> IO (Transformers.Bert.BertModelState 4 8 1 16 4 2 TestExecutor TestDType WithGrad)
 buildModel pfx =
   hfBertModel {ex=TestExecutor} {dt=TestDType}
@@ -71,7 +71,8 @@ buildModel pfx =
 -- Run hfBertForwardWithLora with given adapters + return the
 -- [Hidden=8]-shape pooled output as a List Double.
 runForwardWith :
-     Transformers.Bert.BertModelState 4 8 1 16 4 2 TestExecutor TestDType WithGrad
+     Linked TestExecutor
+  => Transformers.Bert.BertModelState 4 8 1 16 4 2 TestExecutor TestDType WithGrad
   -> Maybe (BertLoraAdapters 1 8 4 TestExecutor TestDType WithGrad)
   -> IO (List Double)
 runForwardWith model lora = do
@@ -103,7 +104,7 @@ runForwardWith model lora = do
 -- Nothing ...`. Catches: missed-adapter-threading, wrong base-vs-delta
 -- composition order, sign errors in the scale factor.
 
-testInjectBitMatchAtInit : IO Bool
+testInjectBitMatchAtInit : Linked TestExecutor => IO Bool
 testInjectBitMatchAtInit = do
   model <- buildModel "lora_inject_init.bert"
   lora  <- loraInjectBert {ex=TestExecutor} {dt=TestDType} {hidden=8}
@@ -137,7 +138,7 @@ testInjectBitMatchAtInit = do
 -- applies. Exact-value verification of the delta lives in L1's
 -- `Test.LoraLinear.testNonZeroDelta`; this is the integration gate.
 
-mkAdaptersWithNonzeroB : IO (BertLoraAdapters 1 8 4 TestExecutor TestDType WithGrad)
+mkAdaptersWithNonzeroB : Linked TestExecutor => IO (BertLoraAdapters 1 8 4 TestExecutor TestDType WithGrad)
 mkAdaptersWithNonzeroB = do
   let qPfx = "lora_inject_nz.bert.encoder.layer.0.attention.self.query"
       vPfx = "lora_inject_nz.bert.encoder.layer.0.attention.self.value"
@@ -151,7 +152,7 @@ mkAdaptersWithNonzeroB = do
                        (vPfx ++ ".lora_B") 0.25  -- NONZERO
   pure (MkBertLoraAdapters 4 16.0 [MkLoraAdapter aQ bQ] [MkLoraAdapter aV bV])
 
-testInjectNonzeroDelta : IO Bool
+testInjectNonzeroDelta : Linked TestExecutor => IO Bool
 testInjectNonzeroDelta = do
   model <- buildModel "lora_inject_nz.bert"
   lora  <- mkAdaptersWithNonzeroB
@@ -169,7 +170,7 @@ testInjectNonzeroDelta = do
       pure False
 
 export
-suite : List (String, List (IO Bool))
+suite : Linked TestExecutor => List (String, List (IO Bool))
 suite =
   [ ("Transformers.BertLora — adapter inject + forward plumbing",
      [ testInjectBitMatchAtInit

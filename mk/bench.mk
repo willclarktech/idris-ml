@@ -20,12 +20,12 @@ bench-compare: example-bench
 # alias machinery was retired. Splice in rename_$(PRIMARY).h so the C
 # preprocessor rewrites every call site to the primary's suffixed name.
 $(BUILD)/bench_ops: $(BACKENDS_DIR)/bench_ops.c backend | $(BUILD)
-	cc -o $(BUILD)/bench_ops $(BACKENDS_DIR)/bench_ops.c -include $(BACKENDS_DIR)/rename_$(PRIMARY).h -L$(BUILD) -lidrisml -Wl,-rpath,$(CURDIR)/$(BUILD) -lm
+	cc -o $(BUILD)/bench_ops $(BACKENDS_DIR)/bench_ops.c -include $(BACKENDS_DIR)/rename_$(PRIMARY).h -L$(BUILD) -lidrisml_$(PRIMARY) -lidrisml -Wl,-rpath,$(CURDIR)/$(BUILD) -lm
 
 # Build bench_ops for a specific backend (e.g., make bench-ops-build-tape)
 bench-ops-build-%: $(BACKENDS_DIR)/bench_ops.c | $(BUILD)
 	@$(MAKE) --no-print-directory BACKEND=$* backend 2>/dev/null
-	cc -o $(BUILD)/bench_ops_$* $(BACKENDS_DIR)/bench_ops.c -include $(BACKENDS_DIR)/rename_$*.h -L$(BUILD) -lidrisml -Wl,-rpath,$(CURDIR)/$(BUILD) -lm
+	cc -o $(BUILD)/bench_ops_$* $(BACKENDS_DIR)/bench_ops.c -include $(BACKENDS_DIR)/rename_$*.h -L$(BUILD) -lidrisml_$* -lidrisml -Wl,-rpath,$(CURDIR)/$(BUILD) -lm
 
 bench-ops: $(BUILD)/bench_ops
 	./$(BUILD)/bench_ops
@@ -40,18 +40,15 @@ bench-ops-py:
 # regex; the entries get `axis="B"` tagged before emission to perf-log.
 bench-layers: install
 	$(IDRIS2) $(IDRIS_FLAGS) -o layers-bench $(EXAMPLE_SRC)/Example/LayersBench.idr
-	cp $(LIB) $(BUILD)/exec/layers-bench_app/
+	cp $(LIBS) $(BUILD)/exec/layers-bench_app/
 	$(STDBUF) ./$(BUILD)/exec/layers-bench $(LAYERS_BENCH_ARGS)
 
 bench-layers-py:
 	cd packages/pytorch && uv run python -m torch_ref.bench_layers
 
 # Compare all available backends vs PyTorch.
-# Each iteration rebuilds libidrisml.dylib with only one backend as
-# primary (BACKEND=$$b → single-element list), then copies it to a
-# backend-named filename for the bench_ops binary to link against.
-# Under multi-link this is a real rebuild per backend, but bench_ops is
-# operator-level so we want isolated per-backend timings anyway.
+# Each iteration builds one backend's library (BACKEND=$$b) and links a
+# bench_ops binary against it, for isolated per-backend timings.
 ####################################################################
 # Principled perf benchmark suite (testing-taxonomy Axis A / B / C / D).
 # Three cadence tiers:
@@ -112,9 +109,8 @@ perf-compare:
 bench-ops-compare:
 	@for b in tape mlx torch; do \
 		$(MAKE) --no-print-directory BACKEND=$$b backend 2>/dev/null || continue; \
-		cp $(BUILD)/libidrisml.$(LIB_EXT) $(BUILD)/libidrisml_$$b.$(LIB_EXT); \
-		cc -o $(BUILD)/bench_ops_$$b $(BACKENDS_DIR)/bench_ops.c \
-			$(BUILD)/libidrisml_$$b.$(LIB_EXT) -Wl,-rpath,$(CURDIR)/$(BUILD) -lm -lc++ 2>/dev/null \
+		cc -o $(BUILD)/bench_ops_$$b $(BACKENDS_DIR)/bench_ops.c -include $(BACKENDS_DIR)/rename_$$b.h \
+			-L$(BUILD) -lidrisml_$$b -lidrisml -Wl,-rpath,$(CURDIR)/$(BUILD) -lm -lc++ 2>/dev/null \
 		|| true; \
 	done
 	cd packages/pytorch && uv run python -m torch_ref.compare_ops

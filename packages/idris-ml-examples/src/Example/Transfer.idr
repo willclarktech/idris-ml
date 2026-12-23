@@ -14,15 +14,14 @@
 ||| CUDA cells (`TorchExecutor (TCuda n)`) compile but aren't exercised
 ||| here — no CUDA hardware on the macOS CI lane.
 |||
-||| Requires a multi-backend build so all three sets of C symbols
-||| (`tensor_*_tape`, `tensor_*_torch`, `tensor_*_mlx`) are linked:
+||| Requires a multi-backend build, so that all three backend libraries
+||| (`libidrisml_tape`, `libidrisml_torch`, `libidrisml_mlx`) are built
+||| and copied beside the program:
 |||
 |||     make BACKEND=tape,torch,mlx example-transfer
 |||
-||| The Makefile target `example-transfer` invokes the multi-backend
-||| build directly. Without all three backends linked, the program
-||| crashes at FFI resolution on the first hop into the missing
-||| backend.
+||| `main` loads all three before the first hop, and exits naming the
+||| library it could not open.
 |||
 ||| The disk-based SafeTensors round-trip (the historical
 ||| `Example/Transfer.idr` content) moved to `Example/Checkpoint.idr`.
@@ -32,6 +31,9 @@ import Data.List
 import Data.Vect
 
 import Ml.Executor
+import Ml.Executor.Mlx
+import Ml.Executor.Tape
+import Ml.Executor.Torch
 import Ml.Tensor
 import Ml.Util
 
@@ -189,6 +191,9 @@ hopF32 = do
 main : IO ()
 main = do
   requireMachine {m = ChosenMachine}
+  _ <- requireLoaded "tape" loadTape
+  _ <- requireLoaded "torch" loadTorch
+  _ <- requireLoaded "mlx" loadMlx
   putStrLn "=== Live cross-backend Tensor transfer demo ==="
   putStrLn ""
   putStrLn "Expected values at every hop: [1.0, 2.0, 3.0, 4.0]"

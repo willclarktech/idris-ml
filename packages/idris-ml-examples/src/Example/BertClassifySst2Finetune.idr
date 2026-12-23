@@ -153,7 +153,7 @@ posVect = arangeSeqLen
 typeVect : Vect SeqLen Double
 typeVect = replicate SeqLen 0.0
 
-mkIdsTensor : Vect SeqLen Double -> IO (Tensor [SeqLen] ExampleExecutor ExampleDType WithGrad)
+mkIdsTensor : Linked ExampleExecutor => Vect SeqLen Double -> IO (Tensor [SeqLen] ExampleExecutor ExampleDType WithGrad)
 mkIdsTensor xs = ioRerun (\_ =>
   let raw = bulkToTensor {ex=ExampleExecutor} {dt=ExampleDType}
                          (VArray (map SArray xs))
@@ -162,7 +162,7 @@ mkIdsTensor xs = ioRerun (\_ =>
 -- Build the [SeqLen, SeqLen] attention-mask tensor from a 1D position
 -- mask via toAttentionMask2d. Uses tparam2d as the available 2D
 -- constructor; the param registry dedupes by name on repeated calls.
-mkMaskTensor : Vect SeqLen Double
+mkMaskTensor : Linked ExampleExecutor => Vect SeqLen Double
             -> IO (Tensor [SeqLen, SeqLen] ExampleExecutor ExampleDType WithGrad)
 mkMaskTensor posMask = do
   let flat  = toAttentionMask2d {seqLen=SeqLen} posMask
@@ -179,7 +179,7 @@ mkMaskTensor posMask = do
       in fillBuf b' (off + 1) rest
 
 -- One-hot Tensor [NumClasses] from a class label.
-oneHotTensor : Nat -> IO (Tensor [NumClasses] ExampleExecutor ExampleDType WithGrad)
+oneHotTensor : Linked ExampleExecutor => Nat -> IO (Tensor [NumClasses] ExampleExecutor ExampleDType WithGrad)
 oneHotTensor lbl = ioRerun (\_ =>
   let oneHot : Vect NumClasses Double
       oneHot = case lbl of
@@ -191,7 +191,7 @@ oneHotTensor lbl = ioRerun (\_ =>
 
 -- Run the full forward (with mask) on one padded example, threading the
 -- (linear) model through hfBertSeqClassifyForwardL.
-forwardOneL : (1 _ : Model) -> PaddedExample
+forwardOneL : Linked ExampleExecutor => (1 _ : Model) -> PaddedExample
            -> L IO {use = 1} (LPair (!* (Tensor [NumClasses] ExampleExecutor ExampleDType WithGrad)) Model)
 forwardOneL model (ids, mask, _) = do
   (idsT, posT, typT, mskT) <-
@@ -211,7 +211,7 @@ forwardOneL model (ids, mask, _) = do
                             model idsT posT typT (Just mskT)
 
 -- Per-example forward → cross-entropy scalar loss, threading the model.
-exampleLossL : (1 _ : Model) -> PaddedExample
+exampleLossL : Linked ExampleExecutor => (1 _ : Model) -> PaddedExample
             -> L IO {use = 1} (LPair (!* (Tensor [] ExampleExecutor ExampleDType WithGrad)) Model)
 exampleLossL model ex@(_, _, label) = do
   (MkBang logits # model') <- forwardOneL model ex
@@ -219,7 +219,7 @@ exampleLossL model ex@(_, _, label) = do
   pure1 (MkBang loss # model')
 
 -- Sum scalar Tensor losses.
-sumScalars : Tensor [] ExampleExecutor ExampleDType WithGrad
+sumScalars : Linked ExampleExecutor => Tensor [] ExampleExecutor ExampleDType WithGrad
           -> List (Tensor [] ExampleExecutor ExampleDType WithGrad)
           -> IO (Tensor [] ExampleExecutor ExampleDType WithGrad)
 sumScalars acc []        = pure acc
@@ -228,12 +228,12 @@ sumScalars acc (x :: xs) = do
   sumScalars acc' xs
 
 -- Discard the (linear) model: its fields are ω registered-param records.
-discardModel : (1 _ : Model) -> L IO ()
+discardModel : Linked ExampleExecutor => (1 _ : Model) -> L IO ()
 discardModel (MkBertForSeqClassify _ _) = pure ()
 
 -- Run one epoch over `items` in `batchSize` chunks, threading the model
 -- through each example's forward + one fused native step per chunk.
-epochSst2L : NativeOptimizer ExampleExecutor
+epochSst2L : Linked ExampleExecutor => NativeOptimizer ExampleExecutor
           -> (batchSize : Nat) -> (1 _ : Model) -> List PaddedExample
           -> L IO {use = 1} (LPair (!* Double) Model)
 epochSst2L opt batchSize model items = go model 0.0 0 items
@@ -259,14 +259,14 @@ epochSst2L opt batchSize model items = go model 0.0 0 items
       go model' (accLoss + v) (S nBatches) rest
 
 -- Greedy-argmax classification on a single padded example, threading the model.
-predictClassL : (1 _ : Model) -> PaddedExample -> L IO {use = 1} (LPair (!* Nat) Model)
+predictClassL : Linked ExampleExecutor => (1 _ : Model) -> PaddedExample -> L IO {use = 1} (LPair (!* Nat) Model)
 predictClassL model ex = do
   (MkBang logits # model') <- forwardOneL model ex
   let v0 = primItem1d {ex=ExampleExecutor} logits.tensorPtr 0
       v1 = primItem1d {ex=ExampleExecutor} logits.tensorPtr 1
   pure1 (MkBang (if v0 >= v1 then the Nat 0 else 1) # model')
 
-heldOutAccuracyL : (1 _ : Model) -> List PaddedExample -> L IO {use = 1} (LPair (!* Double) Model)
+heldOutAccuracyL : Linked ExampleExecutor => (1 _ : Model) -> List PaddedExample -> L IO {use = 1} (LPair (!* Double) Model)
 heldOutAccuracyL model items = withNoGradL {ex=ExampleExecutor} $ do
   (MkBang nh # model') <- go model items 0 0
   let (n, hits) = nh
@@ -299,8 +299,8 @@ capAt n xs = take n xs
 
 %default partial
 
-main : IO ()
-main = do
+runExample : Linked ExampleExecutor => IO ()
+runExample = do
   argv <- getArgs
   let cfg = parseArgs defaultConfig specs (drop 1 argv)
   srand cfg.seed
@@ -375,3 +375,6 @@ main = do
                                   , ("epochs",   show cfg.epochs)
                                   , ("seed",     show cfg.seed)
                                   ]
+
+main : IO ()
+main = withExampleBackend runExample

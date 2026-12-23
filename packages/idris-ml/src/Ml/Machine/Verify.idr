@@ -4,8 +4,9 @@
 ||| Three gates check backend / hardware availability against the
 ||| binary, at progressively-later points:
 |||
-|||   1. Compile-time `Linked` gate (`HwConfig.idr`). Generated per
-|||      build; a tape-only build can't even spell `MlxExecutor _`.
+|||   1. Load gate (`loadTape` / `loadTorch` / `loadMlx`). `Linked` for a
+|||      backend exists only inside its `with…`, which needs the token its
+|||      `load…` returns once the library opens.
 |||   2. Startup `requireMachine` gate (this module). Resolves the
 |||      build's `ExampleMachine` (or any caller-chosen Machine) and
 |||      probes the host. Fail-fast on mismatch.

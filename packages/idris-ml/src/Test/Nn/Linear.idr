@@ -21,7 +21,7 @@ read4 t = [ primItem2d {ex=TestExecutor} t.tensorPtr i j
 
 -- Deterministic forward: W[2,3] all 0.5, b[2] all 1.0, X[2,3] all 2.0.
 -- out[k,j] = sum_i (0.5 * 2.0) + 1.0 = 3*1.0 + 1.0 = 4.0 everywhere.
-forwardComputes : IO Bool
+forwardComputes : Linked TestExecutor => IO Bool
 forwardComputes = do
   w <- param {ex=TestExecutor} {dt=TestDType} {dims=[2, 3]} "lt.w" (Const 0.5)
   b <- param {ex=TestExecutor} {dt=TestDType} {dims=[2]}    "lt.b" (Const 1.0)
@@ -36,7 +36,7 @@ forwardComputes = do
         (read4 out == [4.0, 4.0, 4.0, 4.0])
 
 -- Params exposes both leaves under their registered names.
-paramsExposed : IO Bool
+paramsExposed : Linked TestExecutor => IO Bool
 paramsExposed = do
   w <- param {ex=TestExecutor} {dt=TestDType} {dims=[2, 3]} "lp.w" (Const 0.5)
   b <- param {ex=TestExecutor} {dt=TestDType} {dims=[2]}    "lp.b" (Const 1.0)
@@ -46,7 +46,7 @@ paramsExposed = do
         (names == ["lp.w", "lp.b"])
 
 -- The Init smart constructor registers PyTorch-style dotted names.
-smartCtorNames : IO Bool
+smartCtorNames : Linked TestExecutor => IO Bool
 smartCtorNames = do
   _ <- runInit $ scoped "mlp" (linear {ex=TestExecutor} {dt=TestDType} {g=WithGrad} {i=3} {o=2})
   cnt <- getParamCount {ex=TestExecutor}
@@ -56,7 +56,7 @@ smartCtorNames = do
 
 -- linearWith with biasStd=0 produces an exactly-zero bias (the path NTM's
 -- heads and the default `linear` rely on).
-linearWithZeroBias : IO Bool
+linearWithZeroBias : Linked TestExecutor => IO Bool
 linearWithZeroBias = do
   lyr <- runInit $ scoped "lw" (linearWith {ex=TestExecutor} {dt=TestDType} {g=WithGrad} {i=3} {o=2} 0.5 0.0)
   let b0 = primItem1d {ex=TestExecutor} lyr.biasT.tensorPtr 0
@@ -66,7 +66,7 @@ linearWithZeroBias = do
 
 -- The default `linear` init contract, matched on the reference side by
 -- `torch_ref.init.init_linear_`: weight ~ U(±1/√fan_in), bias exactly zero.
-defaultWeightInRange : IO Bool
+defaultWeightInRange : Linked TestExecutor => IO Bool
 defaultWeightInRange = do
   lyr <- runInit $ scoped "dw" (linear {ex=TestExecutor} {dt=TestDType} {g=WithGrad} {i=3} {o=2})
   let bound = 1.0 / sqrt 3.0
@@ -76,7 +76,7 @@ defaultWeightInRange = do
   check ("linear weight ~ U(±1/√fan_in) (got " ++ show ws ++ ", bound " ++ show bound ++ ")")
         (all (\w => abs w <= bound) ws && any (\w => w /= 0.0) ws)
 
-defaultBiasIsZero : IO Bool
+defaultBiasIsZero : Linked TestExecutor => IO Bool
 defaultBiasIsZero = do
   lyr <- runInit $ scoped "db" (linear {ex=TestExecutor} {dt=TestDType} {g=WithGrad} {i=3} {o=2})
   let bs = [ primItem1d {ex=TestExecutor} lyr.biasT.tensorPtr k | k <- the (List Int) [0, 1] ]
@@ -86,7 +86,7 @@ defaultBiasIsZero = do
 -- genuinely tape-free (C `requires_grad == 0`) with no post-construction
 -- `eval` flip — the core-layer parity with the HF adapters' grad-poly
 -- constructors. The WithGrad default still registers requires_grad==1.
-noGradFromBirth : IO Bool
+noGradFromBirth : Linked TestExecutor => IO Bool
 noGradFromBirth = do
   lyr <- runInit $ scoped "ng" (linear {ex=TestExecutor} {dt=TestDType} {g=NoGrad} {i=3} {o=2})
   let rgW = primRequiresGrad {ex=TestExecutor} lyr.weightT.tensorPtr
@@ -95,7 +95,7 @@ noGradFromBirth = do
          ++ " b=" ++ show rgB ++ ")")
         (rgW == 0 && rgB == 0)
 
-withGradFromBirth : IO Bool
+withGradFromBirth : Linked TestExecutor => IO Bool
 withGradFromBirth = do
   lyr <- runInit $ scoped "wg" (linear {ex=TestExecutor} {dt=TestDType} {g=WithGrad} {i=3} {o=2})
   let rgW = primRequiresGrad {ex=TestExecutor} lyr.weightT.tensorPtr
@@ -105,7 +105,7 @@ withGradFromBirth = do
         (rgW == 1 && rgB == 1)
 
 export
-tests : List (IO Bool)
+tests : Linked TestExecutor => List (IO Bool)
 tests = [ forwardComputes, paramsExposed, smartCtorNames, linearWithZeroBias
         , defaultWeightInRange, defaultBiasIsZero
         , noGradFromBirth, withGradFromBirth ]

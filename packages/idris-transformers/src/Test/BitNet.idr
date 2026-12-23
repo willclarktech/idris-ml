@@ -168,7 +168,7 @@ missingFrom : List String -> List String -> List String
 missingFrom names expected =
   filter (\e => not (elem e names)) expected
 
-testConstructorRegistersHfNames : IO Bool
+testConstructorRegistersHfNames : Linked TestExecutor => IO Bool
 testConstructorRegistersHfNames = do
   -- Small dims (vocab=8, hidden=4, qOut=8, kvOut=2, intermediate=8)
   -- BUT numLayers=30 so the per-layer count matches BitNet 2B-4T's
@@ -209,7 +209,7 @@ testConstructorRegistersHfNames = do
 -- params: embedding + every RmsNorm. That's the registered subset minus
 -- the `_scale` entries — precisely what `eval`'s requires_grad flip
 -- needs.
-testDerivedGparamsMatchesFloatSubset : IO Bool
+testDerivedGparamsMatchesFloatSubset : Linked TestExecutor => IO Bool
 testDerivedGparamsMatchesFloatSubset = do
   m <- hfBitnetModel {ex=TestExecutor} {dt=TestDType} {g=WithGrad}
                      {vocab        = 8}
@@ -248,7 +248,7 @@ anyNonFinite = any nonFinite
     nonFinite : Double -> Bool
     nonFinite x = x /= x || x == 1.0/0.0 || x == -1.0/0.0
 
-testForwardLmSmoke : IO Bool
+testForwardLmSmoke : Linked TestExecutor => IO Bool
 testForwardLmSmoke = do
   -- Tiny config: vocab=8, hidden=4 (= numHeads*headDim = 2*2),
   -- intermediate=8, numKvHeads=1 (GQA 2:1), numLayers=2, maxPos=16.
@@ -326,7 +326,7 @@ testReadBitNetConfig = do
 ----------------------------------------------------------------------
 
 public export
-suite : List (String, List (IO Bool))
+suite : Linked TestExecutor => List (String, List (IO Bool))
 suite =
   [ ("Transformers.BitNet — param name catalogue",
      [ testParamCount

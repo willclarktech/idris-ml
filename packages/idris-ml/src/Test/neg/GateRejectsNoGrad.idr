@@ -11,6 +11,8 @@ module GateRejectsNoGrad
 
 import Data.Vect
 
+import Ml.Executor.Tape
+
 import Ml.Executor
 import Ml.Tensor
 

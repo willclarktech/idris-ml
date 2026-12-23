@@ -30,7 +30,7 @@ read6 : Tensor [2, 3] TestExecutor TestDType g -> List Double
 read6 t = [ primItem2d {ex=TestExecutor} t.tensorPtr i j
           | (i, j) <- the (List (Int, Int)) [(0,0),(0,1),(0,2),(1,0),(1,1),(1,2)] ]
 
-forwardDispatches : IO Bool
+forwardDispatches : Linked TestExecutor => IO Bool
 forwardDispatches = do
   t <- tensor {ex=TestExecutor} {dt=TestDType} {dims=[2, 3]} (Const 4.0)
   Right out <- Control.Linear.LIO.run (do
@@ -47,5 +47,5 @@ emptyParams =
         (length (params (the (Id 3 3 TestExecutor TestDType NoGrad) MkId)) == 0)
 
 export
-tests : List (IO Bool)
+tests : Linked TestExecutor => List (IO Bool)
 tests = [forwardDispatches, emptyParams]

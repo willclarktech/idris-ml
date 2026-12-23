@@ -17,12 +17,12 @@ import Test.Config
 row2 : Double -> Double -> Vector 2 Double
 row2 a b = VArray [SArray a, SArray b]
 
-mk32 : (Double, Double) -> (Double, Double) -> (Double, Double) ->
+mk32 : Linked TestExecutor => (Double, Double) -> (Double, Double) -> (Double, Double) ->
        IO (Tensor [3, 2] TestExecutor TestDType WithGrad)
 mk32 (a, b) (c, d) (e, f) = ioRerun (\_ =>
   MkTensor (bulkToTensor2d {ex=TestExecutor} {dt=TestDType} [row2 a b, row2 c d, row2 e f]) Nothing)
 
-mkIdx : Vect 3 Double -> IO (Tensor [3] TestExecutor TestDType NoGrad)
+mkIdx : Linked TestExecutor => Vect 3 Double -> IO (Tensor [3] TestExecutor TestDType NoGrad)
 mkIdx xs = ioRerun (\_ =>
   MkTensor (bulkToTensor {ex=TestExecutor} {dt=TestDType} (VArray (map SArray xs))) Nothing)
 
@@ -31,7 +31,7 @@ read3 t = ( primItem1d {ex=TestExecutor} t.tensorPtr 0
           , primItem1d {ex=TestExecutor} t.tensorPtr 1
           , primItem1d {ex=TestExecutor} t.tensorPtr 2 )
 
-gatherRowsPicks : IO Bool
+gatherRowsPicks : Linked TestExecutor => IO Bool
 gatherRowsPicks = do
   q <- mk32 (1, 2) (3, 4) (5, 6)
   ix <- mkIdx [1, 0, 1]
@@ -40,14 +40,14 @@ gatherRowsPicks = do
   check "tgatherRows [[1,2],[3,4],[5,6]] @ [1,0,1] = (2,3,6)"
         (x == 2 && y == 3 && z == 6)
 
-maxRowsValues : IO Bool
+maxRowsValues : Linked TestExecutor => IO Bool
 maxRowsValues = do
   q <- mk32 (1, 5) (7, 2) (3, 4)
   r <- tmaxRows q
   let (x, y, z) = read3 r
   check "tmaxRows [[1,5],[7,2],[3,4]] = (5,7,4)" (x == 5 && y == 7 && z == 4)
 
-operatorAliases : IO Bool
+operatorAliases : Linked TestExecutor => IO Bool
 operatorAliases = do
   a <- mk32 (1, 2) (3, 4) (5, 6)
   b <- mk32 (10, 20) (30, 40) (50, 60)
@@ -88,17 +88,17 @@ packBuf : List Double -> AnyPtr -> Int -> AnyPtr
 packBuf [] b _        = b
 packBuf (x :: xs) b o = packBuf xs (prim__setDouble b o x) (o + 1)
 
-mkParam42 : String -> IO (Tensor [4, 2] TestExecutor TestDType WithGrad)
+mkParam42 : Linked TestExecutor => String -> IO (Tensor [4, 2] TestExecutor TestDType WithGrad)
 mkParam42 name = do
   buf <- ioRerun (\_ => packBuf (concatMap (\(a, b) => [a, b]) qVals) (prim__allocDoubles 8) 0)
   tparam2d {ex=TestExecutor} name buf
 
-mkVec4 : List Double -> IO (Tensor [4] TestExecutor TestDType WithGrad)
+mkVec4 : Linked TestExecutor => List Double -> IO (Tensor [4] TestExecutor TestDType WithGrad)
 mkVec4 xs = ioRerun (\_ =>
   MkTensor (dtCreate1d {ex=TestExecutor} {t=TestDType} 4 (packBuf xs (prim__allocDoubles 4) 0) 0
               (deviceStreamTag {ex=TestExecutor})) Nothing)
 
-mkMat42 : List (Double, Double) -> IO (Tensor [4, 2] TestExecutor TestDType WithGrad)
+mkMat42 : Linked TestExecutor => List (Double, Double) -> IO (Tensor [4, 2] TestExecutor TestDType WithGrad)
 mkMat42 rows = ioRerun (\_ =>
   MkTensor (dtCreate2d {ex=TestExecutor} {t=TestDType} 4 2
               (packBuf (concatMap (\(a, b) => [a, b]) rows) (prim__allocDoubles 8) 0) 0
@@ -107,7 +107,7 @@ mkMat42 rows = ioRerun (\_ =>
 -- Oracle: Dqn.idr's shape — per-sample row/elem selects against a
 -- host-computed constant target (Dqn's computeTargetVal materialises
 -- max(qNext_i) host-side), hand-summed, mean-scaled.
-perSample : Tensor [4, 2] TestExecutor TestDType WithGrad ->
+perSample : Linked TestExecutor => Tensor [4, 2] TestExecutor TestDType WithGrad ->
             (row : Int) -> (action : Int) -> (reward : Double) -> (maxQNext : Double) ->
             IO (Tensor [] TestExecutor TestDType WithGrad)
 perSample q row action reward maxQNext = do
@@ -117,7 +117,7 @@ perSample q row action reward maxQNext = do
   diff <- tsub qa tgt
   tmul diff diff
 
-oracleLoss : Tensor [4, 2] TestExecutor TestDType WithGrad ->
+oracleLoss : Linked TestExecutor => Tensor [4, 2] TestExecutor TestDType WithGrad ->
              IO (Tensor [] TestExecutor TestDType WithGrad)
 oracleLoss q = do
   l0 <- perSample q 0 1 1.0 0.7
@@ -130,7 +130,7 @@ oracleLoss q = do
   tmulScalar totalLoss 0.25
 
 -- Expression-ops form: the whole TD loss in four lines.
-exprLoss : Tensor [4, 2] TestExecutor TestDType WithGrad ->
+exprLoss : Linked TestExecutor => Tensor [4, 2] TestExecutor TestDType WithGrad ->
            IO (Tensor [] TestExecutor TestDType WithGrad)
 exprLoss q = do
   actions <- mkVec4 actionsH
@@ -155,7 +155,7 @@ gradsAt : Int -> IO (List Double)
 gradsAt pIdx = traverse (\j => primIO (primParamGradItemAt {ex=TestExecutor} pIdx j))
                         (the (List Int) [0, 1, 2, 3, 4, 5, 6, 7])
 
-tdLossAcceptance : IO Bool
+tdLossAcceptance : Linked TestExecutor => IO Bool
 tdLossAcceptance = do
   wOr <- mkParam42 "tdl_w_or"
   wNew <- mkParam42 "tdl_w_new"
@@ -185,7 +185,7 @@ tdLossAcceptance = do
 row3 : Double -> Double -> Double -> Vector 3 Double
 row3 a b c = VArray [SArray a, SArray b, SArray c]
 
-nllLossMeanOracle : IO Bool
+nllLossMeanOracle : Linked TestExecutor => IO Bool
 nllLossMeanOracle = do
   pred0 <- tensor {ex=TestExecutor} {dt=TestDType} {dims=[2, 3]} (Const 0.0)
   tgt0  <- the (IO (Tensor [2, 3] TestExecutor TestDType NoGrad)) $
@@ -200,5 +200,5 @@ nllLossMeanOracle = do
         (abs (v - expected) < 1.0e-9)
 
 export
-tests : List (IO Bool)
+tests : Linked TestExecutor => List (IO Bool)
 tests = [gatherRowsPicks, maxRowsValues, operatorAliases, tdLossAcceptance, nllLossMeanOracle]

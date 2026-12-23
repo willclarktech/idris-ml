@@ -15,12 +15,15 @@ losses), the `Nn` model library, optimizers + the typed-scope surface, `Dataset`
 the `fit` driver, checkpoints, and the `Backend` constraint bundle:
 
 ```idris
-import Ml            -- everything; you pin {ex=} / {dt=} at the leaf
-import Ml.Simple     -- Ml plus the build's default (executor, dtype) as `Ex` / `F`
+import Ml                         -- everything; you pin {ex=} / {dt=} at the leaf
+import Ml.Executor.Tape.Simple    -- Ml plus tape's (executor, dtype) as `Ex` / `F`
 ```
 
-`Ml.Simple` additionally pins the build's default `(executor, dtype)` cell as `Ex` / `F`, so
-tutorial and example code writes `Tensor dims Ex F g` and never spells `{ex=}`. Granular imports
+`idris-ml` names no backend. Each backend is its own package (`idris-ml-tape`,
+`idris-ml-torch`, `idris-ml-mlx`) that a program adds to its `depends`, and each has an
+`Ml.Executor.<Backend>.Simple` that re-exports `Ml` with that backend's cell pinned as `Ex` /
+`F`, so tutorial and example code writes `Tensor dims Ex F g` and never spells `{ex=}`. Torch
+and mlx take the hardware as an argument: `Ex TMps`, `F TMps`. Granular imports
 (`import Ml.Tensor`, `import Ml.Nn`, `import Ml.Optimizer`, `import Ml.Fit`, …) work too —
 every module lives under the `Ml.*` root.
 

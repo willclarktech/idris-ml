@@ -15,9 +15,10 @@
 ||| leaf instances exist gets `Backend ex dt` for free — including
 ||| bring-your-own backends (declare the same leaf instances as today, per
 ||| `Example/BringYourOwn.idr`; the bundle costs you nothing). `Linked`
-||| stays a leaf so the per-build availability gating (HwConfig.idr) keeps
-||| working: a tape-only build cannot resolve `Backend (MlxExecutor s) dt`
-||| because `Linked (MlxExecutor s)` is not generated.
+||| stays a leaf so the load gate keeps working: a built-in backend's
+||| `Linked` exists only inside its `with…` (`withTape`, `withTorch`,
+||| `withMlx`), so code that has not loaded mlx cannot resolve
+||| `Backend (MlxExecutor s) dt`.
 |||
 ||| `IsFloating dt` is deliberately NOT in the bundle — it gates the
 ||| loss/training axis (a handful of sites), not backend admissibility,

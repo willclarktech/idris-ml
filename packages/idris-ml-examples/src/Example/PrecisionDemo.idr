@@ -23,8 +23,8 @@
 |||      buffer round-trip; F32 bits survive every hop because the
 |||      F32-as-double host carrier is exact in both directions.
 |||
-||| Requires the multi-backend build so all three sets of C
-||| symbols are linked:
+||| Requires the multi-backend build, so that all three backend libraries
+||| are built and copied beside the program:
 |||
 |||     make BACKEND=tape,torch,mlx example-precision-demo
 |||
@@ -41,6 +41,9 @@ import Data.List
 import Data.Vect
 
 import Ml.Executor
+import Ml.Executor.Mlx
+import Ml.Executor.Tape
+import Ml.Executor.Torch
 import Ml.Tensor
 
 import BuildConfig
@@ -120,7 +123,7 @@ f32RelTol = 1.0e-6
 -- Part 1: F64 → F32 narrowing (lossy) on TapeExecutor
 ----------------------------------------------------------------------
 
-partOne_F32LossyCast : IO Bool
+partOne_F32LossyCast : Linked TapeExecutor => IO Bool
 partOne_F32LossyCast = do
   putStrLn "=== Part 1: F64 → F32 narrowing on TapeExecutor ==="
   src <- makeVec3 {ex=TapeExecutor} {dt = F64} sourceF64
@@ -145,7 +148,7 @@ partOne_F32LossyCast = do
 -- Part 2: F32 → F64 widening (lossless) via `tcast`
 ----------------------------------------------------------------------
 
-partTwo_F32ToF64Upcast : IO Bool
+partTwo_F32ToF64Upcast : Linked TapeExecutor => IO Bool
 partTwo_F32ToF64Upcast = do
   putStrLn ""
   putStrLn "=== Part 2: F32 → F64 widening on TapeExecutor ==="
@@ -175,7 +178,7 @@ partTwo_F32ToF64Upcast = do
 -- Part 3: F32 cross-backend hop
 ----------------------------------------------------------------------
 
-partThree_F32Hop : IO Bool
+partThree_F32Hop : Linked TapeExecutor => IO Bool
 partThree_F32Hop = do
   putStrLn ""
   putStrLn "=== Part 3: F32 hop TapeExecutor → TorchExecutor TCpu → MlxExecutor MCpu → TapeExecutor ==="
@@ -221,9 +224,12 @@ main = do
   putStrLn " the F32 ↔ F64 disk round-trip story.)"
   putStrLn ""
 
-  ok1 <- partOne_F32LossyCast
-  ok2 <- partTwo_F32ToF64Upcast
-  ok3 <- partThree_F32Hop
+  tape <- requireLoaded "tape" loadTape
+  _ <- requireLoaded "torch" loadTorch
+  _ <- requireLoaded "mlx" loadMlx
+  ok1 <- withTape tape partOne_F32LossyCast
+  ok2 <- withTape tape partTwo_F32ToF64Upcast
+  ok3 <- withTape tape partThree_F32Hop
 
   let overall = ok1 && ok2 && ok3
   putStrLn ""

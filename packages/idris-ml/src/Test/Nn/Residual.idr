@@ -20,7 +20,7 @@ read4 t = [ primItem2d {ex=TestExecutor} t.tensorPtr i j
 
 -- Residual around relu: out = x + relu(x).
 -- x = [-1,2,-3,4] → relu = [0,2,0,4] → x + relu = [-1,4,-3,8].
-residualAddsSkip : IO Bool
+residualAddsSkip : Linked TestExecutor => IO Bool
 residualAddsSkip = do
   x   <- tensor {ex=TestExecutor} {dt=TestDType} {dims=[2, 2]} (FromVect [-1.0, 2.0, -3.0, 4.0])
   let blk = the (Residual 2 2 TestExecutor TestDType NoGrad)
@@ -41,5 +41,5 @@ noParams =
                              (residual (the (Activation 2 2 TestExecutor TestDType NoGrad) reluA)))) == 0)
 
 export
-tests : List (IO Bool)
+tests : Linked TestExecutor => List (IO Bool)
 tests = [residualAddsSkip, noParams]

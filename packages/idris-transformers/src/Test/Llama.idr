@@ -117,7 +117,7 @@ readAllParamNames = do
                    rest <- go end (i + 1)
                    pure (name :: rest)
 
-testConstructorRegistersHfNames : IO Bool
+testConstructorRegistersHfNames : Linked TestExecutor => IO Bool
 testConstructorRegistersHfNames = do
   -- Snapshot the registry count before construction; slice off only
   -- what Llama adds (the param registry accumulates across all prior
@@ -155,7 +155,7 @@ testConstructorRegistersHfNames = do
 
 -- The derived `gparams` must visit exactly the leaf params the HF
 -- catalogue lists (Llama has no frozen params, so it's a clean match).
-testDerivedGparamsMatchesCatalogue : IO Bool
+testDerivedGparamsMatchesCatalogue : Linked TestExecutor => IO Bool
 testDerivedGparamsMatchesCatalogue = do
   m <- hfLlamaModel {ex=TestExecutor} {dt=TestDType} {g=WithGrad}
                     {vocab        = 8}
@@ -207,7 +207,7 @@ testReadLlamaConfigHeadDimDefault = do
 ----------------------------------------------------------------------
 
 public export
-suite : List (String, List (IO Bool))
+suite : Linked TestExecutor => List (String, List (IO Bool))
 suite =
   [ ("Transformers.Llama — param name catalogue",
      [ testParamCount

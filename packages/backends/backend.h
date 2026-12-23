@@ -675,6 +675,11 @@ int backend_profile_report_return(int dummy);
 
 const char* backend_name(void);
 
+/* Called by the Idris loader (`Ml.Executor.Core.Load.loadBackend`) right
+ * after it opens this backend's library. Returns 1 when the backend is
+ * usable; the loader treats anything else as a library it could not load. */
+int idrisml_init(void);
+
 /* ---------- Serialization (SafeTensors) ---------- */
 
 /* Save all registered params to a .safetensors file. Returns 0 on success. */

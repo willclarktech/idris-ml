@@ -1,0 +1,13 @@
+package names-mlx
+
+-- The tape-only program's dependencies, and a module that names the mlx
+-- executor. Its build must fail: without idris-ml-mlx the type is not in
+-- scope. Built by scripts/test-backend-package-fixtures.sh.
+sourcedir = "src"
+
+depends = idris-ml
+        , idris-ml-tape
+
+main = Main
+
+executable = names-mlx

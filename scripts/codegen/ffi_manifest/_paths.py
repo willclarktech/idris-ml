@@ -10,17 +10,22 @@ from pathlib import Path
 # Files in the wrap-handle FFI set — the linter and converter both
 # operate on these. Globbed (not hardcoded) so the per-module splits of
 # Tensor.idr (Tensor/*.idr) and the per-slice Executor backend modules
-# (Executor/<Backend>/*.idr) are picked up automatically, and future
-# slices need no edit here. Paths are repo-root-relative POSIX strings.
+# (Executor/<Backend>/*.idr, each backend in its own package) are picked
+# up automatically, and future slices need no edit here. Paths are
+# repo-root-relative POSIX strings.
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 _SRC = _REPO_ROOT / "packages" / "idris-ml" / "src"
+_BACKEND_SRCS = [
+    _REPO_ROOT / "packages" / f"idris-ml-{backend}" / "src" for backend in ("tape", "torch", "mlx")
+]
 
 
 def _glob(*patterns: str) -> list[str]:
     out: set[str] = set()
-    for pat in patterns:
-        for p in _SRC.glob(pat):
-            out.add(p.relative_to(_REPO_ROOT).as_posix())
+    for src in [_SRC, *_BACKEND_SRCS]:
+        for pat in patterns:
+            for p in src.glob(pat):
+                out.add(p.relative_to(_REPO_ROOT).as_posix())
     return sorted(out)
 
 
@@ -38,7 +43,8 @@ WRAP_HANDLE_FILES = _glob(
 if not WRAP_HANDLE_FILES:
     raise RuntimeError(
         "ffi_manifest: WRAP_HANDLE_FILES glob matched no files under "
-        f"{_SRC} — the patterns are stale relative to the source tree"
+        f"{_SRC} or the backend packages — the patterns are stale relative "
+        "to the source tree"
     )
 
 

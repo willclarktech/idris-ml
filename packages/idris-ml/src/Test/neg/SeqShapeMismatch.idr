@@ -15,6 +15,8 @@ module SeqShapeMismatch
 
 import Control.Linear.LIO
 
+import Ml.Executor.Tape
+
 import Ml.Executor
 import Ml.GradMode
 import Ml.Nn.Init
@@ -26,7 +28,7 @@ import Ml.Tensor
 Model : Type
 Model = Seq 784 10 TapeExecutor F64 WithGrad
 
-mkModel : Init Model
+mkModel : Linked TapeExecutor => Init Model
 mkModel = do
   fc1 <- linear {i=784} {o=256}
   fc2 <- linear {i=128} {o=10}

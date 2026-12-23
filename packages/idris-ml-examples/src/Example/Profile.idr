@@ -14,8 +14,8 @@ import Data.Vect
 import System
 import System.Clock
 
+import Ml
 import Ml.Compat.Random
-import Ml.Simple
 
 import BuildConfig
 
@@ -104,7 +104,7 @@ genBatch (S k) minLen maxLen = do
 -- Two-phase loss (identical shape to NtmCopy)
 ----------------------------------------------------------------------
 
-zeroIn : IO (Tensor [InputW] Ex F WithGrad)
+zeroIn : Linked Ex => IO (Tensor [InputW] Ex F WithGrad)
 zeroIn = retypeGrad <$> tensor {dims = [InputW]} (Const 0.0)
 
 sumLosses : List (Tensor [] Ex F WithGrad) -> IO (Tensor [] Ex F WithGrad)
@@ -115,7 +115,7 @@ sumLosses (x :: xs) = go x xs
     go acc []        = pure acc
     go acc (y :: ys) = do s <- tadd acc y; go s ys
 
-encodeAll : (1 _ : Model) -> List (Vect InputW Double) ->
+encodeAll : Linked Ex => (1 _ : Model) -> List (Vect InputW Double) ->
             L IO {use = 1} (LPair (!* ()) Model)
 encodeAll cell []            = pure1 (MkBang () # cell)
 encodeAll cell (row :: rest) = do
@@ -123,7 +123,7 @@ encodeAll cell (row :: rest) = do
   (MkBang _ # cell') <- recurStep cell x
   encodeAll cell' rest
 
-decodeLosses : (1 _ : Model) -> List (Vect OutputW Double) ->
+decodeLosses : Linked Ex => (1 _ : Model) -> List (Vect OutputW Double) ->
                L IO {use = 1} (LPair (!* (List (Tensor [] Ex F WithGrad))) Model)
 decodeLosses cell []             = pure1 (MkBang [] # cell)
 decodeLosses cell (trow :: rest) = do
@@ -135,7 +135,7 @@ decodeLosses cell (trow :: rest) = do
   (MkBang ls # cellF) <- decodeLosses cell' rest
   pure1 (MkBang (l :: ls) # cellF)
 
-twoPhaseLoss : Model -> Seq -> IO (Tensor [] Ex F WithGrad)
+twoPhaseLoss : Linked Ex => Model -> Seq -> IO (Tensor [] Ex F WithGrad)
 twoPhaseLoss model (encIns, targs) = Control.Linear.LIO.run $ do
   (MkBang () # enc) <- encodeAll (recurReset model) encIns
   (MkBang ls # cellF) <- decodeLosses enc targs
@@ -144,7 +144,7 @@ twoPhaseLoss model (encIns, targs) = Control.Linear.LIO.run $ do
     s <- sumLosses ls
     (1.0 / cast (length targs)) *: s
 
-recurEpoch : Optimizer Ex -> Model -> List Seq -> IO (Model, Double)
+recurEpoch : Linked Ex => Optimizer Ex -> Model -> List Seq -> IO (Model, Double)
 recurEpoch opt model batch = do
   ls   <- traverse (twoPhaseLoss model) batch
   s    <- sumLosses ls
@@ -156,7 +156,7 @@ recurEpoch opt model batch = do
 -- Profile loop
 ----------------------------------------------------------------------
 
-profileLoop : Optimizer Ex -> List Seq -> Model -> Nat -> Nat -> IO Model
+profileLoop : Linked Ex => Optimizer Ex -> List Seq -> Model -> Nat -> Nat -> IO Model
 profileLoop opt batch model cur count =
   if cur >= count
     then pure model
@@ -167,7 +167,7 @@ profileLoop opt batch model cur count =
       putStrLn $ padL 5 (show (cur + 1)) ++ fmtMs (elapsedMs t0 t1) ++ "    " ++ show lossVal
       profileLoop opt batch model' (cur + 1) count
 
-warmup : Optimizer Ex -> Model -> Nat -> IO Model
+warmup : Linked Ex => Optimizer Ex -> Model -> Nat -> IO Model
 warmup _ m 0       = pure m
 warmup opt m (S k) = do
   batch <- genBatch BatchSize 1 20
@@ -181,8 +181,8 @@ warmup opt m (S k) = do
 
 %default partial
 
-main : IO ()
-main = do
+runExample : Linked Ex => IO ()
+runExample = do
   requireMachine {m = ChosenMachine}
   srand 123456
   tsetInitSeed {ex = Ex} 123456
@@ -213,3 +213,6 @@ main = do
   putStrLn ""
   profileReport {ex=Ex}
   putStrLn "Done."
+
+main : IO ()
+main = withExampleBackend runExample

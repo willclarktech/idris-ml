@@ -53,8 +53,8 @@ dotWeights v = do
 approxEq : Double -> Double -> Bool
 approxEq a b = abs (a - b) < 1.0e-9
 
-main : IO ()
-main = do
+runExample : Linked ExampleExecutor => IO ()
+runExample = do
   requireMachine {m = ChosenMachine}
   putStrLn $ "=== index ops [" ++ backendName {ex=ExampleExecutor} ++ "] ==="
   let src = mkVec srcVals
@@ -79,3 +79,6 @@ main = do
     then putStrLn "PASS: typed argsort/gather/scatterAdd round-trip"
     else do putStrLn "FAIL: index-op readout mismatch"
             exitFailure
+
+main : IO ()
+main = withExampleBackend runExample

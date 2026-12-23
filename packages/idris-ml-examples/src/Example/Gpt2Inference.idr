@@ -87,7 +87,7 @@ arangeVect n = go n 0.0
 -- --dump-final-hidden mode: forward [15496, 995] once, dump last hidden
 ----------------------------------------------------------------------
 
-runDumpHidden : (cfg : Gpt2Config)
+runDumpHidden : Linked ExampleExecutor => (cfg : Gpt2Config)
              -> (nHeads, hDim : Nat)
              -> (prf : hidden cfg = nHeads * hDim)
              -> Gpt2Model cfg ExampleExecutor ExampleDType NoGrad
@@ -121,7 +121,7 @@ runDumpHidden cfg nHeads hDim prf model = do
 -- the generation loop — every step would otherwise need a
 -- `plusCommutative`-style proof. We convert to `Vect` via fromList
 -- once at each genOneStep call (the length is whatever the list is).
-genOneStep : (cfg : Gpt2Config)
+genOneStep : Linked ExampleExecutor => (cfg : Gpt2Config)
           -> (nHeads, hDim : Nat)
           -> (prf : hidden cfg = nHeads * hDim)
           -> Gpt2Model cfg ExampleExecutor ExampleDType NoGrad
@@ -154,7 +154,7 @@ genOneStep cfg nHeads hDim prf model toksList = do
 
 -- Generate `remaining` more tokens, snoc'ing each onto the input.
 -- Returns the full token list (prompt + generated tokens).
-genLoop : (cfg : Gpt2Config)
+genLoop : Linked ExampleExecutor => (cfg : Gpt2Config)
        -> (nHeads, hDim : Nat)
        -> (prf : hidden cfg = nHeads * hDim)
        -> Gpt2Model cfg ExampleExecutor ExampleDType NoGrad
@@ -175,7 +175,7 @@ genLoop cfg nHeads hDim prf model tokens (S k) = do
 -- Default mode: greedy generation demo
 ----------------------------------------------------------------------
 
-runGenerate : (cfg : Gpt2Config)
+runGenerate : Linked ExampleExecutor => (cfg : Gpt2Config)
            -> (nHeads, hDim : Nat)
            -> (prf : hidden cfg = nHeads * hDim)
            -> Tokenizer (vocabSize cfg)
@@ -205,8 +205,8 @@ runGenerate cfg nHeads hDim prf tok model prompt numTokens = do
 -- main (stageStamp lives in InferenceHelper)
 ----------------------------------------------------------------------
 
-main : IO ()
-main = do
+runExample : Linked ExampleExecutor => IO ()
+runExample = do
   requireMachine {m = ChosenMachine}
   args <- getArgs
   let dumpHidden = elem "--dump-final-hidden" args
@@ -253,3 +253,6 @@ main = do
               putStrLn ""
               putStrLn ("PERF_GENERATE_TOKENS=" ++ show numTokens)
               putStrLn ("PERF_GENERATE_WALL_MS=" ++ show benchMs)
+
+main : IO ()
+main = withExampleBackend runExample

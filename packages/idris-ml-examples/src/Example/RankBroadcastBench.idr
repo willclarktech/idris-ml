@@ -69,7 +69,7 @@ parseArgs cfg (_ :: rest) = parseArgs cfg rest
 -- Build a rank-3 fp32 tensor with one nonzero element. Uses
 -- `dtCreate` (rank-generic) since `dtCreateState*` only ships 1d/2d
 -- variants. Returns a non-grad-tracked tensor handle.
-buildTensor3d : (d0, d1, d2 : Nat) -> AnyPtr
+buildTensor3d : Linked ExampleExecutor => (d0, d1, d2 : Nat) -> AnyPtr
 buildTensor3d d0 d1 d2 =
   let d0I = the Int (cast d0)
       d1I    = the Int (cast d1)
@@ -117,8 +117,8 @@ fmt2 x =
       fracS = if frac < 10 then "0" ++ show frac else show frac
   in show whole ++ "." ++ fracS
 
-main : IO ()
-main = do
+runExample : Linked ExampleExecutor => IO ()
+runExample = do
   requireMachine {m = ChosenMachine}
   args <- getArgs
   let cfg = parseArgs defaultConfig (drop 1 args)
@@ -151,3 +151,6 @@ main = do
   putStrLn $ "RESULT\titers=" ++ show cfg.iters
            ++ "\ttotal_us=" ++ fmt2 dtUs
            ++ "\tper_op_us=" ++ fmt2 perOp
+
+main : IO ()
+main = withExampleBackend runExample

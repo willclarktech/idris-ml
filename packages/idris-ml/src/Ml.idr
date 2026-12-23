@@ -6,9 +6,10 @@
 ||| `restrictTo`/`freezeGroup`/`setGroupLR`/`namesMatching`, fed exact names
 ||| from `Nn.Group`'s `groupOf`/`reflectNames`), the `Dataset`/`DataStream`
 ||| data surface, the `fit` driver + engine pieces, checkpoint save/load, and
-||| the `Backend` constraint bundle. `import Ml.Simple` additionally pins
-||| `(Ex, F)` to the build's default cell so example/tutorial code needs zero
-||| `{ex=}`.
+||| the `Backend` constraint bundle. It names no backend: a backend is its own
+||| package, and its `Ml.Executor.<Backend>.Simple` (`Ml.Executor.Tape.Simple`
+||| in `idris-ml-tape`) re-exports `Ml` with that backend's cell pinned as
+||| `(Ex, F)`, so example/tutorial code needs zero `{ex=}`.
 module Ml
 
 import public Ml.Backend

@@ -49,7 +49,7 @@ readVec n p = go (cast {to=Int} n) 0 []
         else let v = primItem1d {ex=TestExecutor} p i
              in go end (i + 1) (v :: acc)
 
-mkInput : {n : Nat} -> Vect n Double -> Tensor [n] TestExecutor TestDType WithGrad
+mkInput : Linked TestExecutor => {n : Nat} -> Vect n Double -> Tensor [n] TestExecutor TestDType WithGrad
 mkInput xs =
   let raw = bulkToTensor {ex=TestExecutor} {dt=TestDType}
                          (VArray (map SArray xs))
@@ -67,7 +67,7 @@ isDegenerate xs =
       meanSq = the Double (sum (map (\v : Double => v * v) (toList xs)) / nD)
   in meanSq < 0.01
 
-prop_rmsnorm_output_bounded_body : Vect NN Double -> IO Bool
+prop_rmsnorm_output_bounded_body : Linked TestExecutor => Vect NN Double -> IO Bool
 prop_rmsnorm_output_bounded_body xs =
   if isDegenerate xs
     then pure True  -- input fails the eps << mean(x²) precondition
@@ -86,7 +86,7 @@ prop_rmsnorm_output_bounded_body xs =
           putStrLn $ "    relDiff  = " ++ show relDiff ++ "  (tol 1e-3)"
           pure False
 
-prop_rmsnorm_output_bounded : IO Bool
+prop_rmsnorm_output_bounded : Linked TestExecutor => IO Bool
 prop_rmsnorm_output_bounded = checkPropertyIOn
   "rmsnorm_output_bounded"
   25  -- each case drives an FFI roundtrip; 25 keeps wall short
@@ -94,5 +94,5 @@ prop_rmsnorm_output_bounded = checkPropertyIOn
   prop_rmsnorm_output_bounded_body
 
 export
-tests : List (IO Bool)
+tests : Linked TestExecutor => List (IO Bool)
 tests = [ prop_rmsnorm_output_bounded ]

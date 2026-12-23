@@ -20,7 +20,7 @@ read4 t = [ primItem2d {ex=TestExecutor} t.tensorPtr i j
           | (i, j) <- the (List (Int, Int)) [(0,0),(0,1),(1,0),(1,1)] ]
 
 -- Eval mode is identity (no masking).
-evalIsIdentity : IO Bool
+evalIsIdentity : Linked TestExecutor => IO Bool
 evalIsIdentity = do
   x   <- tensor {ex=TestExecutor} {dt=TestDType} {dims=[2, 2]} (FromVect [1.0, 2.0, 3.0, 4.0])
   Right out <- Control.Linear.LIO.run (do
@@ -32,7 +32,7 @@ evalIsIdentity = do
         (read4 out == [1.0, 2.0, 3.0, 4.0])
 
 -- p=0 training mode keeps everything (scale 1/(1-0) = 1).
-zeroProbKeepsAll : IO Bool
+zeroProbKeepsAll : Linked TestExecutor => IO Bool
 zeroProbKeepsAll = do
   x   <- tensor {ex=TestExecutor} {dt=TestDType} {dims=[2, 2]} (FromVect [1.0, 2.0, 3.0, 4.0])
   Right out <- Control.Linear.LIO.run (do
@@ -47,7 +47,7 @@ zeroProbKeepsAll = do
 -- recurses into submodules. Without it inference keeps the training-time mask
 -- and the 1/(1-p) survivor scaling, so a trained model scores well below what
 -- it learned.
-evalDisablesDropout : IO Bool
+evalDisablesDropout : Linked TestExecutor => IO Bool
 evalDisablesDropout = do
   x   <- tensor {ex=TestExecutor} {dt=TestDType} {dims=[2, 2]} (FromVect [1.0, 2.0, 3.0, 4.0])
   Right out <- Control.Linear.LIO.run (do
@@ -61,7 +61,7 @@ evalDisablesDropout = do
 
 -- The same through a chain: `eval` on a `Seq` has to reach the Dropout inside
 -- it, which is how every example holds one.
-evalDisablesDropoutInSeq : IO Bool
+evalDisablesDropoutInSeq : Linked TestExecutor => IO Bool
 evalDisablesDropoutInSeq = do
   x   <- tensor {ex=TestExecutor} {dt=TestDType} {dims=[2, 2]} (FromVect [1.0, 2.0, 3.0, 4.0])
   Right out <- Control.Linear.LIO.run (do
@@ -76,7 +76,7 @@ evalDisablesDropoutInSeq = do
 -- A recorded mask applies exactly: kept elements carry 1/(1-p), dropped
 -- elements are zero. p=0.5 on [1,2,3,4] with keep-bits [1,0,0,1] is
 -- [2,0,0,8] — any masking or scaling error shows in the values.
-givenBitsForward : IO Bool
+givenBitsForward : Linked TestExecutor => IO Bool
 givenBitsForward = do
   x    <- tensor {ex=TestExecutor} {dt=TestDType} {dims=[2, 2]} (FromVect [1.0, 2.0, 3.0, 4.0])
   msrc <- recordedMasks "in-memory masks" [[True, False, False, True]]
@@ -91,7 +91,7 @@ givenBitsForward = do
 -- Gradient flows through the recorded mask like through dropout: with
 -- loss = sum(rowsums(out)^2), dL/dparam = 2 * rowsum * maskScale on kept
 -- elements and exactly 0 on dropped ones.
-givenBitsBackward : IO Bool
+givenBitsBackward : Linked TestExecutor => IO Bool
 givenBitsBackward = do
   countBefore <- getParamCount {ex=TestExecutor}
   p    <- param {ex=TestExecutor} {dt=TestDType} {dims=[2, 2]} "test_dropout_mask_grad" (FromVect [1.0, 2.0, 3.0, 4.0])
@@ -113,7 +113,7 @@ givenBitsBackward = do
 -- A recorded source with no mask left fails the forward pass with its
 -- `ReplayError`, and a chain holding the layer passes that failure up: the
 -- Linear after the dropout does not run, so its output never exists.
-exhaustedSourceFailsInSeq : IO Bool
+exhaustedSourceFailsInSeq : Linked TestExecutor => IO Bool
 exhaustedSourceFailsInSeq = do
   x    <- tensor {ex=TestExecutor} {dt=TestDType} {dims=[2, 2]} (FromVect [1.0, 2.0, 3.0, 4.0])
   w    <- tensor {ex=TestExecutor} {dt=TestDType} {dims=[2, 2]} (Const 1.0)
@@ -133,7 +133,7 @@ exhaustedSourceFailsInSeq = do
                        ++ show (read4 o) ++ ")") False
 
 export
-tests : List (IO Bool)
+tests : Linked TestExecutor => List (IO Bool)
 tests = [ evalIsIdentity, zeroProbKeepsAll, evalDisablesDropout
         , evalDisablesDropoutInSeq, givenBitsForward, givenBitsBackward
         , exhaustedSourceFailsInSeq ]

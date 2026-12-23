@@ -21,6 +21,7 @@
 #define backend_reset_for_eval_return backend_reset_for_eval_return_tape
 #define cuda_device_count cuda_device_count_tape
 #define g_active_port g_active_port_tape
+#define idrisml_init idrisml_init_tape
 #define idrisml_seq idrisml_seq_tape
 #define native_train_step native_train_step_tape
 #define native_train_step_scaled native_train_step_scaled_tape

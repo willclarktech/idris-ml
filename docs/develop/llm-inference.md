@@ -99,10 +99,10 @@ What's load-bearing in that signature:
   admissible pairs at construction — e.g.
   `Compatible (MlxExecutor MGpu) F64` deliberately doesn't exist
   (Metal F32-only).
-- **`Linked ex`** is the compile-time linkage gate: a tape-only build
-  cannot even spell `MlxExecutor _` here, because no
-  `Linked (MlxExecutor _)` instance is emitted by that build's
-  `HwConfig`. See `docs/develop/device-availability-gating.md`.
+- **`Linked ex`** is the load gate: code outside `withMlx` cannot even
+  spell `MlxExecutor _` here, because `Linked (MlxExecutor _)` exists only
+  inside it, and `withMlx` needs the token `loadMlx` returns. See
+  `docs/develop/device-availability-gating.md`.
 - **`(numHeads * headDim)`** in the model state's Q-projection size:
   Idris-2 reduces this at the type level for concrete values (32 ×
   64 = 2048), and the caller pins the multiplication once at the

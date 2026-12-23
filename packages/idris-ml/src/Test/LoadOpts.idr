@@ -34,7 +34,7 @@ packBuf : List Double -> AnyPtr -> Int -> AnyPtr
 packBuf [] b _        = b
 packBuf (x :: xs) b o = packBuf xs (prim__setDouble b o x) (o + 1)
 
-mkVecParam : (n : Nat) -> String -> List Double ->
+mkVecParam : Linked TestExecutor => (n : Nat) -> String -> List Double ->
              IO (Tensor [n] TestExecutor TestDType WithGrad)
 mkVecParam n name xs = do
   buf <- ioRerun (\_ => packBuf xs (prim__allocDoubles (cast n)) 0)
@@ -56,7 +56,7 @@ malformedFile = do
   check ("truncated container -> Left MalformedFile (got " ++ show r ++ ")")
         (r == Left MalformedFile)
 
-shapeMismatch : IO Bool
+shapeMismatch : Linked TestExecutor => IO Bool
 shapeMismatch = do
   path <- tempPath "idrisml-lo-shape.safetensors"
   _ <- mkVecParam 2 "lo_shape_w" [1.0, 2.0]
@@ -67,7 +67,7 @@ shapeMismatch = do
   check ("numel change -> Left ShapeMismatch (got " ++ show r ++ ")")
         (r == Left ShapeMismatch)
 
-dtypeMismatchAndCast : IO Bool
+dtypeMismatchAndCast : Linked TestExecutor => IO Bool
 dtypeMismatchAndCast = do
   path <- tempPath "idrisml-lo-dtype.safetensors"
   _ <- tparamScalar {ex=TestExecutor} {dt=F64} "lo_dt_w" 1.5
@@ -82,7 +82,7 @@ dtypeMismatchAndCast = do
          ++ ", value " ++ show restored ++ ")")
         (rStrict == Left DtypeMismatch && rCast == Right () && restored == 1.5)
 
-onlyPrefixFilters : IO Bool
+onlyPrefixFilters : Linked TestExecutor => IO Bool
 onlyPrefixFilters = do
   path <- tempPath "idrisml-lo-only.safetensors"
   _ <- tparamScalar {ex=TestExecutor} {dt=TestDType} "lo_only_a" 1.0
@@ -98,6 +98,6 @@ onlyPrefixFilters = do
         (r == Right () && va == 1.0 && vb == 9.0)
 
 export
-tests : List (IO Bool)
+tests : Linked TestExecutor => List (IO Bool)
 tests = [ fileNotFound, malformedFile, shapeMismatch
         , dtypeMismatchAndCast, onlyPrefixFilters ]

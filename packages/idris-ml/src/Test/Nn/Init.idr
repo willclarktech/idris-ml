@@ -33,7 +33,7 @@ namedPins = do
 
 -- The derived name flows through the unchanged C registry: register a real
 -- param under an Init-derived name and read it back via getParamName.
-registryRoundTrip : IO Bool
+registryRoundTrip : Linked TestExecutor => IO Bool
 registryRoundTrip = do
   nm <- runInit $ scoped "rt" (freshChild "linear")
   _  <- param {ex=TestExecutor} {dt=TestDType} {dims=[2, 2]} (nm ++ ".weight") (Const 1.0)
@@ -57,5 +57,5 @@ nestsComposites = do
         (ns == ["block_0.linear_0", "block_0.linear_1", "block_1.linear_0"])
 
 export
-tests : List (IO Bool)
+tests : Linked TestExecutor => List (IO Bool)
 tests = [namesAutoNumber, namedPins, registryRoundTrip, nestsComposites]

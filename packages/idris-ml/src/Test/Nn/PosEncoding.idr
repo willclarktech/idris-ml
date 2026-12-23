@@ -52,7 +52,7 @@ testPosOneDim3 = near "posEncVal 4 1 3 = cos 0.01" (posEncVal 4 1 3) (cos 0.01)
 -- Bucket 2: materialized [seqLen, dModel] tensor matches posEncVal
 ----------------------------------------------------------------------
 
-testTableMatches : IO Bool
+testTableMatches : Linked TestExecutor => IO Bool
 testTableMatches = do
   pe <- the (IO (Tensor [3, 4] TestExecutor TestDType WithGrad))
             (sinusoidalPE {ex=TestExecutor} {dt=TestDType} {seqLen=3} {dModel=4})
@@ -74,7 +74,7 @@ testTableMatches = do
 
 -- `sinusoidalPEL` built inside a `Control.Linear.LIO.run` block (no
 -- `liftIO1` at the call site) yields the same [3,4] table as `sinusoidalPE`.
-testTwinComposes : IO Bool
+testTwinComposes : Linked TestExecutor => IO Bool
 testTwinComposes = do
   pe <- Control.Linear.LIO.run
           (sinusoidalPEL {ex=TestExecutor} {dt=TestDType} {seqLen=3} {dModel=4}
@@ -92,7 +92,7 @@ testTwinComposes = do
       pure False
 
 export
-tests : List (IO Bool)
+tests : Linked TestExecutor => List (IO Bool)
 tests =
   [ testPosZeroEven
   , testPosZeroOdd

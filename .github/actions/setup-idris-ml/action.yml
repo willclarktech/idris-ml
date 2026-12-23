@@ -161,7 +161,8 @@ runs:
           echo "pack store built at $packcommit; purging local packages changed since."
           changed="$(git diff --name-only "${packcommit}" HEAD -- packages/)"
         fi
-        for name in idris-ml idris-ml-examples idris-gym idris-transformers \
+        for name in idris-ml idris-ml-tape idris-ml-torch idris-ml-mlx \
+                    idris-ml-examples idris-gym idris-transformers \
                     idris-test idris-args idris-fmt idris-random; do
           if [ "$purge_all" = 1 ] || printf '%s\n' "$changed" | grep -q "^packages/${name}/"; then
             echo "  purging stale local package from pack store: $name"
@@ -178,10 +179,9 @@ runs:
         # fails with "Required contrib ... no matching version installed".
         # ONLY idris-ml: its deps are pure collection libs (contrib). Do NOT
         # install-deps idris-transformers/idris-gym — their dep set pulls the
-        # LOCAL idris-ml, which pack would try to BUILD here (`idris2 --build
-        # idris-ml.ipkg`) before the Makefile has generated HwConfig.idr →
-        # "Module HwConfig not found". The local packages are built by
-        # `make install` later, after codegen. contrib covers every
+        # LOCAL idris-ml, which pack would then BUILD here, outside the
+        # Makefile's per-backend-set trees. The local packages are built by
+        # `make install` later. contrib covers every
         # workspace package's only collection dep; args/fmt need just `base`,
         # already present.
         pack --no-prompt install-deps idris-ml

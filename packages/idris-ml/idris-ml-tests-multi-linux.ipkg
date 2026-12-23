@@ -2,14 +2,18 @@ package idris-ml-tests-multi-linux
 
 -- Cross-backend test ipkg without mlx: the tape and torch-on-CPU cases
 -- of the cross-backend suites. Driven from
--- `test-unit-multi-backend-linux` under BACKEND=tape,torch.
+-- `test-unit-multi-backend-linux` under BACKEND=tape,torch, so it depends
+-- on the tape and torch backend packages.
 sourcedir = "src"
 
 depends = contrib
         , idris-ml
+        , idris-ml-tape
+        , idris-ml-torch
         , idris-test
 
 modules = Test.MainMultiLinux
+        , Test.Config
         , Test.Discovery
         , Test.Transfer
         , Test.MultiCheckpoint

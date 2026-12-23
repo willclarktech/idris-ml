@@ -156,7 +156,7 @@ readAllParamNames = do
 filterByPrefixes : List String -> List String -> List String
 filterByPrefixes prefixes = filter (\n => any (\p => isPrefixOf p n) prefixes)
 
-testConstructorRegistersClassifierHead : IO Bool
+testConstructorRegistersClassifierHead : Linked TestExecutor => IO Bool
 testConstructorRegistersClassifierHead = do
   let cfg = bertTinyConfig
   -- Use distinct prefixes to dodge any registry pollution from
@@ -189,7 +189,7 @@ testConstructorRegistersClassifierHead = do
 -- Bucket 4 — forward pass shape + finite smoke
 ----------------------------------------------------------------------
 
-mkIdsTensor : {n : Nat} -> Vect n Double -> Tensor [n] TestExecutor TestDType WithGrad
+mkIdsTensor : Linked TestExecutor => {n : Nat} -> Vect n Double -> Tensor [n] TestExecutor TestDType WithGrad
 mkIdsTensor xs =
   let raw = bulkToTensor {ex=TestExecutor} {dt=TestDType}
                          (VArray (map SArray xs))
@@ -208,7 +208,7 @@ readOut {n} p = loop (cast {to=Int} n) 0 []
 isFinite : Double -> Bool
 isFinite x = x == x && abs x < 1.0e100
 
-testForwardShapeAndFinite : IO Bool
+testForwardShapeAndFinite : Linked TestExecutor => IO Bool
 testForwardShapeAndFinite = do
   -- Tiny config: hidden=8, layers=1, heads=2, headDim=4, intermediate=16, numClasses=3.
   -- Distinct prefixes so registry entries don't collide with earlier buckets.
@@ -253,7 +253,7 @@ testForwardShapeAndFinite = do
 -- The derived `gparams` (backbone reuses BertModelState's derived GCast;
 -- classifier head derived here) must visit exactly the combined HF
 -- catalogue.
-testDerivedGparamsMatchesCatalogue : IO Bool
+testDerivedGparamsMatchesCatalogue : Linked TestExecutor => IO Bool
 testDerivedGparamsMatchesCatalogue = do
   let cfg = bertTinyConfig
   m <- hfBertForSequenceClassification {ex=TestExecutor} {dt=TestDType}
@@ -281,7 +281,7 @@ testDerivedGparamsMatchesCatalogue = do
 ----------------------------------------------------------------------
 
 export
-suite : List (String, List (IO Bool))
+suite : Linked TestExecutor => List (String, List (IO Bool))
 suite =
   [ ("Transformers.BertForClassification head catalogue",
      [ testClassifierHeadParamCount

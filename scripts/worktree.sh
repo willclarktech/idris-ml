@@ -10,8 +10,8 @@
 #   data/ + packages/pytorch/data/   datasets (MNIST etc.)
 #   vendored/              pinned third-party C sources
 # Plain copies (small):
-#   the four gitignored generated config files (HwConfig.idr,
-#   HwExecutors.idr, Test/Config.idr x2) — preserves mtimes so make
+#   the three gitignored generated config files (BuildConfig.idr,
+#   Test/Config.idr x2) — preserves mtimes so make
 #   doesn't consider the cloned ttc stale
 #   .claude/               local Claude Code config
 #
@@ -78,8 +78,7 @@ fi
 # cloned build/ ttc trees stay newer than their sources and make
 # treats them as warm.
 for f in \
-	packages/idris-ml/src/Ml/HwConfig.idr \
-	packages/idris-ml/src/Ml/HwExecutors.idr \
+	packages/idris-ml-examples/src/BuildConfig.idr \
 	packages/idris-ml/src/Test/Config.idr \
 	packages/idris-transformers/src/Test/Config.idr; do
 	if [ -f "$f" ]; then

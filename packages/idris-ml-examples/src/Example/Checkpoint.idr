@@ -11,11 +11,11 @@ import Data.List
 import Data.Vect
 import System
 
+import Ml
 import Ml.Checkpoint
 import Ml.Compat.Random
 import Ml.Fit
 import Ml.Hpo.LrFinder
-import Ml.Simple
 import Ml.Train
 
 import BuildConfig
@@ -74,26 +74,26 @@ optPath path =
 -- Data + loss (full-batch, b=5 — one optimizer step per epoch)
 ----------------------------------------------------------------------
 
-mkPair : (Vect 2 Double, Vect 3 Double) ->
+mkPair : Linked Ex => (Vect 2 Double, Vect 3 Double) ->
          IO (Tensor [2] Ex F NoGrad, Tensor [3] Ex F NoGrad)
 mkPair (xv, yv) = do
   x <- tensor {dims=[2]} (FromVect xv)
   y <- tensor {dims=[3]} (FromVect yv)
   pure (x, y)
 
-sampleAt : Nat -> IO (Tensor [2] Ex F NoGrad, Tensor [3] Ex F NoGrad)
+sampleAt : Linked Ex => Nat -> IO (Tensor [2] Ex F NoGrad, Tensor [3] Ex F NoGrad)
 sampleAt n = case natToFin n 5 of
   Just i  => mkPair (index i inputsV, index i targetsV)
   Nothing => assert_total $ idris_crash "Checkpoint.sampleAt: index out of range"
 
-buildStream : IO (DataStream (Tensor [5, 2] Ex F NoGrad, Tensor [5, 3] Ex F NoGrad))
+buildStream : Linked Ex => IO (DataStream (Tensor [5, 2] Ex F NoGrad, Tensor [5, 3] Ex F NoGrad))
 buildStream = do
   s <- stream NoShuffle (fromIndexed 5 sampleAt)
   pure (batched {b=5} {i=2} {o=3} s)
 
 -- Linear-resource loss for the `fitSupervised` modes: consumes the model,
 -- runs `forward`, returns the scalar loss (banged) beside the rebuilt model.
-nllLossL : (1 _ : Linear 2 3 Ex F WithGrad) ->
+nllLossL : Linked Ex => (1 _ : Linear 2 3 Ex F WithGrad) ->
            (Tensor [5, 2] Ex F NoGrad, Tensor [5, 3] Ex F NoGrad) ->
            L IO {use = 1} (LPair (!* (Either ReplayError (Tensor [] Ex F WithGrad)))
                                  (Linear 2 3 Ex F WithGrad))
@@ -105,7 +105,7 @@ nllLossL model (x, tgt) = do
 
 -- One fused linear training step (loss + optimizer step), for lrFind, which
 -- owns its own iteration. Threads the model single-owner through the sweep.
-trainStepL : Optimizer Ex ->
+trainStepL : Linked Ex => Optimizer Ex ->
              EpochStep ReplayError (Linear 2 3 Ex F WithGrad)
                        (Tensor [5, 2] Ex F NoGrad, Tensor [5, 3] Ex F NoGrad)
 trainStepL opt = supervisedStep opt nllLossL
@@ -120,12 +120,12 @@ argmax3 a b c = if a >= b && a >= c then 0 else if b >= c then 1 else 2
 showVec2 : Vect 2 Double -> String
 showVec2 [a, b] = "[" ++ show a ++ ", " ++ show b ++ "]"
 
-evalInput : IO (Tensor [5, 2] Ex F NoGrad)
+evalInput : Linked Ex => IO (Tensor [5, 2] Ex F NoGrad)
 evalInput = tensor {dims=[5, 2]} (FromVect flatInputs)
 
 -- Mean NLL loss from already-forwarded [5,3] logits (NoGrad → no tape). The
 -- forward itself happens in the linear block via `forward`.
-evalLossFrom : Tensor [5, 3] Ex F NoGrad -> IO Double
+evalLossFrom : Linked Ex => Tensor [5, 3] Ex F NoGrad -> IO Double
 evalLossFrom predB = do
   tgt <- tensor {dims=[5,3]} (FromVect (concat targetsV))
   l   <- tnllLossMean {b=5} {n=3} predB tgt
@@ -146,7 +146,7 @@ printPredictionsFrom predB =
 -- Eval + report a (linear) model: convert to inference (eval), forward once
 -- on the fixed eval input, discard the leftover handle, then print loss +
 -- predictions + the result line. Shared by all three modes.
-evalReportL : List (String, String) -> (1 _ : Linear 2 3 Ex F WithGrad) ->
+evalReportL : Linked Ex => List (String, String) -> (1 _ : Linear 2 3 Ex F WithGrad) ->
               L IO (Either ReplayError ())
 evalReportL extraFields trained = do
   infer <- eval trained
@@ -169,7 +169,7 @@ evalReportL extraFields trained = do
 -- All three modes run on the linear surface: model born linear (runInitL),
 -- threaded through fitSupervised, eval-reported via evalReportL. `main : IO`
 -- re-enters via `run`.
-doTrain : Config -> Optimizer Ex -> IO (Either ReplayError ())
+doTrain : Linked Ex => Config -> Optimizer Ex -> IO (Either ReplayError ())
 doTrain cfg opt = Control.Linear.LIO.run $ do
   model <- runInitL (linear {i=2} {o=3})
   bs <- liftIO1 buildStream
@@ -186,7 +186,7 @@ doTrain cfg opt = Control.Linear.LIO.run $ do
       putStrLn $ (if ok2 then "Saved optimizer to " else "FAILED to save optimizer to ") ++ optPath cfg.savePath
   evalReportL [("mode", "train"), ("epochs", show epochsDone)] trained
 
-doContinue : Config -> Optimizer Ex -> IO (Either ReplayError ())
+doContinue : Linked Ex => Config -> Optimizer Ex -> IO (Either ReplayError ())
 doContinue cfg opt = Control.Linear.LIO.run $ do
   model <- runInitL (linear {i=2} {o=3})
   liftIO1 $ do
@@ -209,7 +209,7 @@ doContinue cfg opt = Control.Linear.LIO.run $ do
       putStrLn $ (if ok4 then "Saved optimizer to " else "FAILED to save optimizer to ") ++ optPath cfg.savePath
   evalReportL [("mode", "continue"), ("epochs", show epochsDone)] trained
 
-doInfer : Config -> IO (Either ReplayError ())
+doInfer : Linked Ex => Config -> IO (Either ReplayError ())
 doInfer cfg = Control.Linear.LIO.run $ do
   model <- runInitL (linear {i=2} {o=3})
   liftIO1 $ do
@@ -233,7 +233,7 @@ finishLrFind (MkBang (Right _) # m') = do
     putStrLn "Done — re-run without --lr-find at the recommended LR."
   pure (Right ())
 
-runLrFind : Config -> Optimizer Ex -> IO (Either ReplayError ())
+runLrFind : Linked Ex => Config -> Optimizer Ex -> IO (Either ReplayError ())
 runLrFind cfg opt = Control.Linear.LIO.run $ do
   model <- runInitL (linear {i=2} {o=3})
   bs <- liftIO1 buildStream
@@ -250,8 +250,8 @@ runLrFind cfg opt = Control.Linear.LIO.run $ do
 
 %default partial
 
-main : IO ()
-main = do
+runExample : Linked Ex => IO ()
+runExample = do
   requireMachine {m = ChosenMachine}
   args <- getArgs
   let cfg = parseArgs defaultConfig specs (drop 1 args)
@@ -272,3 +272,6 @@ main = do
       _          => do putStrLn "Unknown mode. Use --mode train|continue|infer"
                        pure (Right ())
   either (die . show) pure outcome
+
+main : IO ()
+main = withExampleBackend runExample

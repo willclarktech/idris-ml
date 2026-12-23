@@ -37,10 +37,10 @@ import Data.List
 import Data.Vect
 import System
 
+import Ml
 import Ml.Checkpoint
 import Ml.Compat.Random
 import Ml.Fit
-import Ml.Simple
 import Ml.Train
 
 import BuildConfig
@@ -88,25 +88,25 @@ specs =
 -- Data + loss (full-batch, b=5)
 ----------------------------------------------------------------------
 
-mkPair : (Vect 2 Double, Vect 3 Double) ->
+mkPair : Linked Ex => (Vect 2 Double, Vect 3 Double) ->
          IO (Tensor [2] Ex F NoGrad, Tensor [3] Ex F NoGrad)
 mkPair (xv, yv) = do
   x <- tensor {dims=[2]} (FromVect xv)
   y <- tensor {dims=[3]} (FromVect yv)
   pure (x, y)
 
-sampleAt : Nat -> IO (Tensor [2] Ex F NoGrad, Tensor [3] Ex F NoGrad)
+sampleAt : Linked Ex => Nat -> IO (Tensor [2] Ex F NoGrad, Tensor [3] Ex F NoGrad)
 sampleAt n = case natToFin n 5 of
   Just i  => mkPair (index i inputsV, index i targetsV)
   Nothing => assert_total $ idris_crash "PrecisionCheckpoint.sampleAt: index out of range"
 
-buildStream : IO (DataStream (Tensor [5, 2] Ex F NoGrad, Tensor [5, 3] Ex F NoGrad))
+buildStream : Linked Ex => IO (DataStream (Tensor [5, 2] Ex F NoGrad, Tensor [5, 3] Ex F NoGrad))
 buildStream = do
   s <- stream NoShuffle (fromIndexed 5 sampleAt)
   pure (batched {b=5} {i=2} {o=3} s)
 
 -- Linear-resource loss for fitSupervised.
-nllLossL : (1 _ : Linear 2 3 Ex F WithGrad) ->
+nllLossL : Linked Ex => (1 _ : Linear 2 3 Ex F WithGrad) ->
            (Tensor [5, 2] Ex F NoGrad, Tensor [5, 3] Ex F NoGrad) ->
            L IO {use = 1} (LPair (!* (Either ReplayError (Tensor [] Ex F WithGrad)))
                                  (Linear 2 3 Ex F WithGrad))
@@ -120,11 +120,11 @@ nllLossL model (x, tgt) = do
 -- Eval — mean NLL loss over the 5 data points.
 ----------------------------------------------------------------------
 
-evalInput : IO (Tensor [5, 2] Ex F NoGrad)
+evalInput : Linked Ex => IO (Tensor [5, 2] Ex F NoGrad)
 evalInput = tensor {dims=[5, 2]} (FromVect flatInputs)
 
 -- Mean NLL loss from already-forwarded [5,3] logits (NoGrad → no tape).
-lossFrom : Tensor [5, 3] Ex F NoGrad -> IO Double
+lossFrom : Linked Ex => Tensor [5, 3] Ex F NoGrad -> IO Double
 lossFrom predB = do
   tgt <- tensor {dims=[5,3]} (FromVect (concat targetsV))
   l   <- tnllLossMean {b=5} {n=3} predB tgt
@@ -134,7 +134,7 @@ lossFrom predB = do
 -- Modes (linear surface; IO re-entry via run)
 ----------------------------------------------------------------------
 
-doSave : Config -> Optimizer Ex -> IO (Either ReplayError Bool)
+doSave : Linked Ex => Config -> Optimizer Ex -> IO (Either ReplayError Bool)
 doSave cfg opt = Control.Linear.LIO.run $ do
   model <- runInitL (linear {i=2} {o=3})
   bs <- liftIO1 buildStream
@@ -157,7 +157,7 @@ doSave cfg opt = Control.Linear.LIO.run $ do
 -- inference model between the two so both reads are single-owner. `load`
 -- mutates the C param registry by name (the model value is unchanged), so the
 -- post-load forward reflects the loaded weights.
-doLoad : (allowCast : Bool) -> Config -> IO (Either ReplayError Bool)
+doLoad : Linked Ex => (allowCast : Bool) -> Config -> IO (Either ReplayError Bool)
 doLoad allowCast cfg = Control.Linear.LIO.run $ do
   model <- runInitL (linear {i=2} {o=3})
   infer <- eval model
@@ -188,8 +188,8 @@ doLoad allowCast cfg = Control.Linear.LIO.run $ do
 
 %default partial
 
-main : IO ()
-main = do
+runExample : Linked Ex => IO ()
+runExample = do
   requireMachine {m = ChosenMachine}
   args <- getArgs
   let cfg = parseArgs defaultConfig specs (drop 1 args)
@@ -223,3 +223,6 @@ main = do
                   else do
                     putStrLn ("FAIL: expected " ++ expected ++ ", got " ++ actual)
                     exitFailure
+
+main : IO ()
+main = withExampleBackend runExample

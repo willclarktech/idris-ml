@@ -227,7 +227,7 @@ sampleMlmExample corpus corpusLen capMaxStart = do
 -- Tensor helpers
 ----------------------------------------------------------------------
 
-mkIdsTensor : Vect SeqLen Double -> IO (Tensor [SeqLen] ExampleExecutor ExampleDType WithGrad)
+mkIdsTensor : Linked ExampleExecutor => Vect SeqLen Double -> IO (Tensor [SeqLen] ExampleExecutor ExampleDType WithGrad)
 mkIdsTensor xs = ioRerun (\_ =>
   let raw = bulkToTensor {ex=ExampleExecutor} {dt=ExampleDType}
                          (VArray (map SArray xs))
@@ -239,7 +239,7 @@ typeVect = replicate SeqLen 0.0
 -- Build a [SeqLen, Vocab] target one-hot at MASKED positions, zeros
 -- elsewhere. We multiply the standard one-hot by the per-position
 -- mask along axis 0 (each row gets scaled by the mask flag).
-mkMaskedTargetOneHot : Vect SeqLen Double -> Vect SeqLen Double
+mkMaskedTargetOneHot : Linked ExampleExecutor => Vect SeqLen Double -> Vect SeqLen Double
                     -> IO (Tensor [SeqLen, Vocab] ExampleExecutor ExampleDType WithGrad)
 mkMaskedTargetOneHot targetIds maskFlags = do
   let sI = cast {to=Int} SeqLen
@@ -268,7 +268,7 @@ mkMaskedTargetOneHot targetIds maskFlags = do
 -- fused `tsoftmaxXent2d` at scale 1/numMasked. maskedTarget already
 -- has zeros at unmasked rows, so those rows contribute zero to the
 -- sum (the fused kernel's zero-target-row case).
-bertMlmLoss : Tensor [SeqLen, Vocab] ExampleExecutor ExampleDType WithGrad
+bertMlmLoss : Linked ExampleExecutor => Tensor [SeqLen, Vocab] ExampleExecutor ExampleDType WithGrad
            -> Tensor [SeqLen, Vocab] ExampleExecutor ExampleDType WithGrad
            -> (numMasked : Double)
            -> IO (Tensor [] ExampleExecutor ExampleDType WithGrad)
@@ -281,7 +281,7 @@ bertMlmLoss logits maskedTarget numMasked =
 ----------------------------------------------------------------------
 
 -- Per-step MLM train, threading the (linear) model through hfBertMlmForwardL.
-trainStepL : NativeOptimizer ExampleExecutor
+trainStepL : Linked ExampleExecutor => NativeOptimizer ExampleExecutor
           -> (1 _ : Model) -> MlmSample
           -> L IO {use = 1} (LPair (!* Double) Model)
 trainStepL opt model (inputIds, targetIds, maskFlags) = do
@@ -305,7 +305,7 @@ trainStepL opt model (inputIds, targetIds, maskFlags) = do
   pure1 (MkBang d # model')
 
 -- Discard the (linear) model: its fields are ω registered-param records.
-discardModel : (1 _ : Model) -> L IO ()
+discardModel : Linked ExampleExecutor => (1 _ : Model) -> L IO ()
 discardModel (MkBertForMaskedLm _ _) = pure ()
 
 ----------------------------------------------------------------------
@@ -314,8 +314,8 @@ discardModel (MkBertForMaskedLm _ _) = pure ()
 
 %default partial
 
-main : IO ()
-main = do
+runExample : Linked ExampleExecutor => IO ()
+runExample = do
   argv <- getArgs
   let cfg = parseArgs defaultConfig specs (drop 1 argv)
   srand cfg.seed
@@ -374,3 +374,6 @@ main = do
                                   , ("steps", show cfg.steps)
                                   , ("seed",  show cfg.seed)
                                   ]
+
+main : IO ()
+main = withExampleBackend runExample

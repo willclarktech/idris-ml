@@ -1,14 +1,14 @@
-||| Build-time selection of the (Machine, Backend, Hardware) triple that
-||| examples target. Generated from this template by the Makefile rule at
-||| `Makefile`'s BUILDCONFIG_IDR target, which observes `PRIMARY` +
-||| `HARDWARE` + `MACHINE` at build time and substitutes the chosen type
-||| tags into this template via sed.
+||| Build-time selection of the lane the examples run on: the backend, its
+||| hardware, and the (Machine, Backend, Hardware) triple the coherence checks
+||| below verify. Generated from this template by `mk/genconfig.mk`, which
+||| observes `PRIMARY` (the first backend in `BACKEND`), `HARDWARE` and
+||| `MACHINE` at build time and substitutes the lane into this template.
 |||
-||| The Executor and DType drop out of the chosen triple via the
-||| `Preset` typeclass: `Preset PrimaryBackend ChosenHardware` resolves
-||| to the `(presetExecutor, presetDType)` cell, and `Provides
-||| ChosenMachine ChosenHardware` enforces at compile time that the
-||| requested Hardware is actually reachable on the chosen Machine.
+||| `Ex` and `F` are the lane's `Ml.Executor.<Backend>.Simple` cell at the
+||| lane's hardware (`Ml.Executor.Torch.Simple.Ex TMps` on the torch-on-Metal
+||| lane), or a dtype a `TORCH_DTYPE` / `MLX_DTYPE` / `TAPE_DTYPE` override
+||| names. The module re-exports the lane's backend module, so an example
+||| imports `Ml` and `BuildConfig` and names no backend.
 |||
 ||| Mismatched combinations (e.g. PRIMARY=tape HARDWARE=metal, or
 ||| MACHINE=mac-m-series HARDWARE=cuda) fail at example-compile with
@@ -23,8 +23,12 @@
 ||| clobbered on the next build. Edit this `.in` file instead.
 module BuildConfig
 
-import public Ml.Executor
+import System
+
 import Ml.BackendLib
+import public Ml.Executor
+import public Ml.Executor.@LANE_TOKEN@
+import Ml.Executor.@LANE_TOKEN@.Simple
 import Ml.Hardware
 import public Ml.Machine
 import public Ml.Machine.Verify
@@ -51,24 +55,37 @@ public export
 ChosenHardware : Type
 ChosenHardware = @CHOSEN_HARDWARE_TAG@
 
-||| Example default Executor — sed-substituted directly from
-||| `(PrimaryBackend, ChosenHardware)` per the Preset typeclass's
-||| canonical mapping. Equivalent to `presetExecutor {b=PrimaryBackend}
-||| {h=ChosenHardware}`, but spelled as a concrete type so downstream
-||| typeclass constraints (`UserExecutorTraining ExampleExecutor`)
-||| reduce cleanly during elaboration. Idris-2 typeclass methods don't
-||| unfold during constraint search; emitting the resolved type avoids
-||| the `UserExecutorTraining (presetExecutor ...)` constraint that
-||| can't find an instance.
+||| The lane's executor: `Ml.Executor.<Backend>.Simple.Ex` at the lane's
+||| hardware, substituted from `PRIMARY` and `TORCH_DEVICE` / `MLX_DEVICE`.
+public export
+Ex : Type
+Ex = @LANE_EX@
+
+||| The lane's dtype: `Ml.Executor.<Backend>.Simple.F` at the lane's
+||| hardware, or the dtype a `<BACKEND>_DTYPE` override names.
+public export
+F : Type
+F = @LANE_F@
+
+||| `Ex` is the lane's `Simple` executor. The cell is spelled out above
+||| because a module importing this one does not see `Simple`, whose `Ex`
+||| would clash with this one; these proofs keep the two from drifting.
+exIsLaneSimple : BuildConfig.Ex = @SIMPLE_EX@
+exIsLaneSimple = Refl
+
+||| `F` is the lane's `Simple` dtype, or the override.
+fIsLaneSimple : BuildConfig.F = @SIMPLE_F@
+fIsLaneSimple = Refl
+
+||| The example default executor, the lane's `Ex`.
 public export
 ExampleExecutor : Type
-ExampleExecutor = @EXAMPLE_EXECUTOR_TYPE@
+ExampleExecutor = BuildConfig.Ex
 
-||| Example default DType — sed-substituted directly (same reason as
-||| ExampleExecutor above).
+||| The example default dtype, the lane's `F`.
 public export
 ExampleDType : Type
-ExampleDType = @EXAMPLE_DTYPE_TYPE@
+ExampleDType = BuildConfig.F
 
 ||| Compile-time coherence checks. Resolving these names at module-load
 ||| forces typeclass resolution to fire — if either instance is missing,
@@ -81,3 +98,22 @@ machineProvidesHardware = %search
 public export
 backendHasPreset : Preset PrimaryBackend ChosenHardware
 backendHasPreset = %search
+
+||| Runs a backend's `load…` and returns its token. When the library, or a
+||| library it depends on, cannot be opened, the program exits 1 with a
+||| message naming the file.
+export
+requireLoaded : (backend : String) -> IO (Maybe lib) -> IO lib
+requireLoaded backend load = do
+  Just lib <- load
+    | Nothing => die ("libidrisml_" ++ backend ++ " could not be opened: it, or a library it needs, is missing beside the executable. Build with " ++ backend ++ " in BACKEND.")
+  pure lib
+
+||| Loads the lane's backend library (`load@LANE_TOKEN@`) and runs `k`
+||| with the `Linked ExampleExecutor` instance it unlocks. When the library
+||| cannot be opened, the example does not run (`requireLoaded`).
+export
+withExampleBackend : (Linked ExampleExecutor => IO a) -> IO a
+withExampleBackend k = do
+  lib <- requireLoaded "@PRIMARY@" load@LANE_TOKEN@
+  with@LANE_TOKEN@ lib k

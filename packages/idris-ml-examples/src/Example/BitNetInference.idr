@@ -86,7 +86,8 @@ modelDir = "models/" ++ ModelRepo
 -- Transformers.BitNet) so the elaborator skips the per-call constraint
 -- specialisation the BitNet quant-typeclass surface forces.
 iterateBlocksDumping :
-     (cfg : BitNetConfig)
+     Linked ExampleExecutor
+  => (cfg : BitNetConfig)
   -> {n : Nat}
   -> Vect n (BitNetBlockState (hidden cfg) (numHeads cfg * headDim cfg)
                               (numKvHeads cfg * headDim cfg) (intermediate cfg)
@@ -110,7 +111,7 @@ iterateBlocksDumping cfg (b :: bs) tables x idx dumpFn = do
 -- Greedy generation (helpers live in Example.Common.InferenceHelper)
 ----------------------------------------------------------------------
 
-genOneStep : (cfg : BitNetConfig)
+genOneStep : Linked ExampleExecutor => (cfg : BitNetConfig)
           -> BitNetModel cfg ExampleExecutor ExampleDType NoGrad
           -> RoPETables MaxPos (headDim cfg) ExampleExecutor ExampleDType
           -> List (Fin (vocabSize cfg))
@@ -140,7 +141,7 @@ genOneStep cfg model tables toksList = do
       nextN   <- argmaxRow lastRow.tensorPtr
       pure (natToFin nextN (vocabSize cfg))
 
-genLoop : (cfg : BitNetConfig)
+genLoop : Linked ExampleExecutor => (cfg : BitNetConfig)
        -> BitNetModel cfg ExampleExecutor ExampleDType NoGrad
        -> RoPETables MaxPos (headDim cfg) ExampleExecutor ExampleDType
        -> List (Fin (vocabSize cfg))
@@ -161,7 +162,7 @@ genLoop cfg model tables tokens (S k) = do
 -- Default mode: greedy generation demo
 ----------------------------------------------------------------------
 
-runGenerate : (cfg : BitNetConfig)
+runGenerate : Linked ExampleExecutor => (cfg : BitNetConfig)
            -> Tokenizer (vocabSize cfg)
            -> BitNetModel cfg ExampleExecutor ExampleDType NoGrad
            -> RoPETables MaxPos (headDim cfg) ExampleExecutor ExampleDType
@@ -186,8 +187,8 @@ runGenerate cfg tok model tables prompt numTokens = do
 -- main
 ----------------------------------------------------------------------
 
-main : IO ()
-main = do
+runExample : Linked ExampleExecutor => IO ()
+runExample = do
   requireMachine {m = ChosenMachine}
   args <- getArgs
   let dumpLogits   = elem "--dump-logits"   args
@@ -307,3 +308,6 @@ main = do
             runGenerate cfg tokVal model tables prompt numTokens
             stageStamp "runGenerate done" t0
             pure ()
+
+main : IO ()
+main = withExampleBackend runExample

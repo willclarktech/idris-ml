@@ -23,7 +23,7 @@ import Test.Config
 -- Build a Tensor [n] from a Vect of doubles (mirrors Test.Bert).
 -- `ioRerun` defers the C-side allocation per the pure-typed-FFI
 -- reorder gotcha..
-mkIdsTensor : {n : Nat} -> Vect n Double -> IO (Tensor [n] TestExecutor TestDType WithGrad)
+mkIdsTensor : Linked TestExecutor => {n : Nat} -> Vect n Double -> IO (Tensor [n] TestExecutor TestDType WithGrad)
 mkIdsTensor xs = do
   raw <- ioRerun (\_ => bulkToTensor {ex=TestExecutor} {dt=TestDType}
                                      (VArray (map SArray xs)))
@@ -32,7 +32,7 @@ mkIdsTensor xs = do
 -- Build a Tensor [m, n] from a flat Vect of doubles via tparam2d.
 -- The mask is treated as a constant (no-grad in practice — the bool
 -- cast inside masked_fill drops grad).
-mkMask2d : {m, n : Nat} -> Vect (m * n) Double
+mkMask2d : Linked TestExecutor => {m, n : Nat} -> Vect (m * n) Double
         -> IO (Tensor [m, n] TestExecutor TestDType WithGrad)
 mkMask2d {m} {n} xs = do
   let mn = cast {to=Int} (m * n)
@@ -76,7 +76,8 @@ maxAbsDiff actual expected = go actual expected 0.0
 -- entries by name on every `hfBertModel` call, so re-constructing
 -- the model would yield different random weights).
 runForwardWith :
-     Transformers.Bert.BertModelState 4 8 1 16 4 2 TestExecutor TestDType WithGrad
+     Linked TestExecutor
+  => Transformers.Bert.BertModelState 4 8 1 16 4 2 TestExecutor TestDType WithGrad
   -> Maybe (Tensor [3, 3] TestExecutor TestDType WithGrad)
   -> IO (List Double)
 runForwardWith model mask = do
@@ -99,7 +100,7 @@ runForwardWith model mask = do
 -- Build the shared tiny BERT model. One call per assertion (each
 -- builds a fresh paramPrefix, so the two assertions don't collide
 -- on the param registry).
-buildModel : (pfx : String)
+buildModel : Linked TestExecutor => (pfx : String)
           -> IO (Transformers.Bert.BertModelState 4 8 1 16 4 2 TestExecutor TestDType WithGrad)
 buildModel pfx =
   hfBertModel {ex=TestExecutor} {dt=TestDType}
@@ -122,7 +123,7 @@ buildModel pfx =
 -- no entries get filled). The forward should produce bit-identical
 -- output to the `Nothing` path. Pre-RT1 there was no mask path; this
 -- is the regression gate that `Nothing`'s code path stays unchanged.
-testZeroMaskMatchesNothing : IO Bool
+testZeroMaskMatchesNothing : Linked TestExecutor => IO Bool
 testZeroMaskMatchesNothing = do
   model <- buildModel "atm_z"
   zeros <- mkMask2d {m=3} {n=3} (the (Vect 9 Double)
@@ -156,7 +157,7 @@ testZeroMaskMatchesNothing = do
 -- max-abs-diff ~3e-8 on this tiny config is the mask's actual reach
 -- into the pooled output — way above the 0.0 we'd see if the mask
 -- weren't plumbed at all.
-testOnesMaskDiffersFromNothing : IO Bool
+testOnesMaskDiffersFromNothing : Linked TestExecutor => IO Bool
 testOnesMaskDiffersFromNothing = do
   model <- buildModel "atm_o"
   ones <- mkMask2d {m=3} {n=3} (the (Vect 9 Double)
@@ -177,7 +178,7 @@ testOnesMaskDiffersFromNothing = do
       pure False
 
 export
-suite : List (String, List (IO Bool))
+suite : Linked TestExecutor => List (String, List (IO Bool))
 suite =
   [ ("Transformers.Bert attention-mask threading",
      [ testZeroMaskMatchesNothing

@@ -95,7 +95,7 @@ modelDir = "models/" ++ ModelRepo
 -- --dump-final-hidden mode
 ----------------------------------------------------------------------
 
-runDumpHidden : (cfg : LlamaConfig)
+runDumpHidden : Linked ExampleExecutor => (cfg : LlamaConfig)
              -> LlamaModel cfg ExampleExecutor ExampleDType NoGrad
              -> RoPETables MaxPos (headDim cfg) ExampleExecutor ExampleDType
              -> IO ()
@@ -120,7 +120,7 @@ runDumpHidden cfg model tables = do
 -- Default mode: greedy generation demo
 ----------------------------------------------------------------------
 
-runGenerate : (cfg : LlamaConfig)
+runGenerate : Linked ExampleExecutor => (cfg : LlamaConfig)
            -> Tokenizer (vocabSize cfg)
            -> LlamaModel cfg ExampleExecutor ExampleDType NoGrad
            -> RoPETables MaxPos (headDim cfg) ExampleExecutor ExampleDType
@@ -150,7 +150,7 @@ runGenerate cfg tok model tables prompt numTokens = do
 ||| to stdout. The Python oracle (`save_oracle_llama_generate.py`)
 ||| runs HF `model.generate(do_sample=False, use_cache=True)` on the
 ||| same prompt; the comparator asserts exact match.
-runDumpTokens : (cfg : LlamaConfig)
+runDumpTokens : Linked ExampleExecutor => (cfg : LlamaConfig)
              -> Tokenizer (vocabSize cfg)
              -> LlamaModel cfg ExampleExecutor ExampleDType NoGrad
              -> RoPETables MaxPos (headDim cfg) ExampleExecutor ExampleDType
@@ -170,7 +170,7 @@ runDumpTokens cfg tok model tables prompt numTokens = do
 
 ||| Greedy-decode from comma-separated token ids, skipping the
 ||| tokenizer, and print every output token id one per line.
-runDecodeIds : (cfg : LlamaConfig)
+runDecodeIds : Linked ExampleExecutor => (cfg : LlamaConfig)
             -> LlamaModel cfg ExampleExecutor ExampleDType NoGrad
             -> RoPETables MaxPos (headDim cfg) ExampleExecutor ExampleDType
             -> (idsArg : String) -> (numTokens : Nat) -> IO ()
@@ -197,7 +197,7 @@ extractOption : (flag : String) -> List String -> Maybe String
 extractOption flag (f :: v :: rest) = if f == flag then Just v else extractOption flag (v :: rest)
 extractOption _ _                   = Nothing
 
-buildTables : Clock Monotonic -> (cfg : LlamaConfig)
+buildTables : Linked ExampleExecutor => Clock Monotonic -> (cfg : LlamaConfig)
            -> IO (RoPETables MaxPos (headDim cfg) ExampleExecutor ExampleDType)
 buildTables t0 cfg = do
   -- Built once, reused across all forward passes / decode steps.
@@ -211,7 +211,7 @@ buildTables t0 cfg = do
   pure tables
 
 ||| Every mode but --prompt-ids: probe the tokenizer, then run the mode.
-runWithTokenizer : Clock Monotonic -> List String -> (dumpHidden, dumpTokens : Bool)
+runWithTokenizer : Linked ExampleExecutor => Clock Monotonic -> List String -> (dumpHidden, dumpTokens : Bool)
                 -> (cfg : LlamaConfig)
                 -> LlamaModel cfg ExampleExecutor ExampleDType NoGrad
                 -> IO ()
@@ -281,8 +281,8 @@ runWithTokenizer t0 args dumpHidden dumpTokens cfg model = do
             stageStamp "releaseAllPersistent done" t0
             pure ()
 
-main : IO ()
-main = do
+runExample : Linked ExampleExecutor => IO ()
+runExample = do
   requireMachine {m = ChosenMachine}
   args <- getArgs
   let dumpHidden = elem "--dump-final-hidden" args
@@ -310,3 +310,6 @@ main = do
       stageStamp "runDecodeIds done" t0
       releaseAllPersistent {ex=ExampleExecutor}
     Nothing => runWithTokenizer t0 args dumpHidden dumpTokens cfg model
+
+main : IO ()
+main = withExampleBackend runExample

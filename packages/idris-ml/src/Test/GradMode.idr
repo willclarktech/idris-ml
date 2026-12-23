@@ -16,7 +16,7 @@ import Test.Config
 -- (Model-level freeze/unfreeze on the Nn `Frozen` surface is covered
 -- by Test.Nn.Freeze.)
 
-weakenGradFlipsRequiresGrad : IO Bool
+weakenGradFlipsRequiresGrad : Linked TestExecutor => IO Bool
 weakenGradFlipsRequiresGrad = do
   let ptr    = primCreateScalar {ex=TestExecutor} 1.0 1  -- rg=1 at construction
   let t      = the (Tensor (the (Vect 0 Nat) []) TestExecutor TestDType WithGrad) (MkTensor ptr Nothing)
@@ -26,7 +26,7 @@ weakenGradFlipsRequiresGrad = do
   check "weakenGrad: rg 1 -> 0" (before == 1 && after == 0)
 
 export
-tests : List (IO Bool)
+tests : Linked TestExecutor => List (IO Bool)
 tests =
   [ weakenGradFlipsRequiresGrad
   ]

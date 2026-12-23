@@ -17,7 +17,7 @@ import Test.Config
 
 -- Deterministic property checks (gate order is a C-kernel detail): hidden
 -- bounded, state carried, reset restores step-1 output exactly.
-mkGru1 : IO (Gru 1 1 TestExecutor TestDType WithGrad)
+mkGru1 : Linked TestExecutor => IO (Gru 1 1 TestExecutor TestDType WithGrad)
 mkGru1 = do
   iw <- param {ex=TestExecutor} {dt=TestDType} {dims=[3, 1]} "gr.iw" (Const 1.0)
   ib <- param {ex=TestExecutor} {dt=TestDType} {dims=[3]}    "gr.ib" (Const 0.0)
@@ -25,10 +25,10 @@ mkGru1 = do
   hb <- param {ex=TestExecutor} {dt=TestDType} {dims=[3]}    "gr.hb" (Const 0.0)
   pure (MkGru iw ib hw hb Nothing)
 
-inp1 : IO (Tensor [1] TestExecutor TestDType WithGrad)
+inp1 : Linked TestExecutor => IO (Tensor [1] TestExecutor TestDType WithGrad)
 inp1 = retypeGrad <$> tensor {ex=TestExecutor} {dt=TestDType} {dims=[1]} (Const 1.0)
 
-stepCarriesState : IO Bool
+stepCarriesState : Linked TestExecutor => IO Bool
 stepCarriesState = do
   g0 <- mkGru1
   x  <- inp1
@@ -42,7 +42,7 @@ stepCarriesState = do
   check ("GRU hidden bounded + state carried (got " ++ show v1 ++ ", " ++ show v2 ++ ")")
         (abs v1 < 1.0 && abs v2 < 1.0 && abs (v2 - v1) > 1.0e-3)
 
-resetRestores : IO Bool
+resetRestores : Linked TestExecutor => IO Bool
 resetRestores = do
   gA <- mkGru1
   gB <- mkGru1
@@ -59,13 +59,13 @@ resetRestores = do
   check ("GRU recurReset restores step-1 output (got " ++ show vA ++ " vs " ++ show vR ++ ")")
         (abs (vA - vR) < 1.0e-9)
 
-paramsExposed : IO Bool
+paramsExposed : Linked TestExecutor => IO Bool
 paramsExposed = do
   g0 <- mkGru1
   check ("Params (Gru) lists 4 learnable tensors (got " ++ show (mapMaybe paramName (params g0)) ++ ")")
         (mapMaybe paramName (params g0) == ["gr.iw", "gr.ib", "gr.hw", "gr.hb"])
 
-smartCtorNames : IO Bool
+smartCtorNames : Linked TestExecutor => IO Bool
 smartCtorNames = do
   _ <- runInit $ scoped "enc" (gru {ex=TestExecutor} {dt=TestDType} {g=WithGrad} {i=3} {o=4})
   cnt <- getParamCount {ex=TestExecutor}
@@ -80,7 +80,7 @@ smartCtorNames = do
 -- than the spread: at equal variance only a uniform keeps every draw inside
 -- the bound. Over 1536 elements a normal clears it with probability
 -- 0.9167^1536, i.e. never.
-gruInitIsXavierUniform : IO Bool
+gruInitIsXavierUniform : Linked TestExecutor => IO Bool
 gruInitIsXavierUniform = do
   m <- runInit $ scoped "gi" (gru {ex=TestExecutor} {dt=TestDType} {g=WithGrad} {i=32} {o=16})
   let bound = sqrt (6.0 / cast {to=Double} (32 + 48))
@@ -93,5 +93,5 @@ gruInitIsXavierUniform = do
         (all (\w => abs w <= bound) ws && any (\w => w /= 0.0) ws)
 
 export
-tests : List (IO Bool)
+tests : Linked TestExecutor => List (IO Bool)
 tests = [stepCarriesState, resetRestores, paramsExposed, smartCtorNames, gruInitIsXavierUniform]

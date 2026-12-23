@@ -19,7 +19,7 @@
 
 IDRIS_FMT     := ./packages/idris-fmt/build/exec/idris-fmt
 # Only tracked .idr — git ls-files excludes generated sources
-# (Ml/Config.idr, HwConfig.idr, … are .gitignored codegen output) and
+# (BuildConfig.idr, Test/Config.idr are .gitignored codegen output) and
 # anything under build/. The formatter never touches generated files.
 FMT_IDR_FILES := $(shell git ls-files '*.idr')
 

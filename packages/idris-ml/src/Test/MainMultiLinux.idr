@@ -9,17 +9,24 @@
 |||     make test-unit-multi-backend-linux     # BACKEND=tape,torch
 module Test.MainMultiLinux
 
+import Ml.Executor
+import Ml.Executor.Tape
+import Ml.Executor.Torch
 import Test.Harness
 
+import Test.Config
 import Test.Discovery
 import Test.MultiCheckpoint
 import Test.MultiExecutorRegistry
 import Test.Transfer
 
 main : IO ()
-main = runAll
-  [ ("Discovery",             Test.Discovery.tests)
-  , ("Transfer",              Test.Transfer.tests)
-  , ("MultiExecutorRegistry", Test.MultiExecutorRegistry.tests)
-  , ("MultiCheckpoint",       Test.MultiCheckpoint.tests)
-  ]
+main = do
+  tape <- requireLoaded "tape" loadTape
+  torch <- requireLoaded "torch" loadTorch
+  withTape tape $ withTorch torch $ runAll
+      [ ("Discovery",             Test.Discovery.tests torch)
+      , ("Transfer",              Test.Transfer.tests)
+      , ("MultiExecutorRegistry", Test.MultiExecutorRegistry.tests)
+      , ("MultiCheckpoint",       Test.MultiCheckpoint.tests)
+      ]

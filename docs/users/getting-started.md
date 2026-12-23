@@ -23,11 +23,13 @@ make example-supervised  # train the 3-class classifier end-to-end
 examples and tests can link. For the optional backends: `make BACKEND=torch backend` /
 `make BACKEND=mlx backend`.
 
-Code doesn't hardcode executor or dtype. The `Ex` / `F` written below come from
-`import Ml.Simple`, which pins the build's default `(executor, dtype)` cell from the
-generated `Ml.Config`; examples use the same mechanism via `BuildConfig.idr`'s
-`ExampleExecutor` / `ExampleDType`. A `tape` build gives you `TapeExecutor` + `F64`;
-switching backends is just a different `make install`.
+Each backend is its own package (`idris-ml-tape`, `idris-ml-torch`, `idris-ml-mlx`), and
+a program lists the ones it uses in its ipkg's `depends`. The `Ex` / `F` written below come
+from `import Ml.Executor.Tape.Simple`, which re-exports `Ml` with tape's cell pinned:
+`TapeExecutor` + `F64`. `Ml.Executor.Torch.Simple` and `Ml.Executor.Mlx.Simple` take the
+hardware as an argument (`Ex TMps`, `F TMps`). The examples choose their lane through the
+generated `BuildConfig.idr`'s `Ex` / `F`, so switching their backend is just a different
+`make install`.
 
 ## 1. A first tensor
 

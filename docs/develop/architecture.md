@@ -8,11 +8,11 @@ The full command reference:
 
 ```bash
 make backend                              # Default: BACKEND=tape (lean, no C++ deps)
-make BACKEND=tape,torch backend           # Multi-link: both built into one dylib, tape primary
+make BACKEND=tape,torch backend           # Both backends, one library each, tape primary
 make BACKEND=tape,torch,mlx backend       # macOS full build (all three)
 make BACKEND=torch backend                # Torch-only build (CI lane)
 make BACKEND=mlx MLX_SITE=... backend     # MLX-only (Apple Metal)
-make BACKEND=tape TAPE_CBLAS=0 backend    # Tape on plain C loops (Linux; default links a CBLAS when one is found)
+make BACKEND=tape TAPE_BLAS=none backend    # Tape on plain C loops (Linux; default links a CBLAS when one is found)
 make BACKEND=mlx MLX_DEVICE=gpu install   # F32 mode: examples target Tensor [..] (MlxExecutor MGpu) F32
 make BACKEND=torch TORCH_DEVICE=mps install # F32 on Metal via libtorch: Tensor [..] (TorchExecutor TMps) F32
 make BACKEND=torch TORCH_DEVICE=cuda install # CUDA (when on a CUDA box): Tensor [..] (TorchExecutor (TCuda 0)) F64
@@ -40,7 +40,7 @@ make typecheck-py-<pkg>         # one surface (typecheck-py-pytorch ≡ ref-type
 python3 scripts/sweep.py --task copy --parallel 4 [--quick]  # hyperparameter sweep
 ```
 
-`BACKEND` is a comma-separated list of backends linked into one `libidrisml.{so,dylib}`. First item is the **primary** — its symbols are exported under both unified (`tensor_add`) and suffixed (`tensor_add_<primary>`) names, so existing Idris `%foreign "C:tensor_add,libidrisml"` calls resolve to it. Other backends contribute only suffixed symbols (reachable by future `UserDevice` instance methods). See `docs/develop/design-decisions.md` "Pluggable Device".
+`BACKEND` is a comma-separated list of the backends to build. The build makes `libidrisml.{so,dylib}`, the backend-free core (libc and libm alone), and one `libidrisml_<b>` per listed backend, which exports only its `_<b>`-suffixed symbols and records `libidrisml` as a dependency found beside it (`$ORIGIN` / `@loader_path`). An Idris program loads the core at startup, through its `C:` declarations, and a backend's library only when it calls that backend's loader (`Ml.Executor.Core.Load.loadBackend`, behind `loadTape` / `loadTorch` / `loadMlx`), inside a Chez `guard`: a library that cannot be opened, or whose own dependency (libtorch, mlx) is missing, makes the loader return `Nothing` instead of stopping the program before `main`. The code generator copies only the core into a program's `_app` directory, so every `make` rule copies all the built libraries there. The first item is the **primary**: the backend the examples' `BuildConfig` and the tests' `Test.Config` select. See [backend-packages.md](backend-packages.md) § 1.
 
 The root `Makefile` is wiring only; the build logic lives in `mk/*.mk` fragments
 included in dependency order (config → backends → genconfig → lint → tests →
@@ -60,7 +60,7 @@ venvs + `vendored/` + run-output dirs.
 
 ## Architecture
 
-**Every library module is nested under the `Ml.*` root** (`Ml.Tensor`, `Ml.Nn.Linear`, `Ml.Executor`, …): Idris 2 has one flat module namespace across `-p` packages, so the distinctive root is what makes idris-ml coexist with any downstream package set. `import Ml` is the single-import umbrella surface; `import Ml.Simple` additionally pins the build's default `(Ex, F)` cell. Coarse dependency order (leaves first): **Ml.Executor → Ml.DType → Ml.Tensor → Ml.Optimizer → Ml.Dataset / Ml.DataStream → Ml.Nn.\* → Ml.Train.\* → Ml.Fit → Ml.Checkpoint → Notebook.Prelude**. `import Ml.Nn` brings in all layer modules (Linear, Activation, LayerNorm, BatchNorm, Conv, Dropout, Embedding, Residual, Rnn/Lstm/Gru, Ntm, Dnc, Attention/TransformerBlock). Prose and docs may reference modules by suffix (`Nn.Seq`, `Tensor.idr`) — Idris resolves namespace suffixes — but `import` and REPL `:module` lines need the full `Ml.`-prefixed name.
+**Every library module is nested under the `Ml.*` root** (`Ml.Tensor`, `Ml.Nn.Linear`, `Ml.Executor`, …): Idris 2 has one flat module namespace across `-p` packages, so the distinctive root is what makes idris-ml coexist with any downstream package set. `import Ml` is the single-import umbrella surface and names no backend. Each backend is its own package owning one prefix (`idris-ml-tape` owns `Ml.Executor.Tape`, and likewise torch and mlx), and its `Ml.Executor.<Backend>.Simple` re-exports `Ml` with that backend's `(Ex, F)` cell pinned; `make test-integration-lint-module-prefix` checks that each package's modules keep to its prefix. Coarse dependency order (leaves first): **Ml.Executor → Ml.DType → Ml.Tensor → Ml.Optimizer → Ml.Dataset / Ml.DataStream → Ml.Nn.\* → Ml.Train.\* → Ml.Fit → Ml.Checkpoint → Notebook.Prelude**. `import Ml.Nn` brings in all layer modules (Linear, Activation, LayerNorm, BatchNorm, Conv, Dropout, Embedding, Residual, Rnn/Lstm/Gru, Ntm, Dnc, Attention/TransformerBlock). Prose and docs may reference modules by suffix (`Nn.Seq`, `Tensor.idr`) — Idris resolves namespace suffixes — but `import` and REPL `:module` lines need the full `Ml.`-prefixed name.
 
 ### Core type signatures
 
@@ -84,11 +84,13 @@ Executor = Type
 -- + a unique `backendTag`. See design-decisions.md "Open `d` parameter".
 --
 -- Availability gating (two gates; full doc device-availability-gating.md):
--- compile-time linkage via the empty `Linked ex` marker (emitted per build
--- into `HwConfig`, so a tape-only build can't even spell `MlxExecutor _`),
+-- the load gate via the empty `Linked ex` marker (a built-in backend's
+-- instance exists only inside its `with…`, which needs the token its
+-- `load…` returns, so code that never loaded mlx can't spell `MlxExecutor _`),
 -- and runtime EAFP hardware-presence (construction shims → NULL handle;
 -- `toExecutorChecked`/`attemptOn` lift NULL → `Left ExecutorError`;
--- `builtinExecutors >>= availableExecutors` probes the build's candidates).
+-- `availableExecutors (Tape.executors tape ++ Torch.executors torch)` probes
+-- the candidates of the backends the program loaded).
 
 -- DType.Core (open dtype kind — pick a Type with an IsDType / Compatible instance)
 0 DType : Type
@@ -123,7 +125,7 @@ Examples don't hardcode device/dtype — they reference `ExampleDevice` / `Examp
   - `BACKEND=mlx MLX_DEVICE=cpu`          → `MlxExecutor MCpu`, `F64`
   - `BACKEND=mlx MLX_DEVICE=gpu`          → `MlxExecutor MGpu`, `F32`
 
-Types fix at elaboration, so the env is observed at build time and baked into `BuildConfig.idr` — switching modes is just a different `make install`, no source edits. (Same trick generates the per-build `Linked` instances in `HwConfig.idr`.)
+Types fix at elaboration, so the env is observed at build time and baked into `BuildConfig.idr` — switching modes is just a different `make install`, no source edits.
 
 #### `Nn/` — the models-as-records surface
 

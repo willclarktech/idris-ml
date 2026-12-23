@@ -48,6 +48,9 @@ from ffi_manifest import ANY_FFI_RE, parse_args, strip_suffix
 # %foreign decls outside the wrap-handle file set.
 SCAN_DIRS = [
     Path("packages/idris-ml/src"),
+    Path("packages/idris-ml-tape/src"),
+    Path("packages/idris-ml-torch/src"),
+    Path("packages/idris-ml-mlx/src"),
     Path("packages/idris-ml-examples/src"),
     Path("packages/idris-gym/src"),
 ]

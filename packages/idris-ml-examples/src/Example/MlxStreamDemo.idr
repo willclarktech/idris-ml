@@ -23,6 +23,8 @@
 ||| against the mlx backend, so it does not typecheck on tape / torch.
 module Example.MlxStreamDemo
 
+import Control.Linear.LIO
+import Data.Linear.Notation
 import Data.Vect
 
 import Ml
@@ -47,7 +49,7 @@ readVec4 v = [ primItem1d {ex} v.tensorPtr 0
              ]
 
 -- Read the single row of a [1, 4] forward output.
-readRow4 : {0 ex : Executor} -> UserExecutorCore ex => Tensor [1, 4] ex dt g -> Vect 4 Double
+readRow4 : {0 ex : Executor} -> UserExecutorTensorCreate ex => Tensor [1, 4] ex dt g -> Vect 4 Double
 readRow4 v = [ primItem2d {ex} v.tensorPtr 0 0
              , primItem2d {ex} v.tensorPtr 0 1
              , primItem2d {ex} v.tensorPtr 0 2
@@ -60,19 +62,18 @@ showVec [a, b, c, d] = "[" ++ show a ++ ", " ++ show b ++ ", "
 
 %default partial
 
-main : IO ()
-main = do
-  requireMachine {m = ChosenMachine}
+runDemo : ({s : MlxStream} -> Linked (MlxExecutor s)) => IO ()
+runDemo = do
   putStrLn "=== mlx stream demo (MlxCpu F64 || MlxGpu F32) ==="
 
   -- CPU-stream tensor at F64. `primNeg` derives `streamTag MCpu = 0`.
-  aCpu : Tensor [4] MlxCpu F64 WithGrad <- tensor {dims=[4]} (FromVect inputCpu)
+  aCpu : Tensor [4] MlxCpu F64 NoGrad <- tensor {dims=[4]} (FromVect inputCpu)
   negCpu <- tneg aCpu
   putStrLn $ "MlxCpu F64  input  : " ++ showVec (readVec4 aCpu)
   putStrLn $ "MlxCpu F64  -input : " ++ showVec (readVec4 negCpu)
 
   -- GPU-stream tensor at F32. `primNeg` derives `streamTag MGpu = 1`.
-  bGpu : Tensor [4] MlxGpu F32 WithGrad <- tensor {dims=[4]} (FromVect inputGpu)
+  bGpu : Tensor [4] MlxGpu F32 NoGrad <- tensor {dims=[4]} (FromVect inputGpu)
   negGpu <- tneg bGpu
   putStrLn $ "MlxGpu F32  input  : " ++ showVec (readVec4 bGpu)
   putStrLn $ "MlxGpu F32  -input : " ++ showVec (readVec4 negGpu)
@@ -82,9 +83,13 @@ main = do
   -- `streamTag MGpu = 1`.
   putStrLn ""
   putStrLn "=== layer forward on MlxGpu F32 ==="
-  linGpu <- runInit (linear {ex=MlxExecutor MGpu} {dt=F32} {i=4} {o=4})
+  linGpu <- runInit (linear {ex=MlxExecutor MGpu} {dt=F32} {g=WithGrad} {i=4} {o=4})
   inGpu  <- tensor {dims=[1, 4]} (FromVect inputGpu)
-  linOutGpu <- forward {b=1} linGpu (retypeGrad inGpu)
+  Right linOutGpu <- Control.Linear.LIO.run (do
+                       (MkBang o # linGpu') <- forward {b=1} linGpu (retypeGrad inGpu)
+                       discard linGpu'
+                       pure o)
+    | Left err => putStrLn $ "FAIL: layer forward replay error: " ++ show err
   putStrLn $ "MlxGpu F32  linOut : " ++ showVec (readRow4 linOutGpu)
 
   let expectCpu : Vect 4 Double = [-1.0, -2.0, -3.0, -4.0]
@@ -96,3 +101,9 @@ main = do
   if cpuOk && gpuOk
     then putStrLn "PASS"
     else putStrLn "FAIL: cross-stream values diverged from expectation"
+
+main : IO ()
+main = do
+  requireMachine {m = ChosenMachine}
+  mlx <- requireLoaded "mlx" loadMlx
+  withMlx mlx runDemo

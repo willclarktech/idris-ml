@@ -17,12 +17,12 @@ import Data.List
 import Data.Vect
 import System
 
+import Ml
 import Ml.Checkpoint
 import Ml.Compat.Random
 import Ml.DataStream
 import Ml.Fit
 import Ml.Rng
-import Ml.Simple
 import Ml.Train
 
 import BuildConfig
@@ -97,7 +97,7 @@ MnistStd = 0.3081
 -- Applied to an already-collated [b, InputDim] batch rather than per-sample:
 -- wrapping the `Dataset` with a record update over its existential `size`
 -- sent the elaborator into a >40 minute spin (gotchas.md).
-normalizeBatch : {b : Nat} -> Tensor [b, InputDim] Ex F NoGrad ->
+normalizeBatch : Linked Ex => {b : Nat} -> Tensor [b, InputDim] Ex F NoGrad ->
                  IO (Tensor [b, InputDim] Ex F NoGrad)
 normalizeBatch x = do
   scaled <- tmulScalar x (1.0 / MnistStd)
@@ -107,7 +107,7 @@ normalizeBatch x = do
 -- Wrap a batched stream so every pull is normalised. Direct record
 -- construction rather than a `Dataset` record update: the latter, over an
 -- existentially-sized dataset, sent the elaborator into a >40 minute spin.
-normalizedStream : {b : Nat} ->
+normalizedStream : Linked Ex => {b : Nat} ->
                    DataStream (Tensor [b, InputDim] Ex F NoGrad, Tensor [b, NumClasses] Ex F NoGrad) ->
                    DataStream (Tensor [b, InputDim] Ex F NoGrad, Tensor [b, NumClasses] Ex F NoGrad)
 normalizedStream st =
@@ -126,7 +126,7 @@ Model = Seq InputDim NumClasses Ex F WithGrad
 -- Top-level `Init` value (not inline under `runInitL`): a nested do-block under
 -- the linear `run $ do …` trips the elaborator's ambiguity-depth limit. Built
 -- as a linear `Seq`.
-mkModel : MaskSource -> Init Model
+mkModel : Linked Ex => MaskSource -> Init Model
 mkModel msrc = do
   c1 <- conv2d {inC = InC}   {outC = OutC1} {h = ImgH}     {w = ImgH}     {kH = KH} {kW = KH} {padH = 0} {padW = 0}
   c2 <- conv2d {inC = OutC1} {outC = OutC2} {h = Pool1Out} {w = Pool1Out} {kH = KH} {kW = KH} {padH = 0} {padW = 0}
@@ -140,7 +140,7 @@ mkModel msrc = do
 
 -- Linear-resource loss: consume the model, forward via forwardSeq, return the
 -- banged scalar loss beside the rebuilt model.
-nllLossL : (1 _ : Model) ->
+nllLossL : Linked Ex => (1 _ : Model) ->
            (Tensor [BatchSize, InputDim] Ex F NoGrad, Tensor [BatchSize, NumClasses] Ex F NoGrad) ->
            L IO {use = 1} (LPair (!* (Either ReplayError (Tensor [] Ex F WithGrad))) Model)
 nllLossL model (x, tgt) = do
@@ -174,7 +174,7 @@ correctIn pred tgt =
     | r <- map (cast {to=Int}) [the Nat 0 .. EvalChunk `minus` 1] ]
 
 -- Fold argmax hits over `n` chunks, threading the inference model linearly.
-evalChunks : (1 _ : Seq InputDim NumClasses Ex F NoGrad) ->
+evalChunks : Linked Ex => (1 _ : Seq InputDim NumClasses Ex F NoGrad) ->
              DataStream (Tensor [EvalChunk, InputDim] Ex F NoGrad,
                          Tensor [EvalChunk, NumClasses] Ex F NoGrad) ->
              Nat -> Nat ->
@@ -223,8 +223,8 @@ limitDataset n ds = fromIndexed (min n ds.size) $ \k =>
 
 %default partial
 
-main : IO ()
-main = do
+runExample : Linked Ex => IO ()
+runExample = do
   requireMachine {m = ChosenMachine}
   args <- getArgs
   let cfg = parseArgs defaultConfig specs (drop 1 args)
@@ -302,3 +302,6 @@ main = do
                                ("seed", show cfg.seed)]
     pure (Right ())
   either (die . show) pure (the (Either ReplayError ()) outcome)
+
+main : IO ()
+main = withExampleBackend runExample

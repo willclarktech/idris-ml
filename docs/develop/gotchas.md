@@ -966,8 +966,7 @@ Implications:
   ~200-300 MB; full triple (`tape,torch,mlx`) is larger. Run `du -sh
   build/*` to inspect; `clean-set BACKEND=<key>` to prune a single set.
 - Trees are gitignored (`build/` recursive ignore).
-- The generated `.idr` files (`Ml/HwConfig.idr`, `Ml/HwExecutors.idr`,
-  `Ml/Config.idr`, `BuildConfig.idr`, and the per-package
+- The generated `.idr` files (`BuildConfig.idr` and the per-package
   `Test/Config.idr`s — see mk/genconfig.mk) still live at their fixed
   `packages/<pkg>/src/...` paths. Cross-set switches *do* rewrite them
   (their content depends on the active set); the per-set ttc cache
@@ -975,12 +974,6 @@ Implications:
   but downstream modules with matching interface hashes don't. The
   cmp-then-mv pattern in the recipes avoids unnecessary mtime bumps
   within a single set's reruns.
-- `LIBRARY_SRCS` (the `.library-cache-stamp` dependency list)
-  *excludes* the generated `Ml/HwConfig.idr` / `Ml/HwExecutors.idr`.
-  Including them would defeat
-  the per-set cache: cross-set rewrites would look like "library
-  source changed" and delete the active set's library ttc on every
-  switch.
 
 ### Test suite
 

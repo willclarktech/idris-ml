@@ -1,11 +1,13 @@
 module Test.Main
 
+import Ml
 import Test.Harness
 
 import Test.ActivationDump
 import Test.Array
 import Test.Backend
 import Test.CheckpointSubset
+import Test.Config
 import Test.Construct
 import Test.Data
 import Test.Fit
@@ -75,8 +77,8 @@ import Test.TrainerState
 -- `make BACKEND=<b> test` works on every backend. Run the multi-
 -- backend cross-transfer suite via `make test-multi`.
 
-main : IO ()
-main = runAll
+suites : Linked TestExecutor => List (String, List (IO Bool))
+suites =
   [ ("Array",           Test.Array.tests)
   , ("Backend",         Test.Backend.tests)
   , ("Construct",       Test.Construct.tests)
@@ -138,3 +140,6 @@ main = runAll
                                             ++ Props.F32GradParity.tests)
   , ("SaveModelMatching", Test.SaveModelMatching.tests)
   ]
+
+main : IO ()
+main = withTestBackend (runAll suites)

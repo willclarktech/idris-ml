@@ -169,6 +169,10 @@ class Idris2REPL:
                 "idris-random",
                 "-p",
                 "idris-ml",
+                # The tape backend's package: Notebook.Prelude re-exports
+                # `Ml.Executor.Tape`, and `-p` does not follow depends.
+                "-p",
+                "idris-ml-tape",
                 "-p",
                 "idris-ml-notebook",
                 # HF model loading (models/bert.ipynb does an explicit

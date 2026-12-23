@@ -39,7 +39,7 @@ read6 t = [ primItem2d {ex=TestExecutor} t.tensorPtr i j
           | (i, j) <- the (List (Int, Int)) [(0,0),(0,1),(0,2),(1,0),(1,1),(1,2)] ]
 
 -- A two-layer identity Seq threads the activation unchanged.
-seqForwards : IO Bool
+seqForwards : Linked TestExecutor => IO Bool
 seqForwards = do
   t <- tensor {ex=TestExecutor} {dt=TestDType} {dims=[2, 3]} (Const 4.0)
   let net = the (Seq 3 3 TestExecutor TestDType NoGrad) (idLayer :: idLayer :: Nil)
@@ -52,7 +52,7 @@ seqForwards = do
         (read6 out == [4.0, 4.0, 4.0, 4.0, 4.0, 4.0])
 
 -- The chain operator (~~>) desugars to (::).
-seqViaChainOp : IO Bool
+seqViaChainOp : Linked TestExecutor => IO Bool
 seqViaChainOp = do
   t <- tensor {ex=TestExecutor} {dt=TestDType} {dims=[2, 3]} (Const 4.0)
   let net = the (Seq 3 3 TestExecutor TestDType NoGrad) (idLayer ~~> idLayer ~~> Nil)
@@ -71,5 +71,5 @@ seqParamsCompose =
         (length (params (the (Seq 3 3 TestExecutor TestDType NoGrad) (idLayer :: idLayer :: Nil))) == 0)
 
 export
-tests : List (IO Bool)
+tests : Linked TestExecutor => List (IO Bool)
 tests = [seqForwards, seqViaChainOp, seqParamsCompose]

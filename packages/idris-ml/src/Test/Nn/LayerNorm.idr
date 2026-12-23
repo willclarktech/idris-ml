@@ -17,7 +17,7 @@ import Test.Config
 
 -- Row [1, 3]: mean 2, population var 1 → normalised ≈ [-1, +1] (gamma=1,
 -- beta=0). eps=1e-5 makes it ≈ ∓0.999995.
-normalizesRow : IO Bool
+normalizesRow : Linked TestExecutor => IO Bool
 normalizesRow = do
   g <- param {ex=TestExecutor} {dt=TestDType} {dims=[2]} "lnt.w" (Const 1.0)
   b <- param {ex=TestExecutor} {dt=TestDType} {dims=[2]} "lnt.b" (Const 0.0)
@@ -34,7 +34,7 @@ normalizesRow = do
         (abs (v0 + 1.0) < 1.0e-3 && abs (v1 - 1.0) < 1.0e-3)
 
 -- The Init smart constructor registers PyTorch-style weight/bias names.
-smartCtorNames : IO Bool
+smartCtorNames : Linked TestExecutor => IO Bool
 smartCtorNames = do
   _ <- runInit $ scoped "enc" (layerNorm {ex=TestExecutor} {dt=TestDType} {g=WithGrad} {n=4})
   cnt <- getParamCount {ex=TestExecutor}
@@ -43,5 +43,5 @@ smartCtorNames = do
         (("enc.layer_norm_0.weight" `elem` names) && ("enc.layer_norm_0.bias" `elem` names))
 
 export
-tests : List (IO Bool)
+tests : Linked TestExecutor => List (IO Bool)
 tests = [normalizesRow, smartCtorNames]

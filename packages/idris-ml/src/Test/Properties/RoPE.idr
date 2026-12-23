@@ -47,7 +47,7 @@ MAX_POS = 16
 ROPE_BASE : Double
 ROPE_BASE = 10000.0
 
-mkInput2d : {seq, headDim : Nat} ->
+mkInput2d : Linked TestExecutor => {seq, headDim : Nat} ->
             Vect seq (Vect headDim Double) ->
             Tensor [seq, headDim] TestExecutor TestDType WithGrad
 mkInput2d xs =
@@ -78,7 +78,7 @@ maxAbsDiff []        _         = 0.0
 maxAbsDiff _         []        = 0.0
 maxAbsDiff (a :: as) (b :: bs) = max (abs (a - b)) (maxAbsDiff as bs)
 
-prop_rope_inverse_commutativity_body : Vect SEQ (Vect HEAD_DIM Double) -> IO Bool
+prop_rope_inverse_commutativity_body : Linked TestExecutor => Vect SEQ (Vect HEAD_DIM Double) -> IO Bool
 prop_rope_inverse_commutativity_body xs = do
   tables <- buildLlamaRoPETables {ex=TestExecutor} {dt=TestDType}
                                  {maxPos=MAX_POS} {headDim=HEAD_DIM}
@@ -99,7 +99,7 @@ prop_rope_inverse_commutativity_body xs = do
       putStrLn $ "    output = " ++ show outVals
       pure False
 
-prop_rope_inverse_commutativity : IO Bool
+prop_rope_inverse_commutativity : Linked TestExecutor => IO Bool
 prop_rope_inverse_commutativity = checkPropertyIOn
   "rope_inverse_commutativity"
   25
@@ -107,5 +107,5 @@ prop_rope_inverse_commutativity = checkPropertyIOn
   prop_rope_inverse_commutativity_body
 
 export
-tests : List (IO Bool)
+tests : Linked TestExecutor => List (IO Bool)
 tests = [ prop_rope_inverse_commutativity ]

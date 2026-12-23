@@ -139,8 +139,8 @@ UserExecutorCore BYO where
   primRound        = prim__roundBYO
 
 -- A BYO author self-declares `Linked` for their device: by compiling it
--- in, it is available by definition (the generated HwConfig only
--- withholds instances for the built-in backends not in BACKEND). With
+-- in, it is available by definition (only the built-in backends, each a
+-- library of its own, gate `Linked` behind their `load…` / `with…`). With
 -- this instance, `BYO` tensors are spellable at the Linked-gated tensor
 -- constructors too — not just the raw UserExecutorCore methods `fma` uses.
 public export
@@ -162,8 +162,8 @@ fma ex a b c =
       (primAdd {ex} (primCreateScalar {ex} a 0) (primCreateScalar {ex} b 0))
       (primCreateScalar {ex} c 0))
 
-main : IO ()
-main = do
+runExample : Linked ExampleExecutor => IO ()
+runExample = do
   requireMachine {m = ChosenMachine}
   putStrLn "=== BringYourOwn: dispatch demo ==="
   putStrLn ("device tag: " ++ deviceName {ex=BYO})
@@ -182,3 +182,6 @@ main = do
   let viaPrimary = fma ExampleExecutor 2.0 3.0 5.0
   putStrLn ""
   putStrLn ("(2 + 3) * 5 on " ++ deviceName {ex=ExampleExecutor} ++ " = " ++ show viaPrimary)
+
+main : IO ()
+main = withExampleBackend runExample

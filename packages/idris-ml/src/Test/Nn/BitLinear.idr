@@ -22,13 +22,13 @@ fixtureBytes = do
       b3 = prim__setByte b2 2 0x4C
   pure (b3, 3)
 
-vecG : {n : Nat} -> Vect n Double -> IO (Tensor [n] TestExecutor TestDType WithGrad)
+vecG : Linked TestExecutor => {n : Nat} -> Vect n Double -> IO (Tensor [n] TestExecutor TestDType WithGrad)
 vecG xs = retypeGrad <$> tensor {ex=TestExecutor} {dt=TestDType} {dims=[n]} (FromVect xs)
 
-vecN : {n : Nat} -> Vect n Double -> IO (Tensor [n] TestExecutor TestDType NoGrad)
+vecN : Linked TestExecutor => {n : Nat} -> Vect n Double -> IO (Tensor [n] TestExecutor TestDType NoGrad)
 vecN xs = tensor {ex=TestExecutor} {dt=TestDType} {dims=[n]} (FromVect xs)
 
-mkFixture : IO (BitLinear 4 3 TestExecutor TestDType WithGrad)
+mkFixture : Linked TestExecutor => IO (BitLinear 4 3 TestExecutor TestDType WithGrad)
 mkFixture = do
   (bytes, cnt) <- fixtureBytes
   w <- tCreateTernaryPacked2d {ex=TestExecutor} {o=3} {i=4} bytes cnt
@@ -36,7 +36,7 @@ mkFixture = do
   b <- vecG (the (Vect 3 Double) [0.1, -0.2, 0.3])
   pure (bitLinear w s b)
 
-forwardMatchesOracle : IO Bool
+forwardMatchesOracle : Linked TestExecutor => IO Bool
 forwardMatchesOracle = do
   bl <- mkFixture
   x  <- vecG (the (Vect 4 Double) [1.0, 2.0, -0.5, 0.25])
@@ -47,12 +47,12 @@ forwardMatchesOracle = do
   check ("BitLinear forward matches PyTorch oracle (got [" ++ show y0 ++ ", " ++ show y1 ++ ", " ++ show y2 ++ "])")
         (abs (y0 - 0.975) < 1.0e-6 && abs (y1 + 0.075) < 1.0e-6 && abs (y2 + 1.0125) < 1.0e-6)
 
-paramsExposesAllThree : IO Bool
+paramsExposesAllThree : Linked TestExecutor => IO Bool
 paramsExposesAllThree = do
   bl <- mkFixture
   check ("Params (BitLinear) lists weight+scale+bias (got " ++ show (length (params bl)) ++ ")")
         (length (params bl) == 3)
 
 export
-tests : List (IO Bool)
+tests : Linked TestExecutor => List (IO Bool)
 tests = [forwardMatchesOracle, paramsExposesAllThree]

@@ -28,8 +28,8 @@ Two timing levels are used. `--timing 1` prints one line per module. `--timing 1
 The Makefile redirects build output to a log and does not pass `--timing`, so the measurements call the compiler directly with the same prefix and package path the Makefile uses. From the repository root, inside the devShell:
 
 ```bash
-make install-random packages/idris-ml/src/Ml/HwConfig.idr \
-     packages/idris-ml/src/Ml/HwExecutors.idr packages/idris-ml/src/Ml/Config.idr
+make install-random packages/idris-ml/src/Ml/HwExecutors.idr \
+     packages/idris-ml/src/Ml/Config.idr
 
 BUILD=$PWD/build/$(make -s print-BUILD_KEY)
 export IDRIS2_PREFIX=$BUILD/idris2-prefix

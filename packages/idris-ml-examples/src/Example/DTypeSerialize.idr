@@ -35,7 +35,7 @@ intVals : Vector 4 Double
 intVals = VArray [SArray 1.0, SArray (-2.0), SArray 1000.0, SArray (-42.0)]
 
 ||| Build a NoGrad tensor at dtype `dt` from a 4-vector and register it.
-saveOne : RuntimeDType dt => Compatible ExampleExecutor dt =>
+saveOne : Linked ExampleExecutor => RuntimeDType dt => Compatible ExampleExecutor dt =>
           String -> Vector 4 Double -> IO ()
 saveOne name vals = do
   _ <- registerParam {ex=ExampleExecutor} name
@@ -43,8 +43,8 @@ saveOne name vals = do
               (MkTensor (bulkToTensor {ex=ExampleExecutor} {dt} vals) Nothing))
   pure ()
 
-main : IO ()
-main = do
+runExample : Linked ExampleExecutor => IO ()
+runExample = do
   requireMachine {m = ChosenMachine}
   args <- getArgs
   let path = case args of
@@ -61,3 +61,6 @@ main = do
     then putStrLn "PASS: wrote bf16/f16/i32 tensors"
     else do putStrLn "FAIL: saveAll returned an error"
             exitFailure
+
+main : IO ()
+main = withExampleBackend runExample

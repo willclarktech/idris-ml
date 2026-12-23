@@ -18,7 +18,7 @@ import Test.Config
 -- inC=1, outC=1, 3x3 input, 2x2 all-ones kernel, no pad, stride 1.
 -- ConvOutDim 3 2 0 = 2, so output is 2x2 = 4 values; each = sum of a 2x2
 -- window of ones = 4.0. Batched b=1: [1,9] -> [1,4] all 4.0.
-forwardComputes : IO Bool
+forwardComputes : Linked TestExecutor => IO Bool
 forwardComputes = do
   ker <- param {ex=TestExecutor} {dt=TestDType} {dims=[1, 1, 2, 2]} "cv.k" (Const 1.0)
   bia <- param {ex=TestExecutor} {dt=TestDType} {dims=[1]}          "cv.b" (Const 0.0)
@@ -33,7 +33,7 @@ forwardComputes = do
   check ("Conv2D 2x2-ones over 3x3-ones (got " ++ show vs ++ ")")
         (vs == [4.0, 4.0, 4.0, 4.0])
 
-paramsExposed : IO Bool
+paramsExposed : Linked TestExecutor => IO Bool
 paramsExposed = do
   ker <- param {ex=TestExecutor} {dt=TestDType} {dims=[1, 1, 2, 2]} "cp.k" (Const 1.0)
   bia <- param {ex=TestExecutor} {dt=TestDType} {dims=[1]}          "cp.b" (Const 0.0)
@@ -41,7 +41,7 @@ paramsExposed = do
   check ("Params (Conv2D) = kernel,bias (got " ++ show (mapMaybe paramName (params cv)) ++ ")")
         (mapMaybe paramName (params cv) == ["cp.k", "cp.b"])
 
-smartCtorNames : IO Bool
+smartCtorNames : Linked TestExecutor => IO Bool
 smartCtorNames = do
   _ <- runInit $ scoped "cnn"
          (conv2d {ex=TestExecutor} {dt=TestDType} {g=WithGrad} {inC=1} {outC=2} {h=4} {w=4} {kH=3} {kW=3} {padH=0} {padW=0})
@@ -53,7 +53,7 @@ smartCtorNames = do
 -- Conv1D, inC=1 outC=1 len=3 kL=2 pad=0, kernel [1,2], bias 0, input
 -- [1,2,3]. Cross-correlation (PyTorch conv1d): out[0]=1·1+2·2=5,
 -- out[1]=2·1+3·2=8. ConvOutDim 3 2 0 = 2. Batched b=1: [1,3] -> [1,2].
-forward1dComputes : IO Bool
+forward1dComputes : Linked TestExecutor => IO Bool
 forward1dComputes = do
   ker <- param {ex=TestExecutor} {dt=TestDType} {dims=[1, 1, 2]} "c1.k" (FromVect [1.0, 2.0])
   bia <- param {ex=TestExecutor} {dt=TestDType} {dims=[1]}       "c1.b" (Const 0.0)
@@ -68,7 +68,7 @@ forward1dComputes = do
   check ("Conv1D [1,2] over [1,2,3] (got " ++ show vs ++ ")")
         (vs == [5.0, 8.0])
 
-smartCtor1dNames : IO Bool
+smartCtor1dNames : Linked TestExecutor => IO Bool
 smartCtor1dNames = do
   _ <- runInit $ scoped "cnn1"
          (conv1d {ex=TestExecutor} {dt=TestDType} {g=WithGrad} {inC=1} {outC=2} {len=8} {kL=3} {pad=0})
@@ -92,7 +92,7 @@ flatParam ps which count =
                 | k <- map (cast {to=Int}) [the Nat 0 .. count `minus` 1] ]
     []       => []
 
-kernel2dInRange : IO Bool
+kernel2dInRange : Linked TestExecutor => IO Bool
 kernel2dInRange = do
   cv <- runInit $ scoped "ci2"
           (conv2d {ex=TestExecutor} {dt=TestDType} {g=WithGrad}
@@ -103,7 +103,7 @@ kernel2dInRange = do
   check ("conv2d kernel ~ U(±1/√fan_in) (bound " ++ show bound ++ ", got " ++ show ws ++ ")")
         (all (\w => abs w <= bound) ws && any (\w => w /= 0.0) ws)
 
-bias2dIsZero : IO Bool
+bias2dIsZero : Linked TestExecutor => IO Bool
 bias2dIsZero = do
   cv <- runInit $ scoped "cb2"
           (conv2d {ex=TestExecutor} {dt=TestDType} {g=WithGrad}
@@ -112,7 +112,7 @@ bias2dIsZero = do
   check ("conv2d bias is exactly zero (got " ++ show bs ++ ")")
         (bs == [0.0, 0.0])
 
-kernel1dInRange : IO Bool
+kernel1dInRange : Linked TestExecutor => IO Bool
 kernel1dInRange = do
   cv <- runInit $ scoped "ci1"
           (conv1d {ex=TestExecutor} {dt=TestDType} {g=WithGrad}
@@ -123,6 +123,6 @@ kernel1dInRange = do
         (all (\w => abs w <= bound) ws && any (\w => w /= 0.0) ws)
 
 export
-tests : List (IO Bool)
+tests : Linked TestExecutor => List (IO Bool)
 tests = [ forwardComputes, paramsExposed, smartCtorNames, forward1dComputes, smartCtor1dNames
         , kernel2dInRange, bias2dIsZero, kernel1dInRange ]

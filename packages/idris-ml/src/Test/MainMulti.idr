@@ -16,6 +16,10 @@
 ||| cases without mlx.
 module Test.MainMulti
 
+import Ml.Executor
+import Ml.Executor.Mlx
+import Ml.Executor.Tape
+import Ml.Executor.Torch
 import Test.Array
 import Test.GradMode
 import Test.Harness
@@ -28,13 +32,15 @@ import Test.RL.ReplayBuffer
 import Test.Sampler
 import Test.Schedule
 
+import Test.Config
 import Test.Discovery
 import Test.MultiCheckpointMlx
 import Test.MultiExecutorRegistry
 import Test.TransferMlx
 
-main : IO ()
-main = runAll
+||| The suites shared with `Test.Main`, on the lane's own backend.
+sharedSuites : Linked TestExecutor => List (String, List (IO Bool))
+sharedSuites =
   [ ("Array",           Test.Array.tests)
   , ("GradMode",        Test.GradMode.tests)
   , ("Math",            Test.Math.tests)
@@ -45,8 +51,22 @@ main = runAll
   , ("RL.ReplayBuffer", Test.RL.ReplayBuffer.tests)
   , ("Hpo.LrFinder",    Test.Hpo.LrFinder.tests)
   , ("ManagedHandle",   Test.ManagedHandle.tests)
-  , ("Discovery",       Test.Discovery.tests)
-  , ("Transfer",        Test.TransferMlx.tests)
+  ]
+
+||| The cross-backend suites, each naming the backends it hops between.
+crossSuites : Linked TapeExecutor => Linked (TorchExecutor TCpu) =>
+              Linked (MlxExecutor MCpu) => TorchLib -> List (String, List (IO Bool))
+crossSuites torch =
+  [ ("Discovery",             Test.Discovery.tests torch)
+  , ("Transfer",              Test.TransferMlx.tests)
   , ("MultiExecutorRegistry", Test.MultiExecutorRegistry.tests)
   , ("MultiCheckpoint",       Test.MultiCheckpointMlx.tests)
   ]
+
+main : IO ()
+main = do
+  shared <- withTestBackend (pure sharedSuites)
+  tape <- requireLoaded "tape" loadTape
+  torch <- requireLoaded "torch" loadTorch
+  mlx <- requireLoaded "mlx" loadMlx
+  runAll (shared ++ withTape tape (withTorch torch (withMlx mlx (crossSuites torch))))

@@ -2,12 +2,16 @@ package idris-ml-tests-multi
 
 -- Multi-backend test ipkg. Adds the cross-backend suites to the base
 -- unit-test set. Driven from `test-unit-multi-backend` under
--- BACKEND=torch,tape,mlx so all three backends' C symbols are linked
--- into one dylib; Test.TransferMlx references all three by name.
+-- BACKEND=torch,tape,mlx so all three backend libraries are built;
+-- Test.TransferMlx names all three backends, so it depends on all three
+-- backend packages.
 sourcedir = "src"
 
 depends = contrib
         , idris-ml
+        , idris-ml-tape
+        , idris-ml-torch
+        , idris-ml-mlx
         , idris-test
 
 modules = Test.MainMulti

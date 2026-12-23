@@ -31,7 +31,7 @@ import Test.Config
 readScalar1d : Tensor (the (Vect 1 Nat) [1]) TestExecutor TestDType WithGrad -> Double
 readScalar1d t = primItem1d {ex=TestExecutor} t.tensorPtr 0
 
-subsetLoadTest : IO Bool
+subsetLoadTest : Linked TestExecutor => IO Bool
 subsetLoadTest = do
   path <- tempPath "idris-ml-ft1-subset.safetensors"
   -- Create 4 params (1-element each) with known values.
@@ -61,7 +61,7 @@ subsetLoadTest = do
   r4 <- check ("subset-load: bb.1 untouched at 99.0 (got " ++ show bb1v ++ ")") (bb1v == 99.0)
   pure (r0 && r1 && r2 && r3 && r4)
 
-freezeGroupSmokeTest : IO Bool
+freezeGroupSmokeTest : Linked TestExecutor => IO Bool
 freezeGroupSmokeTest = do
   opt <- sgd {ex=TestExecutor} 0.1 defaultOpts
   -- These params get registered by subsetLoadTest; if the test is run
@@ -73,7 +73,7 @@ freezeGroupSmokeTest = do
   check "freezeGroup: completed without error" True
 
 export
-tests : List (IO Bool)
+tests : Linked TestExecutor => List (IO Bool)
 tests =
   [ subsetLoadTest
   , freezeGroupSmokeTest
