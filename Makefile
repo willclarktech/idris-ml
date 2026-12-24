@@ -139,8 +139,17 @@ check-all: check check-examples lint-idris-total check-changelog
 check-changelog:
 	@./scripts/check-changelog.sh origin/main
 
+# Release: sign and push the tag at public/main, then create the GitHub release
+# from that version's section of CHANGELOG.md (scripts/release.sh).
+release-tag:
+	@./scripts/release.sh tag
+
+release-publish:
+	@./scripts/release.sh publish
+
 # Verify everything: check-all + run all tests
 all: check-all test-all
 
-.PHONY: all check-all check-changelog test-all check-notebook \
+.PHONY: all check-all check-changelog release-tag release-publish \
+        test-all check-notebook \
         clean clean-set clean-all clean-models clean-datasets clean-venvs

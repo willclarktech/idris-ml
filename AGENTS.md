@@ -58,6 +58,8 @@ make lint-py typecheck-py       # ruff + vulture, pyright strict (per package: l
 make lint-c                     # cppcheck + clang-tidy
 make check-changelog            # Fails a branch that changes packages/ without a change file
 make check-all                  # check + check-examples + lint-idris-total + check-changelog
+make release-tag                # Sign and push v<version> at public/main (version from idris-ml.ipkg)
+make release-publish            # Create the GitHub release from that version's CHANGELOG.md section
 ```
 
 Run the checks for what you changed; CI runs the whole suite. The test layers and the target-naming contract are in [docs/develop/testing.md](docs/develop/testing.md) and [docs/develop/testing-taxonomy.md](docs/develop/testing-taxonomy.md).
@@ -89,7 +91,7 @@ Core types, the models-as-linear-records `Nn` surface, construction, `forward`, 
 - **The red, recorded** in the implementing commit body: `RED before this commit: <assertion>`.
 - **No red test pushed.** Either commit the test skipped and remove the skip in the implementing commit, or commit test and implementation together with the red recorded.
 - **C backend changes verified on all three backends**, not only the primary.
-- **A change file** for any change under `packages/`: one knope file in `.changeset/` (`knope document-change` writes it), naming the one package `default` with its semver bump, then a `# ` summary line that names the library package it changes. Every library package is released together on one version, so the bump is the release's, not one package's. Never edit `.ipkg` versions or a release's entry in the root `CHANGELOG.md`; `knope release` writes them.
+- **A change file** for any change under `packages/`: one knope file in `.changeset/` (`knope document-change` writes it), naming the one package `default` with its semver bump, then a `# ` summary line that names the library package it changes. Every library package is released together on one version, so the bump is the release's, not one package's. Never edit `.ipkg` versions or a release's entry in the root `CHANGELOG.md`; `knope release` writes them. After the release commit is on `public/main`, `make release-tag` then `make release-publish` tag and publish it.
 - **Docs updated** when a feature, architecture or design decision changes: this file and [docs/develop/design-decisions.md](docs/develop/design-decisions.md). Open work is tracked in GitHub issues.
 - **A verification procedure** in the description: the commands that show this change works, cheapest first, with the expected output of each. "The tests passed" is not one. Detail: [docs/develop/workflows.md](docs/develop/workflows.md#verification-procedure).
 - **A justified dependency, if any**: a new package in `pack.toml`, an `.ipkg` `depends`, the flake or a Python requirement is a last resort. Say why existing code cannot do the job, and name the maintainer, last release and a measure of use.

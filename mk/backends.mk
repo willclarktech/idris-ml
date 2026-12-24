@@ -66,17 +66,20 @@ TAPE_BLAS_PATH := blas
 endif
 tape_LDFLAGS_Linux := -lm $(TAPE_BLAS_LIBS)
 
+# The Python environment the PyTorch reference uses, where `uv sync` installs
+# torch and, on macOS, mlx; the detection below looks in it.
+PYTORCH_VENV ?= packages/pytorch/.venv
+
+# The libtorch a torch build uses: LIBTORCH_PATH where it is set, else the
+# first prefix pkg-config, python3 or the project venv names; empty when
+# none does. Recursive, so its probes run only where it is expanded: in a
+# build that names torch, and in `print-LIBTORCH_DETECTED`, which the pack
+# hook asks before it builds.
+LIBTORCH_DETECTED = $(or $(LIBTORCH_PATH),$(shell pkg-config --variable=prefix torch 2>/dev/null),$(shell python3 -c "import torch, os; print(os.path.dirname(torch.__file__))" 2>/dev/null),$(shell $(PYTORCH_VENV)/bin/python3 -c "import torch, os; print(os.path.dirname(torch.__file__))" 2>/dev/null))
+
 # libtorch detection — only when torch is in BACKEND_LIST.
 ifneq ($(filter torch,$(BACKEND_LIST)),)
-  ifndef LIBTORCH_PATH
-    LIBTORCH_PATH := $(shell pkg-config --variable=prefix torch 2>/dev/null)
-  endif
-  ifndef LIBTORCH_PATH
-    LIBTORCH_PATH := $(shell python3 -c "import torch, os; print(os.path.dirname(torch.__file__))" 2>/dev/null)
-  endif
-  ifndef LIBTORCH_PATH
-    LIBTORCH_PATH := $(shell packages/pytorch/.venv/bin/python3 -c "import torch, os; print(os.path.dirname(torch.__file__))" 2>/dev/null)
-  endif
+  LIBTORCH_PATH := $(LIBTORCH_DETECTED)
   ifndef LIBTORCH_PATH
     $(error libtorch not found. Set LIBTORCH_PATH, install via pkg-config, or run: cd packages/pytorch && uv sync)
   endif
@@ -127,32 +130,27 @@ torch_LDFLAGS_Linux := -L$(TORCH_LIB) -Wl,--no-as-needed -ltorch -ltorch_cpu -lc
 # No silent fallback to `nix build nixpkgs#python3Packages.mlx`: that
 # side-effects mlx into the nix store regardless of any
 # `home-manager` / `nix-darwin` uninstall, and ships a CPU-only build.
+# Validation helper: return $1 if it looks like a usable Metal-capable mlx
+# install, empty otherwise. Tests for both headers (`mlx/mlx.h`) and the
+# Metal kernel library (`mlx.metallib`).
+_mlx_validate = $(if $(and $(wildcard $1/include/mlx/mlx.h),$(wildcard $1/lib/mlx.metallib)),$1,)
+# (3) The uv global archive cache. Picks up `uv pip install mlx` even outside
+# the project venv, e.g. for one-off use elsewhere.
+_mlx_uv = $(patsubst %/lib/mlx.metallib,%,$(shell find "$${UV_CACHE_DIR:-$$HOME/.cache/uv}" -path "*/mlx/lib/mlx.metallib" -type f 2>/dev/null | head -n 1))
+# (4) Anything importable from python3 (conda / system site-packages).
+_mlx_py = $(call _mlx_validate,$(shell python3 -c "import importlib.util as u, os; s=u.find_spec('mlx'); print(s.submodule_search_locations[0] if s and s.submodule_search_locations else '')" 2>/dev/null))
+# The MLX install an mlx build uses, by the order above; empty on any system
+# but macOS and where none is found. Recursive, so its probes run only where
+# it is expanded: in a build that names mlx, and in `print-MLX_DETECTED`,
+# which the pack hook asks before it builds.
+MLX_DETECTED = $(if $(filter Darwin,$(UNAME)),$(or $(MLX_SITE),$(call _mlx_validate,$(wildcard $(PYTORCH_VENV)/lib/python*/site-packages/mlx)),$(_mlx_uv),$(_mlx_py)))
+
 ifneq ($(filter mlx,$(BACKEND_LIST)),)
   ifneq ($(UNAME), Darwin)
     $(error MLX backend requires macOS; current UNAME=$(UNAME))
   endif
 
-  # Validation helper: return $1 if it looks like a usable Metal-capable
-  # mlx install, empty otherwise. Tests for both headers (`mlx/mlx.h`)
-  # and the Metal kernel library (`mlx.metallib`).
-  _mlx_validate = $(if $(and $(wildcard $1/include/mlx/mlx.h),$(wildcard $1/lib/mlx.metallib)),$1,)
-
-  ifndef MLX_SITE
-    # (2) Project venv. Canonical — declared via packages/pytorch/pyproject.toml.
-    MLX_SITE := $(call _mlx_validate,$(wildcard packages/pytorch/.venv/lib/python*/site-packages/mlx))
-  endif
-  ifeq ($(MLX_SITE),)
-    # (3) uv global archive cache. Picks up `uv pip install mlx` even
-    # outside the project venv, e.g. for one-off use elsewhere.
-    _mlx_uv := $(shell find "$${UV_CACHE_DIR:-$$HOME/.cache/uv}" -path "*/mlx/lib/mlx.metallib" -type f 2>/dev/null | head -n 1)
-    MLX_SITE := $(if $(_mlx_uv),$(patsubst %/lib/mlx.metallib,%,$(_mlx_uv)),)
-  endif
-  ifeq ($(MLX_SITE),)
-    # (4) Anything importable from python3 (conda / system site-packages).
-    _mlx_py := $(shell python3 -c "import importlib.util as u, os; s=u.find_spec('mlx'); print(s.submodule_search_locations[0] if s and s.submodule_search_locations else '')" 2>/dev/null)
-    MLX_SITE := $(call _mlx_validate,$(_mlx_py))
-  endif
-
+  MLX_SITE := $(MLX_DETECTED)
   ifeq ($(MLX_SITE),)
     $(error No Metal-capable mlx install found. Run `cd packages/pytorch && uv sync` to install the declared mlx dependency into the project venv, or set MLX_SITE=<path/to/mlx> where the path contains both include/mlx/mlx.h and lib/mlx.metallib.)
   endif

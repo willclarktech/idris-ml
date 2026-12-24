@@ -1,0 +1,15 @@
+package pack-no-torch
+
+-- A program built by pack that depends on idris-ml-torch where libtorch is
+-- missing, with the postbuild line idris-ml-torch's README gives. Built and
+-- run by scripts/test-pack-install.sh.
+sourcedir = "src"
+
+depends = idris-ml
+        , idris-ml-torch
+
+main = Main
+
+executable = pack-no-torch
+
+postbuild = "IFS=:; for d in $IDRIS2_LIBS; do cp $d/libidrisml_torch.* build/exec/pack-no-torch_app/ 2>/dev/null; done; ls build/exec/pack-no-torch_app/libidrisml_torch.* >/dev/null 2>&1 || { echo 'pack-no-torch: no libidrisml_torch: idris-ml-torch was installed without libtorch. Install libtorch, then: pack remove idris-ml-torch && pack install idris-ml-torch' >&2; exit 1; }"
