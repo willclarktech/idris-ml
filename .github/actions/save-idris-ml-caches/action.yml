@@ -136,6 +136,7 @@ runs:
         path: |
           ~/.local/state/pack
           ~/.config/pack
+          ~/.cache/pack
         key: pack-${{ inputs.os-label }}-${{ hashFiles('pack.toml') }}-${{ github.sha }}
 
     - name: Save pytorch venv cache

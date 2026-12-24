@@ -124,7 +124,7 @@ test-all:
 	@echo "=== All tests complete ==="
 
 # Type-check notebook prelude package
-check-notebook: install-core
+check-notebook: install-backend-packages
 	cd packages/idris-ml-notebook && IDRIS2_PREFIX=$(IDRIS2_LOCAL) $(IDRIS2) --build-dir $(CURDIR)/$(BUILD)/ttc-idris-ml-notebook --build idris-ml-notebook.ipkg
 
 # Build backend + type-check all packages + build every example

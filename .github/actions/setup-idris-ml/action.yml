@@ -118,12 +118,19 @@ runs:
     # follow-up removes it): `pack install idris-test` below is the
     # deterministic trigger that builds the pinned idris2, and the small
     # collection libs it also pulls (hedgehog, …) are cheap and cached.
+    # ~/.cache/pack holds pack's clones of the collection's third-party
+    # repositories (<name>/<commit>); without it every job clones them again
+    # and one git-host outage fails the run. pack resolves it as
+    # $PACK_CACHE_DIR, else $XDG_CACHE_HOME/pack, else ~/.cache/pack
+    # (idris2-pack src/Pack/Config/Environment.idr, getCacheDir); the
+    # collection database it needs offline is under ~/.local/state/pack/db.
     - name: Restore pack cache
       uses: actions/cache/restore@v6
       with:
         path: |
           ~/.local/state/pack
           ~/.config/pack
+          ~/.cache/pack
         key: pack-${{ inputs.os-label }}-${{ hashFiles('pack.toml') }}-${{ github.sha }}
         restore-keys: |
           pack-${{ inputs.os-label }}-${{ hashFiles('pack.toml') }}-
@@ -137,8 +144,26 @@ runs:
       # cache restore (see the .build-commit soundness note below).
       run: |
         nix develop "$GITHUB_WORKSPACE#default" --command bash -euo pipefail <<'NIXSH'
-        [ -f "$HOME/.local/state/pack/db/$(sed -n 's/^collection = "\(.*\)"/\1/p' pack.toml).toml" ] || pack update-db
-        pack info
+        # A git host answering 5xx for a few minutes (codeberg.org, 2026-12-24)
+        # must not fail the job: retry a failing pack command a few times,
+        # but only when the failure is a server error.
+        retry_server_error() {
+          local attempt=1 output status
+          while true; do
+            status=0
+            output="$("$@" 2>&1)" || status=$?
+            printf '%s\n' "$output"
+            [ "$status" -eq 0 ] && return 0
+            if [ "$attempt" -ge 5 ] || ! printf '%s' "$output" | grep -Eq 'error: *5[0-9]{2}|returned error: *5[0-9]{2}|HTTP/[0-9.]+ 5[0-9]{2}|status code:? 5[0-9]{2}'; then
+              return "$status"
+            fi
+            echo "server error from a git host; retry $attempt of 4 in $((attempt * 30))s"
+            sleep $((attempt * 30))
+            attempt=$((attempt + 1))
+          done
+        }
+        [ -f "$HOME/.local/state/pack/db/$(sed -n 's/^collection = "\(.*\)"/\1/p' pack.toml).toml" ] || retry_server_error pack update-db
+        retry_server_error pack info
         # SOUNDNESS — purge STALE local packages from the pack store. The pack
         # cache is restored via prefix fallback from an earlier commit, so its
         # installed copies of the workspace's own packages can be stale. pack
@@ -172,7 +197,7 @@ runs:
         # Installing the shared test harness (idris-test, carries hedgehog)
         # forces the pinned collection's compiler to build as a side effect —
         # deterministic here + lands in the pack cache.
-        pack --no-prompt install idris-test
+        retry_server_error pack --no-prompt install idris-test
         # Install idris-ml's COLLECTION deps — i.e. `contrib`, which a cold
         # `pack install idris-test` does NOT pull (pack's idris2 install ships
         # only prelude/base/linear/network), so without this `make install`
@@ -184,7 +209,7 @@ runs:
         # `make install` later. contrib covers every
         # workspace package's only collection dep; args/fmt need just `base`,
         # already present.
-        pack --no-prompt install-deps idris-ml
+        retry_server_error pack --no-prompt install-deps idris-ml
         NIXSH
 
     # Torch lane: the uv-managed venv under packages/pytorch carries libtorch

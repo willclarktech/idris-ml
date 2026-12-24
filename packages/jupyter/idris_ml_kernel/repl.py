@@ -172,6 +172,15 @@ class Idris2REPL:
                 # `Ml.Executor.Tape`, and `-p` does not follow depends.
                 "-p",
                 "idris-ml-tape",
+                # The torch and mlx packages, so a notebook that compares
+                # backends can `:module Ml.Executor.Torch` or
+                # `Ml.Executor.Mlx` and name their executors. Their modules
+                # load on any host: a backend's own library is opened only
+                # by its loader, which no notebook calls.
+                "-p",
+                "idris-ml-torch",
+                "-p",
+                "idris-ml-mlx",
                 "-p",
                 "idris-ml-notebook",
                 # HF model loading (models/bert.ipynb does an explicit

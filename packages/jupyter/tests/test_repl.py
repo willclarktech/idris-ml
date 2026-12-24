@@ -119,3 +119,18 @@ def test_browse(repl: Idris2REPL) -> None:
     result = repl.send(":browse Ml.Tensor")
     assert "MkTensor" in result
     assert "NativeOptimizer" in result
+
+
+@pytest.mark.parametrize(
+    ("module", "executor"),
+    [("Ml.Executor.Mlx", "MlxExecutor MGpu"), ("Ml.Executor.Torch", "TorchExecutor TCpu")],
+)
+def test_backend_module_names_its_executor(repl: Idris2REPL, module: str, executor: str) -> None:
+    """A notebook comparing backends imports each one's module and names its
+    executor, on any host: a `Compatible` witness needs no backend library."""
+    assert "Imported" in repl.send(f":module {module}")
+    repl.send(":let compatOK : Compatible ex dt => ()")
+    repl.send(":let compatOK = ()")
+    result = repl.send(f":exec putStrLn (show (compatOK {{ex={executor}}} {{dt=F32}}))")
+    assert "Error" not in result and "Exception" not in result, result
+    assert "()" in result

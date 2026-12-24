@@ -44,7 +44,9 @@ jupyter-lab: jupyter-install
 # Jupyter kernel tests (requires backend + idris2). IDRIS_ML_BUILD_DIR
 # pins the REPL wrapper to the per-set tree this make just built
 # (repl.py falls back to newest-dylib discovery without it).
-test-e2e-jupyter: backend check $(JUPYTER_VENV)/bin/activate
+# install-notebook installs every package the kernel's REPL loads with `-p`,
+# so a tree with no build/ runs the suite.
+test-e2e-jupyter: backend check install-notebook $(JUPYTER_VENV)/bin/activate
 	$(JUPYTER_PIP) install -q -e packages/jupyter/.[dev]
 	cd packages/jupyter && $(JUPYTER_LDPATH)IDRIS_ML_BUILD_DIR=$(CURDIR)/$(BUILD) ../../$(JUPYTER_PYTEST) tests/ -v
 
