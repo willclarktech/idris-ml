@@ -4,6 +4,50 @@ Release notes, newest first. Every library package under `packages/` is released
 together on one version; `knope release` writes each release's entry here from
 the change files in `.changeset/`.
 
+## 0.3.0 (2026-12-24)
+
+### Breaking Changes
+
+#### Each backend is its own package and its own library, loaded behind a token
+
+`idris-ml` no longer contains a backend, and no longer lists modules that `make` generates, so it builds with `pack build idris-ml` straight from a checkout. The tape, torch and mlx backends are the new packages `idris-ml-tape`, `idris-ml-torch` and `idris-ml-mlx`, each owning the modules under `Ml.Executor.Tape`, `Ml.Executor.Torch` or `Ml.Executor.Mlx`. A program lists the backends it uses in its `depends`; a program that does not depend on `idris-ml-mlx` cannot name `MlxExecutor` at all.
+
+The build makes four shared libraries instead of one: `libidrisml` holds the backend-free core (needing libc and libm alone), and `libidrisml_tape`, `libidrisml_torch` and `libidrisml_mlx` each hold one backend and record `libidrisml` as a dependency found beside them. A program opens a backend's library when it calls that backend's loader, inside a guard, so a missing library or a missing libtorch makes the loader return `Nothing` and the program carries on, instead of stopping before `main`.
+
+What a program changes from 0.2.1:
+
+- Add a backend package to `depends`: `idris-ml-tape` for what was the default build.
+- `Ml.Simple`, `Ml.Config`, `Ml.HwExecutors` and the generated `Ml.HwConfig` are gone. `import Ml.Simple` becomes `import Ml.Executor.Tape.Simple`, which re-exports `Ml` with `Ex = TapeExecutor` and `F = F64`; `Ml.Executor.Torch.Simple` and `Ml.Executor.Mlx.Simple` take the hardware as an argument (`Ex TMps`, `F TMps = F32`). `DefaultExecutor` / `DefaultDType` become `Ex` / `F`.
+- The top-level `Linked` instances are gone. `Linked` for a backend comes only from its token: `loadTape : IO (Maybe TapeLib)`, `loadTorch : IO (Maybe TorchLib)` and `loadMlx : IO (Maybe MlxLib)` open the library, and `withTape`, `withTorch` and `withMlx` run code with the backend's `Linked` instance in scope. Code that builds a backend's tensors outside its `with…` no longer type-checks.
+- `Ml.Executor` re-exports only the core interfaces; `TapeExecutor`, `loadTape`, `withTape` and the rest come from `Ml.Executor.Tape`, and likewise for torch and mlx. The `TapeBackend`, `TorchBackend` and `MlxBackend` tags move from `Ml.BackendLib` to `Ml.Executor.Tape.Core`, `Ml.Executor.Torch.Core` and `Ml.Executor.Mlx.Core`.
+- `builtinExecutors` becomes the concatenation of the loaded backends' lists: `availableExecutors (Tape.executors tape ++ Torch.executors torch)`; a backend lists candidates only when its library loads. `TorchLib` records the CUDA devices libtorch counted when `loadTorch` opened it, which `Ml.Executor.Torch.executors` lists.
+- A program built outside `make` copies `libidrisml_<backend>` for each backend it uses into its `_app` directory beside `libidrisml`: the Idris code generator copies only the core library, which a `C:` declaration names.
+- `idris-ml-notebook` depends on `idris-ml-tape` and re-exports `Ml.Executor.Tape`.
+
+### Features
+
+#### idris-ml, idris-ml-tape, idris-ml-torch and idris-ml-mlx build their C libraries under pack
+
+Each library package has a `preinstall` hook that builds its library (`libidrisml`, `libidrisml_<backend>`) into the package's `lib/`, so `pack install idris-ml idris-ml-tape` installs a working package. Each backend package's README gives the `postbuild` line a program built by pack carries to copy that backend's library into its `_app` directory.
+
+### Fixes
+
+#### idris-ml fetches cJSON with git and hashes with sha256sum
+
+The C build needs neither `curl` nor `perl`: `make backend` clones cJSON at its pinned tag with `git` and checks every hash with `sha256sum`, so it runs in the pack collection's CI image.
+
+#### idris-ml-notebook runs every notebook cell with tape loaded
+
+`Notebook.Prelude` gains `withNotebookTape`, which loads tape with `loadTape` and runs a cell inside `withTape`, as an example's `main` runs under `withExampleBackend`. The Jupyter kernel runs every `:exec` under it and copies each backend library beside the core one, so the tutorial notebooks type-check again: an `:exec` has `Linked TapeExecutor`, and a definition that builds tape tensors takes `Linked TapeExecutor =>`.
+
+#### idris-ml notebooks can name the torch and mlx executors
+
+The Jupyter kernel loads the `idris-ml-torch` and `idris-ml-mlx` packages, so a notebook that compares backends imports `Ml.Executor.Torch` or `Ml.Executor.Mlx` and names `TorchExecutor` or `MlxExecutor` on any host, Linux included. `make check-notebook` installs every package `idris-ml-notebook` depends on, the backend packages among them.
+
+#### idris-ml builds the tape backend with a C compiler alone
+
+The tape backend needs no BLAS library: without a CBLAS the build says so in one line and the Adam(W) moment update takes its scalar loop for every size. `TAPE_BLAS=none` builds tape that way on a host that has a CBLAS, replacing `TAPE_CBLAS=0`, so both paths run on one machine.
+
 ## 0.2.1 (2026-12-20)
 
 ### idris-ml
